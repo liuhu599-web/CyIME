@@ -1110,6 +1110,8 @@ fun IconKeyButton(
     shadowElevation: Dp = 1.dp,
     shadowShapeRadius: Dp = 8.dp,
     contentDescription: String? = null,
+    /** 读屏摸键朗读名；与键面不同时用（如回车键面写发送，朗读「回车，发送」）。 */
+    srLabel: String? = null,
     /** 键缝动效里这个键画什么（回车：点一下整排往上扫；删除：往里收）。 */
     gapLight: GapLightKind = GapLightKind.PRESS,
     /** 长按做的事；为空时长按松手照旧算点一下（和以前一样）。 */
@@ -1159,7 +1161,7 @@ fun IconKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .screenReaderLift(contentDescription ?: "按钮", onClick,
+            .screenReaderLift(srLabel ?: contentDescription ?: "按钮", onClick,
                 if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L,
                 longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong())
             .pointerInput(hasLongClick) {

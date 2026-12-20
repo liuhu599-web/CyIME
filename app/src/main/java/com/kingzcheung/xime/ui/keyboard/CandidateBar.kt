@@ -1145,7 +1145,7 @@ private fun HideKeyboardButton(
         srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
         Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
             contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
-            tint = tint, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
+            tint = tint, modifier = Modifier.size((if (LocalScreenReaderTyping.current) 28.dp else 24.dp) * LocalCandidateSizeFactor.current))
     }
 }
 
@@ -1153,11 +1153,13 @@ private fun HideKeyboardButton(
  * 工具栏一格里的胶囊：随格宽向两边拉长（参照 Gboard 大屏），窄格退为圆。
  * 中间按钮的按下/开启底色、菜单与收起按钮的底色、拖动排序的外框共用这一尺寸。
  */
-internal fun toolbarPillSize(slot: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.DpSize {
+internal fun toolbarPillSize(slot: androidx.compose.ui.unit.Dp, srBig: Boolean = false): androidx.compose.ui.unit.DpSize {
     // 高 32dp，在 44dp 的栏里上下各留 6dp；窄格（悬浮小窗）缩成圆，左右至少留 4dp，不压面板边框。
+    // 读屏模式按钮做大好触摸（用户 12-20：收起键盘要摸准才触发）：高 40dp。
+    val height = if (srBig) 40.dp else 32.dp
     val width = (slot - 12.dp).coerceIn(28.dp, 112.dp)
-    return if (width > 40.dp) androidx.compose.ui.unit.DpSize(width, 32.dp)
-        else androidx.compose.ui.unit.DpSize(minOf(width, 32.dp), minOf(width, 32.dp))
+    return if (width > 40.dp) androidx.compose.ui.unit.DpSize(width, height)
+        else androidx.compose.ui.unit.DpSize(minOf(width, height), minOf(width, height))
 }
 
 @Composable
@@ -1208,7 +1210,8 @@ internal fun ToolbarActionButton(
     val currentPressMenu by rememberUpdatedState(pressMenu)
     val currentClick by rememberUpdatedState(action.onClick)
     BoxWithConstraints(
-        modifier.widthIn(min = 36.dp).height(40.dp).inlineQuickActionTarget(action.item.id)
+        modifier.widthIn(min = if (LocalScreenReaderTyping.current) 44.dp else 36.dp)
+            .height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp).inlineQuickActionTarget(action.item.id)
             .graphicsLayer { alpha = if (inlineEditor?.dragging == action.item.id) 0f else 1f }
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
@@ -1216,7 +1219,8 @@ internal fun ToolbarActionButton(
             // 「清除全部文字」保持停留满 500ms 才生效，摸着找按钮时滑过不会误清。
             .screenReaderLift(action.item.label, action.onClick,
                 minDwellMs = if (action.item.id == "clear_all") 500L
-                    else LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong())
+                    else LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(),
+                stablePx = SR_TOOLBAR_STABLE_PX)
             .semantics {
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"
@@ -1235,7 +1239,7 @@ internal fun ToolbarActionButton(
     if (pressMenu != null) ToolbarPressMenuPopup(pressMenuState)
     Box(
         Modifier.inlineQuickActionMotion(action.item.id).testTag("toolbar-visual:${action.item.id}")
-            .size(if (listening) androidx.compose.ui.unit.DpSize(36.dp, 36.dp) else toolbarPillSize(maxWidth))
+            .size(if (listening) androidx.compose.ui.unit.DpSize(36.dp, 36.dp) else toolbarPillSize(maxWidth, LocalScreenReaderTyping.current))
             .clip(CircleShape)
             .background(if (listening) Color.Transparent else glassActiveFill ?: visuals.glassControlBackground?.let { fill ->
                 if (action.active) androidx.compose.ui.graphics.lerp(fill, visuals.accentColor, 0.18f).copy(alpha = fill.alpha)
@@ -1251,7 +1255,7 @@ internal fun ToolbarActionButton(
             androidx.compose.material3.CircularProgressIndicator(Modifier.size(36.dp), color = visuals.accentColor, strokeWidth = 2.dp)
         }
         ToolbarButtonIcon(action.item, tint = iconTint, active = action.active,
-            modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current).voiceReadyDot(readyMark?.dot)
+            modifier = Modifier.size((if (LocalScreenReaderTyping.current) 26.dp else 22.dp) * LocalCandidateSizeFactor.current).voiceReadyDot(readyMark?.dot)
                 .then(if (readyMark != null) Modifier.testTag("voice-ready-mark") else Modifier))
     }
     }

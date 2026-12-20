@@ -54,9 +54,10 @@ internal fun KeyboardToolbarButton(
         .background(background.copy(alpha = background.alpha * pressAlpha))
         .border(1.dp, outline.copy(alpha = outline.alpha * pressAlpha), CircleShape)
     if (slotWidth != null) {
-        val pill = if (continuousPill) edgePillSize(slotWidth) else toolbarPillSize(slotWidth)
+        val pill = if (continuousPill) edgePillSize(slotWidth) else toolbarPillSize(slotWidth, LocalScreenReaderTyping.current)
         val shape = cornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: CircleShape
-        Box(modifier.width(slotWidth).height(40.dp).screenReaderLiftOnly(onClick, srDwellMs).clickable(source, indication = null, onClick = onClick),
+        Box(modifier.width(slotWidth).height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp)
+            .screenReaderLiftOnly(onClick, srDwellMs, SR_TOOLBAR_STABLE_PX).clickable(source, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(pill).clip(shape).then(disc)
                 .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, cornerRadius ?: (pill.height / 2),
@@ -65,9 +66,10 @@ internal fun KeyboardToolbarButton(
         }
         return
     }
-    Box(modifier.size(40.dp).clip(CircleShape).screenReaderLiftOnly(onClick, srDwellMs).clickable(source, indication = null, onClick = onClick),
+    Box(modifier.size(if (LocalScreenReaderTyping.current) 48.dp else 40.dp).clip(CircleShape)
+        .screenReaderLiftOnly(onClick, srDwellMs, SR_TOOLBAR_STABLE_PX).clickable(source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size(32.dp).clip(CircleShape).then(disc)
+        Box(Modifier.size(if (LocalScreenReaderTyping.current) 40.dp else 32.dp).clip(CircleShape).then(disc)
             .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,
                 com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier), contentAlignment = Alignment.Center) { content() }
     }

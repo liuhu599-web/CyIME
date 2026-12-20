@@ -1214,8 +1214,10 @@ fun KeyboardLayout(
                         japanese = LocalKeyboardPunctuation.current?.japanese == true)
                     val punctuationCount = (if (commaOnLeft) 1 else 0) + (if (periodOnRight) 1 else 0)
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
+                    // 读屏模式回车键做大好触摸（右下角，照讯飞）：从空格匀 0.6 份给回车。
+                    val srEnterExtra = if (LocalScreenReaderTyping.current) 0.6f else 0f
                     val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
-                        if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
+                        (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1532,7 +1534,7 @@ fun KeyboardLayout(
                             )
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.enter)
+                                modifier = Modifier.weight(bottom.enter + srEnterExtra)
                             )
                         } else {
                             // earth — 从配置读取
@@ -1682,7 +1684,7 @@ fun KeyboardLayout(
                                 },
                                 backgroundColor = specialKeyBackgroundColor,
                                 textColor = specialKeyTextColor,
-                                modifier = Modifier.weight(bottom.enter).testTag("qwerty-enter-key")
+                                modifier = Modifier.weight(bottom.enter + srEnterExtra).testTag("qwerty-enter-key")
                                     .onGloballyPositioned { enterBounds = dragSpace.bounds(it) },
                                 onPress = { onKeyPressDown?.invoke("enter") },
                                 onRelease = { onKeyRelease?.invoke("enter") },

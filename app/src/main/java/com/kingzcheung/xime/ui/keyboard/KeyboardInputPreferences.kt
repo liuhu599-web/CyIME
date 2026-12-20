@@ -111,6 +111,8 @@ data class KeyboardInputPreferences(
     val srToolbarDwellMs: Int = 300,
     /** 读屏模式删除键长按连删间隔：快速 100 / 中速 200 / 慢速 300 毫秒，默认中速（原来 80 太快，一不注意删完整框）。 */
     val srDeleteRepeatMs: Int = 200,
+    /** 读屏双指手势：左右滑选候选、双击/上滑上屏、下滑删除；默认关，怕与天坦双指手势冲突，用户自开。 */
+    val srTwoFingerGestures: Boolean = false,
     /** 字母键帽一律显示大写（只改显示，输入照旧跟 Shift）；默认关，保持小写。 */
     val uppercaseKeyLabels: Boolean = false,
     /** 像搜狗：中文时字母键显示大写，英文时照 Shift 显示（平时小写），只改显示（默认关）。 */
@@ -912,6 +914,7 @@ data class KeyboardInputPreferences(
                 spaceVoiceHoldMs = prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000),
                 srToolbarDwellMs = prefs.getInt("sr_toolbar_dwell_ms", 300).takeIf { it in listOf(200, 300, 400) } ?: 300,
                 srDeleteRepeatMs = prefs.getInt("sr_delete_repeat_ms", 200).takeIf { it in listOf(100, 200, 300) } ?: 200,
+                srTwoFingerGestures = prefs.getBoolean("sr_two_finger_gestures", false),
                 uppercaseKeyLabels = prefs.getBoolean(UPPERCASE_KEY_LABELS_KEY, false),
                 chineseUppercaseKeyLabels = prefs.getBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, false),
                 handwritingPauseSeconds = normalizeHandwritingPause(pause),
@@ -1023,6 +1026,7 @@ data class KeyboardInputPreferences(
             .also { it.putInt("space_voice_hold_ms", spaceVoiceHoldMs.coerceIn(300, 3000)) }
             .also { it.putInt("sr_toolbar_dwell_ms", srToolbarDwellMs) }
             .also { it.putInt("sr_delete_repeat_ms", srDeleteRepeatMs) }
+            .putBoolean("sr_two_finger_gestures", srTwoFingerGestures)
             .putBoolean(UPPERCASE_KEY_LABELS_KEY, uppercaseKeyLabels)
             .putBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, chineseUppercaseKeyLabels)
             .putFloat("handwriting_pause_seconds_v2", normalizeHandwritingPause(handwritingPauseSeconds))

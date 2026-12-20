@@ -95,6 +95,9 @@ fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
  */
 private const val SR_STABLE_PX = 24f
 
+/** 工具栏停留宽容阈值：按钮内小幅移动不重置计时（第五版收起键盘要摸准才触发，太严）。 */
+const val SR_TOOLBAR_STABLE_PX = 64f
+
 private object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pending: Job? = null
@@ -128,6 +131,8 @@ fun Modifier.screenReaderLift(
     minDwellMs: Long = 0L,
     /** 长按连发间隔（删除键连删三档 100/200/300，默认中速 200）。 */
     longPressRepeatMs: Long = 200L,
+    /** 停稳阈值：移动超过才重置停留计时；工具栏传宽容值，按钮内小幅移动不重置。 */
+    stablePx: Float = SR_STABLE_PX,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
@@ -138,7 +143,7 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -170,7 +175,7 @@ fun Modifier.screenReaderLift(
                             val change = event.changes.firstOrNull()
                             val a = anchor
                             if (change != null && a != null &&
-                                (change.position - a).getDistance() > SR_STABLE_PX) {
+                                (change.position - a).getDistance() > stablePx) {
                                 anchor = change.position
                                 enteredAt = change.uptimeMillis
                             }
@@ -343,10 +348,10 @@ fun Modifier.screenReaderSpace(
 
 /** 只加抬手生效、不动原有语义标签（工具栏图标按钮已有 contentDescription 时用）。 */
 @Composable
-fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L): Modifier {
+fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, stablePx: Float = SR_STABLE_PX): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
-    return this.pointerInput(minDwellMs) {
+    return this.pointerInput(minDwellMs, stablePx) {
         awaitPointerEventScope {
             var enteredAt = 0L
             var anchor: androidx.compose.ui.geometry.Offset? = null
@@ -364,7 +369,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L): Mo
                         val change = event.changes.firstOrNull()
                         val a = anchor
                         if (change != null && a != null &&
-                            (change.position - a).getDistance() > SR_STABLE_PX) {
+                            (change.position - a).getDistance() > stablePx) {
                             anchor = change.position
                             enteredAt = change.uptimeMillis
                         }
@@ -375,6 +380,108 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L): Mo
                         anchor = null
                     }
                     else -> Unit
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 双指手势（开关可选，默认关，照讯飞习惯）：双指在字母区左右滑动选候选，
+ * 每滑一格朗读该候选组词解释；双指双击或双指上滑上屏当前候选；双指下滑删除一字。
+ * 正常单指触摸选字不受影响。默认关的原因：天坦读屏自己的双指手势可能与之冲突，
+ * 先由用户在设置里打开真机试，冲突就关掉，不影响其他功能。
+ * 触摸探索下双指事件以按下/移动形式到达键盘窗口，这里只认两个指针同时在场，
+ * 单指摸键（hover）完全不拦截。
+ */
+@Composable
+fun Modifier.srTwoFingerGestures(
+    enabled: Boolean,
+    candidates: () -> List<String>,
+    onSelect: (Int) -> Unit,
+    onDelete: () -> Unit,
+): Modifier {
+    if (!enabled || !LocalScreenReaderTyping.current) return this
+    val view = LocalView.current
+    val context = LocalContext.current
+    val currentCandidates = androidx.compose.runtime.rememberUpdatedState(candidates)
+    val currentSelect = androidx.compose.runtime.rememberUpdatedState(onSelect)
+    val currentDelete = androidx.compose.runtime.rememberUpdatedState(onDelete)
+    return this.pointerInput(Unit) {
+        awaitPointerEventScope {
+            var index = 0
+            var lastCandidates: List<String> = emptyList()
+            var anchor: androidx.compose.ui.geometry.Offset? = null
+            var verticalFired = false
+            var downAt = 0L
+            var tapCount = 0
+            var lastTapAt = 0L
+            var moved = false
+            while (true) {
+                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val active = event.changes.filter { it.pressed }
+                if (active.size < 2) {
+                    if (active.isEmpty() && anchor != null) {
+                        // 双指抬起：没滑动的短按算一次双指点按，两次连点上屏。
+                        val now = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                        if (!moved && !verticalFired && now - downAt < 350) {
+                            tapCount = if (now - lastTapAt < 500) tapCount + 1 else 1
+                            lastTapAt = now
+                            if (tapCount >= 2) {
+                                tapCount = 0
+                                val list = currentCandidates.value()
+                                if (list.isNotEmpty()) currentSelect.value(index.coerceIn(0, list.lastIndex))
+                            }
+                        }
+                        anchor = null
+                        verticalFired = false
+                        moved = false
+                    }
+                    continue
+                }
+                // 双指在场：吃掉事件，不让字母键误触。
+                event.changes.forEach { it.consume() }
+                val centroid = androidx.compose.ui.geometry.Offset(
+                    active.map { it.position.x }.average().toFloat(),
+                    active.map { it.position.y }.average().toFloat(),
+                )
+                val list = currentCandidates.value()
+                if (list != lastCandidates) {
+                    lastCandidates = list
+                    index = 0
+                }
+                val a = anchor
+                if (a == null) {
+                    anchor = centroid
+                    downAt = active.first().uptimeMillis
+                    moved = false
+                    verticalFired = false
+                    continue
+                }
+                val dx = centroid.x - a.x
+                val dy = centroid.y - a.y
+                if (kotlin.math.abs(dx) > 40f || kotlin.math.abs(dy) > 40f) moved = true
+                when {
+                    !verticalFired && dy < -110f && kotlin.math.abs(dy) > kotlin.math.abs(dx) -> {
+                        verticalFired = true
+                        anchor = centroid
+                        if (list.isNotEmpty()) currentSelect.value(index.coerceIn(0, list.lastIndex))
+                    }
+                    !verticalFired && dy > 110f && kotlin.math.abs(dy) > kotlin.math.abs(dx) -> {
+                        verticalFired = true
+                        anchor = centroid
+                        currentDelete.value()
+                    }
+                    dx > 90f && list.isNotEmpty() -> {
+                        anchor = centroid
+                        index = (index + 1).coerceAtMost(list.lastIndex)
+                        view.announceForAccessibility(CharExplain.explain(context, list[index]))
+                    }
+                    dx < -90f && list.isNotEmpty() -> {
+                        anchor = centroid
+                        index = (index - 1).coerceAtLeast(0)
+                        view.announceForAccessibility(CharExplain.explain(context, list[index]))
+                    }
                 }
             }
         }
