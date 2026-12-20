@@ -31,7 +31,7 @@ val checkCharacterCoverage by tasks.registering {
     inputs.dir(chineseRoot)
     inputs.dir(strokeRoot)
     inputs.dir(cangjieRoot)
-    inputs.file(rareTemplates)
+    inputs.files(rareTemplates)
     inputs.files(modelIndex)
     inputs.file(repoModelIndex)
     inputs.file(modelCatalog)
@@ -41,7 +41,7 @@ val checkCharacterCoverage by tasks.registering {
     val emojiWords = file("src/main/assets/emoji/emoji_words_zh.tsv")
     inputs.file(emojiTest)
     inputs.file(emojiPanel)
-    inputs.file(emojiWords)
+    inputs.files(emojiWords)
     // 音节表（他 12-14「biang 打不出来」）：九键左栏的音节表是手抄的，漏了 biang、cei，词库里有的字在九键选不到读音。
     // 主词库 8105 字表里出现的每个音节，下面每张手抄的音节表都要有（多出来的不管，比如 nun）。新抄一张音节表就登记在这里。
     // ScelDictionary.kt 的表不登记：那是搜狗 .scel 文件格式里按下标对应的 413 个音节，加一个就全错位。
@@ -97,9 +97,12 @@ val checkCharacterCoverage by tasks.registering {
         gaps["仓颉缺字"] = (standard.keys - singles(File(cangjieRoot.get().asFile, "cyime_cangjie.dict.yaml")).keys).toList()
         gaps["速成缺字"] = (standard.keys - singles(File(cangjieRoot.get().asFile, "cyime_quick.dict.yaml")).keys).toList()
 
-        @Suppress("UNCHECKED_CAST")
-        val templateMeta = JsonSlurper().parse(rareTemplates) as Map<String, Any>
-        val templateChars = (templateMeta["labels"] as String).codePoints().toArray().map { String(Character.toChars(it)) }.toSet()
+        // 读屏版精简：手写已删，模板文件不存在时跳过手写缺字检查。
+        val templateChars: Set<String> = if (rareTemplates.isFile) {
+            @Suppress("UNCHECKED_CAST")
+            val templateMeta = JsonSlurper().parse(rareTemplates) as Map<String, Any>
+            (templateMeta["labels"] as String).codePoints().toArray().map { String(Character.toChars(it)) }.toSet()
+        } else emptySet()
         val catalogSha = Regex("""ModelInfo\("ochwpro"[\s\S]*?ModelFile\("char_index\.json",\s*"[^"]*",\s*"([0-9a-f]{64})"""")
             .find(modelCatalog.readText())?.groupValues?.get(1)
             ?: error("${modelCatalog.name}: missing ochwpro char_index.json sha256")
@@ -120,12 +123,12 @@ val checkCharacterCoverage by tasks.registering {
             }
             @Suppress("UNCHECKED_CAST")
             val modelChars = ((JsonSlurper().parse(activeModelIndex) as Map<String, Any>)["chars"] as List<String>).toSet()
-            gaps["手写缺字（模型类别和生僻字模板都没有）"] = standard.keys.filter { it !in modelChars && it !in templateChars }
+            if (rareTemplates.isFile) gaps["手写缺字（模型类别和生僻字模板都没有）"] = standard.keys.filter { it !in modelChars && it !in templateChars }
             val templateOnly = standard.keys.count { it !in modelChars }
             handwritingNote = "手写：模型类别里有 ${8105 - templateOnly} 字，只靠模板 $templateOnly 字"
         } else {
-            gaps["手写没查：没有 ${modelIndex.path} 或 ${repoModelIndex.path}"] = listOf("ochwpro/char_index.json")
-            handwritingNote = "手写：没查"
+            if (rareTemplates.isFile) gaps["手写没查：没有 ${modelIndex.path} 或 ${repoModelIndex.path}"] = listOf("ochwpro/char_index.json")
+            handwritingNote = "手写：读屏版已删，不查"
         }
 
         // 表情：变体选择符（FE0F/FE0E）不算，❤ 和 ❤️ 是一个表情。带肤色的在长按里（EmojiCoverageTest 查），这里只查原色。
@@ -139,13 +142,13 @@ val checkCharacterCoverage by tasks.registering {
         val panelEmoji = Regex("emojis = listOf\\(([^)]*)\\)").findAll(panelSource)
             .flatMap { block -> Regex("\"([^\"]+)\"").findAll(block.groupValues[1]).map { it.groupValues[1] } }.toList()
         val panelSet = panelEmoji.map(::plainEmoji).toSet()
-        gaps["表情面板缺（Emoji ${emojiTest.name.substringAfter("emoji-test-").substringBefore(".txt")}）"] =
+        if (emojiWords.isFile) gaps["表情面板缺（Emoji ${emojiTest.name.substringAfter("emoji-test-").substringBefore(".txt")}）"] =
             unicodeEmoji.filter { plainEmoji(it) !in panelSet }
         val searchable = HashSet<String>()
-        listOf(File(chinese, "opencc/emoji.txt"), emojiWords).forEach { table ->
+        listOf(File(chinese, "opencc/emoji.txt"), emojiWords).filter { it.isFile }.forEach { table ->
             table.forEachLine { line -> if ('\t' in line) line.substringAfter('\t').split(' ').drop(1).forEach { searchable += plainEmoji(it) } }
         }
-        gaps["表情搜不到中文词"] = panelEmoji.filter { plainEmoji(it) !in searchable }.distinct()
+        if (emojiWords.isFile) gaps["表情搜不到中文词"] = panelEmoji.filter { plainEmoji(it) !in searchable }.distinct()
         /** TrueType 字体 cmap 里的码位（格式 4 和 12，够读 tools/fonts 生成的字体）。 */
         fun ttfCodePoints(font: ByteArray): Set<Int> {
             val b = java.nio.ByteBuffer.wrap(font)
