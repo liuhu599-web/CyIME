@@ -236,9 +236,26 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?) {
  * 按住达到 [holdMs]（默认约 1 秒）时震动 + 音效提示开始录音（不要语音提示），
  * 继续按住说话，抬手松开结束识别并上屏。
  */
+/**
+ * 开始录音的提示音：走无障碍音频通道、满音量短鸣一声。
+ * 以前用系统点击音（playSoundEffect），受手机「触摸音效」开关和系统音量影响，
+ * 关着就只有震动没声音，读屏用户不知道录音开始了。
+ */
+private fun playVoiceStartBeep() {
+    runCatching {
+        val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ACCESSIBILITY, 100)
+        tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 180)
+        SrLift.scope.launch {
+            delay(400)
+            runCatching { tone.release() }
+        }
+    }
+}
+
 @Composable
 fun Modifier.screenReaderSpace(
     holdMs: Int,
+    soundEnabled: Boolean = true,
     onTap: () -> Unit,
     onVoiceStart: () -> Unit,
     onVoiceEnd: () -> Unit,
@@ -254,7 +271,7 @@ fun Modifier.screenReaderSpace(
             role = Role.Button
             onClick { tap.value(); true }
         }
-        .pointerInput(holdMs) {
+        .pointerInput(holdMs, soundEnabled) {
             awaitPointerEventScope {
                 var job: Job? = null
                 var recording = false
@@ -269,7 +286,7 @@ fun Modifier.screenReaderSpace(
                                 delay(holdMs.toLong())
                                 recording = true
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                                view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                                if (soundEnabled) playVoiceStartBeep()
                                 start.value()
                             }
                         }

@@ -208,7 +208,7 @@ fun SpaceKeyButton(
     val flashVisible by remember { derivedStateOf { flashAlpha.value > 0f } }
     BoxWithConstraints(
         modifier.fillMaxSize().testTag("space-key")
-            .screenReaderSpace(settings.spaceVoiceHoldMs, onClick,
+            .screenReaderSpace(settings.spaceVoiceHoldMs, settings.spaceVoiceSound, onClick,
                 onVoiceStart = { onVoiceToggle?.invoke() },
                 onVoiceEnd = { onVoiceHoldEnd?.invoke() })
             .onGloballyPositioned {

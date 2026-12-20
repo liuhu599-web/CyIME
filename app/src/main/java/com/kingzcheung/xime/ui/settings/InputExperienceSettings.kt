@@ -510,6 +510,19 @@ internal fun InputExperienceSettings(
                         onValueChange = { settings = settings.copy(spaceVoiceHoldMs = (it * 1000).toInt()) },
                         onValueChangeFinished = { settings.save(context) }, valueRange = 0.3f..3f, steps = 26)
                 }
+                Row(Modifier.settingsSearchAnchor("空格语音提示音", bleed = 16.dp, bleedVertical = 6.dp)
+                    .fillMaxWidth()
+                    .toggleable(value = settings.spaceVoiceSound, role = Role.Switch) {
+                        settings = settings.copy(spaceVoiceSound = it)
+                        settings.save(context)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("空格语音提示音", style = MaterialTheme.typography.titleSmall)
+                        Text("按住空格开始录音时震动并响一声提示音，默认开", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = settings.spaceVoiceSound, onCheckedChange = null)
+                }
                 // 选词记忆（自学习）默认开：选过的字词下次同拼音排前面（Rime 用户词典调频）。
                 // 它就是「智能联想 › 无痕 › 锁定词序」的反面，同一个开关两处显示；无痕开着时仍不学习。
                 var selfLearning by remember { mutableStateOf(!SettingsPreferences.isLockWordOrder(context)) }
