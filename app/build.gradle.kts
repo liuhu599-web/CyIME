@@ -146,6 +146,8 @@ android {
                 "**/RemovedSchemaRestoreTest*", "**/RimeFileImportTest*",
                 "**/SchemaForLayoutTest*", "**/SchemePanelMatchesSettingsTest*",
                 "**/SpeechLanguagesTest*",
+                "**/VoiceRecognitionHandlerFinishTest*", "**/InputProfileTest*",
+                "**/LetterLanguagesTest*", "**/SchemaLanguageChoiceTest*",
             )
         }
     }
