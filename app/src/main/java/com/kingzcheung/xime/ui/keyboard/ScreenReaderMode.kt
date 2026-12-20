@@ -95,8 +95,8 @@ fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
  */
 private const val SR_STABLE_PX = 24f
 
-/** 工具栏停留宽容阈值：按钮内小幅移动不重置计时（第五版收起键盘要摸准才触发，太严）。 */
-const val SR_TOOLBAR_STABLE_PX = 64f
+/** 工具栏停留宽容阈值：照天坦滑动最小偏移 15dp（约 48px），按钮内小幅移动不重置计时。 */
+const val SR_TOOLBAR_STABLE_PX = 48f
 
 private object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -121,7 +121,7 @@ private object SrLift {
  * 读屏摸键震动（用户 12-21：按键效果里震动开着、触摸打字没震动）。
  * 根因：普通触摸的震动在按下/抬起回调里（onKeyPressDown/onKeyRelease），
  * 读屏抬手直接执行动作、绕过那条路，从没调用震动。
- * 这里摸到键轻震一下、抬手生效再震一下；尊重「按键效果」的触觉模式：
+ * 震动参数照天坦：摸键小档 10ms、抬手生效中档 25ms、强度默认 50%（振幅 128）；摸到键轻震一下、抬手生效再震一下；尊重「按键效果」的触觉模式：
  * 关闭不震，跟随系统时系统触觉关着也不震，启用时直接驱动马达（不被系统触觉开关吞掉）。
  */
 private fun srVibrate(view: android.view.View, light: Boolean) {
@@ -141,7 +141,7 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
         }
         if (vibrator?.hasVibrator() == true) {
             vibrator.vibrate(android.os.VibrationEffect.createOneShot(
-                if (light) 15L else 30L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                if (light) 10L else 25L, 128))
         } else {
             view.performHapticFeedback(
                 if (light) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE
@@ -149,6 +149,45 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
         }
     }
 }
+
+
+/**
+ * 读屏提示音（第八版照天坦）：音效文件取自天坦输入法 8.2.8「天坦」音色方案，
+ * 用户自用。摸到键 view_entered、抬手生效 key_pressed、长按/手势 gesture、
+ * 语音结束 complete。开关与音量跟键盘触摸音效同一设置，不另设开关。
+ */
+enum class SrSound(val resId: Int) {
+    VIEW_ENTERED(com.kingzcheung.xime.R.raw.sr_view_entered),
+    KEY_PRESSED(com.kingzcheung.xime.R.raw.sr_key_pressed),
+    GESTURE(com.kingzcheung.xime.R.raw.sr_gesture),
+    COMPLETE(com.kingzcheung.xime.R.raw.sr_complete),
+    DOUBLE_TAP(com.kingzcheung.xime.R.raw.sr_double_tap),
+    SCROLL(com.kingzcheung.xime.R.raw.sr_scroll_tone),
+}
+
+private object SrSounds {
+    @Volatile private var pool: android.media.SoundPool? = null
+    private val ids = mutableMapOf<SrSound, Int>()
+    fun play(context: Context, sound: SrSound) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isSoundEnabled(context)) return
+        runCatching {
+            val p = pool ?: synchronized(this) {
+                pool ?: android.media.SoundPool.Builder().setMaxStreams(4)
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .build().also { pool = it }
+            }
+            val volume = com.kingzcheung.xime.settings.SettingsPreferences.getSoundVolume(context)
+                .coerceIn(0, 100) / 100f
+            val id = ids[sound] ?: p.load(context, sound.resId, 1).also { ids[sound] = it }
+            // 首次 load 异步未就绪时 play 返回 0，下次就绪后正常；不阻塞打字。
+            p.play(id, volume, volume, 1, 0, 1f)
+        }
+    }
+}
+
+fun playSrSound(context: Context, sound: SrSound) = SrSounds.play(context, sound)
 
 /**
  * 读屏模式下给控件加「摸到朗读、抬手生效」：
@@ -167,6 +206,8 @@ fun Modifier.screenReaderLift(
     longPressRepeatMs: Long = 200L,
     /** 停稳阈值：移动超过才重置停留计时；工具栏传宽容值，按钮内小幅移动不重置。 */
     stablePx: Float = SR_STABLE_PX,
+    /** 长按只触发一次不连发（回车长按换行）；删除键连删走默认连发。 */
+    longPressOnce: Boolean = false,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -178,7 +219,7 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -190,6 +231,7 @@ fun Modifier.screenReaderLift(
                         PointerEventType.Enter -> {
                             SrLift.entered()
                             srVibrate(view, light = true)
+                            playSrSound(view.context, SrSound.VIEW_ENTERED)
                             longFired = false
                             enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             anchor = event.changes.firstOrNull()?.position
@@ -199,7 +241,11 @@ fun Modifier.screenReaderLift(
                                 hoverJob = SrLift.scope.launch {
                                     delay(600)
                                     longFired = true
-                                    while (true) {
+                                    if (longPressOnce) {
+                                        srVibrate(view, light = false)
+                                        playSrSound(view.context, SrSound.GESTURE)
+                                        long()
+                                    } else while (true) {
                                         long()
                                         delay(longPressRepeatMs)
                                     }
@@ -222,7 +268,7 @@ fun Modifier.screenReaderLift(
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
                             if (!longFired && exitedAt - enteredAt >= minDwellMs) {
-                                SrLift.exited { srVibrate(view, light = false); currentAction.value() }
+                                SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); currentAction.value() }
                             }
                             longFired = false
                             anchor = null
@@ -361,6 +407,7 @@ fun Modifier.screenReaderSpace(
                                 recording = true
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                                 playVoiceBeep(view.context, end = false)
+                                playSrSound(view.context, SrSound.GESTURE)
                                 start.value()
                             }
                         }
@@ -370,7 +417,11 @@ fun Modifier.screenReaderSpace(
                             if (recording) {
                                 recording = false
                                 playVoiceBeep(view.context, end = true)
-                                SrLift.exited { end.value() }
+                                playSrSound(view.context, SrSound.COMPLETE)
+                                // 抬手/滑出空格任意位置立即结束：不能走 SrLift 延迟，
+                                // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
+                                // 录音就一直不停、必须收起键盘（12-21 实测）。
+                                end.value()
                             } else {
                                 SrLift.exited { srVibrate(view, light = false); tap.value() }
                             }
@@ -398,6 +449,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
                     PointerEventType.Enter -> {
                         SrLift.entered()
                         srVibrate(view, light = true)
+                        playSrSound(view.context, SrSound.VIEW_ENTERED)
                         enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                         anchor = event.changes.firstOrNull()?.position
                     }
@@ -414,112 +466,10 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
                     }
                     PointerEventType.Exit -> {
                         val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { srVibrate(view, light = false); currentAction.value() }
+                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); currentAction.value() }
                         anchor = null
                     }
                     else -> Unit
-                }
-            }
-        }
-    }
-}
-
-/**
- * 双指手势（开关可选，默认关，照讯飞习惯）：双指在字母区左右滑动选候选，
- * 每滑一格朗读该候选组词解释；双指双击或双指上滑上屏当前候选；双指下滑删除一字。
- * 正常单指触摸选字不受影响。默认关的原因：天坦读屏自己的双指手势可能与之冲突，
- * 先由用户在设置里打开真机试，冲突就关掉，不影响其他功能。
- * 触摸探索下双指事件以按下/移动形式到达键盘窗口，这里只认两个指针同时在场，
- * 单指摸键（hover）完全不拦截。
- */
-@Composable
-fun Modifier.srTwoFingerGestures(
-    enabled: Boolean,
-    candidates: () -> List<String>,
-    onSelect: (Int) -> Unit,
-    onDelete: () -> Unit,
-): Modifier {
-    if (!enabled || !LocalScreenReaderTyping.current) return this
-    val view = LocalView.current
-    val context = LocalContext.current
-    val currentCandidates = androidx.compose.runtime.rememberUpdatedState(candidates)
-    val currentSelect = androidx.compose.runtime.rememberUpdatedState(onSelect)
-    val currentDelete = androidx.compose.runtime.rememberUpdatedState(onDelete)
-    return this.pointerInput(Unit) {
-        awaitPointerEventScope {
-            var index = 0
-            var lastCandidates: List<String> = emptyList()
-            var anchor: androidx.compose.ui.geometry.Offset? = null
-            var verticalFired = false
-            var downAt = 0L
-            var tapCount = 0
-            var lastTapAt = 0L
-            var moved = false
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                val active = event.changes.filter { it.pressed }
-                if (active.size < 2) {
-                    if (active.isEmpty() && anchor != null) {
-                        // 双指抬起：没滑动的短按算一次双指点按，两次连点上屏。
-                        val now = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                        if (!moved && !verticalFired && now - downAt < 350) {
-                            tapCount = if (now - lastTapAt < 500) tapCount + 1 else 1
-                            lastTapAt = now
-                            if (tapCount >= 2) {
-                                tapCount = 0
-                                val list = currentCandidates.value()
-                                if (list.isNotEmpty()) currentSelect.value(index.coerceIn(0, list.lastIndex))
-                            }
-                        }
-                        anchor = null
-                        verticalFired = false
-                        moved = false
-                    }
-                    continue
-                }
-                // 双指在场：吃掉事件，不让字母键误触。
-                event.changes.forEach { it.consume() }
-                val centroid = androidx.compose.ui.geometry.Offset(
-                    active.map { it.position.x }.average().toFloat(),
-                    active.map { it.position.y }.average().toFloat(),
-                )
-                val list = currentCandidates.value()
-                if (list != lastCandidates) {
-                    lastCandidates = list
-                    index = 0
-                }
-                val a = anchor
-                if (a == null) {
-                    anchor = centroid
-                    downAt = active.first().uptimeMillis
-                    moved = false
-                    verticalFired = false
-                    continue
-                }
-                val dx = centroid.x - a.x
-                val dy = centroid.y - a.y
-                if (kotlin.math.abs(dx) > 40f || kotlin.math.abs(dy) > 40f) moved = true
-                when {
-                    !verticalFired && dy < -110f && kotlin.math.abs(dy) > kotlin.math.abs(dx) -> {
-                        verticalFired = true
-                        anchor = centroid
-                        if (list.isNotEmpty()) currentSelect.value(index.coerceIn(0, list.lastIndex))
-                    }
-                    !verticalFired && dy > 110f && kotlin.math.abs(dy) > kotlin.math.abs(dx) -> {
-                        verticalFired = true
-                        anchor = centroid
-                        currentDelete.value()
-                    }
-                    dx > 90f && list.isNotEmpty() -> {
-                        anchor = centroid
-                        index = (index + 1).coerceAtMost(list.lastIndex)
-                        view.announceForAccessibility(CharExplain.explain(context, list[index]))
-                    }
-                    dx < -90f && list.isNotEmpty() -> {
-                        anchor = centroid
-                        index = (index - 1).coerceAtLeast(0)
-                        view.announceForAccessibility(CharExplain.explain(context, list[index]))
-                    }
                 }
             }
         }

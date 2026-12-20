@@ -565,21 +565,6 @@ internal fun InputExperienceSettings(
                         }
                     }
                 }
-                // 双指手势（照讯飞）：左右滑选候选朗读解释、双击或上滑上屏、下滑删除。默认关，怕与天坦双指手势冲突。
-                Row(Modifier.settingsSearchAnchor("双指手势", bleed = 16.dp, bleedVertical = 6.dp)
-                    .fillMaxWidth()
-                    .toggleable(value = settings.srTwoFingerGestures, role = Role.Switch) {
-                        settings = settings.copy(srTwoFingerGestures = it)
-                        settings.save(context)
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("双指手势", style = MaterialTheme.typography.titleSmall)
-                        Text("双指左右滑选候选、双击或上滑上屏、下滑删除；与天坦手势冲突就关掉，正常摸键选字不受影响",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = settings.srTwoFingerGestures, onCheckedChange = null)
-                }
                 // 选词记忆（自学习）默认开：选过的字词下次同拼音排前面（Rime 用户词典调频）。
                 // 它就是「智能联想 › 无痕 › 锁定词序」的反面，同一个开关两处显示；无痕开着时仍不学习。
                 var selfLearning by remember { mutableStateOf(!SettingsPreferences.isLockWordOrder(context)) }

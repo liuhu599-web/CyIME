@@ -2919,12 +2919,6 @@ fun KeyboardView(
                             androidx.compose.foundation.layout.Box(
                                 // 笔写字、防手掌放在最外面：先于笔画滑动、滑行和按键看到触摸。
                                 Modifier.weight(1f)
-                                    .srTwoFingerGestures(
-                                        enabled = inputPreferences.srTwoFingerGestures,
-                                        candidates = { candidateState.value.candidates },
-                                        onSelect = { callbacks.onCandidateSelect(it) },
-                                        onDelete = { callbacks.onKeyPress("delete", false) },
-                                    )
                                     .penKeyboardInk(inputPreferences.penKeyboardInk, keyboardInk, keyboardPalm)
                                     .keyboardStrokeAssistGesture(
                                     enabled = strokeSlideOn,

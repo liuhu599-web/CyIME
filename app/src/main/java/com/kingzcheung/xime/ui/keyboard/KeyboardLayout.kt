@@ -1237,8 +1237,14 @@ fun KeyboardLayout(
                         longPress: List<String>? = null,
                         longPressCenter: List<String> = emptyList(),
                         longPressFixed: Boolean = false,
-                    ) =
-                        // 主副字符已按全角/半角写定并原样上屏；键面不能再转一次，否则角标与副字符的宽度相反。
+                    ) {
+                        // 有候选时逗号选第 2 个、句号选第 3 个（第八版照天坦），摸到念候选解释；
+                        // 没候选或候选不够时照旧上屏标点。只在读屏模式启用。
+                        val srTyping = LocalScreenReaderTyping.current
+                        val selectIndex = when (key.primary) { "，", "," -> 1; "。", "." -> 2; else -> -1 }
+                        val selectCandidate = if (srTyping && selectIndex >= 0)
+                            candidateState?.value?.takeIf { it.isComposing }?.candidates?.getOrNull(selectIndex) else null
+                        val punctContext = LocalContext.current
                         CompositionLocalProvider(LocalKeyboardPunctuation provides null) {
                         SwipeableKeyButton(
                             layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
@@ -1246,7 +1252,13 @@ fun KeyboardLayout(
                             followSymbolSwipeDirection = !keyLabelPrefs.bottomPunctuationSwipeUp && !split,
                             keepSymbolSwipeOnLongPress = keyLabelPrefs.bottomPunctuationSwipeUp,
                             text = key.primary,
-                            onClick = { commitPunctuation(key.primary) },
+                            spokenLabel = selectCandidate?.let {
+                                "选第${selectIndex + 1}个候选，" + CharExplain.explain(punctContext, it)
+                            },
+                            onClick = {
+                                if (selectCandidate != null) callbacks.onCandidateSelect(selectIndex)
+                                else commitPunctuation(key.primary)
+                            },
                             backgroundColor = keyBackgroundColor,
                             textColor = keyTextColor,
                             modifier = Modifier.weight(bottom.punctuation).testTag(tag),
@@ -1274,6 +1286,7 @@ fun KeyboardLayout(
                             shadowShapeRadius = shadowShapeRadius,
                         )
                         }
+                    }
                     // 第四行（控制行）
                     Row(
                         modifier = Modifier

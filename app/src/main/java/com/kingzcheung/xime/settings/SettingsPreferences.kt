@@ -369,7 +369,8 @@ object SettingsPreferences {
     
     private const val KEY_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
     private const val KEY_KEYBOARD_HEIGHT_DP_LANDSCAPE = "keyboard_height_dp_landscape"
-    const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 35
+    /** 键盘高度默认占屏 38%（第八版照天坦 pref_high_percentage_of_the_keyboard_default=38），设置里可调。 */
+    const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 38
     /** 横屏默认高度 = 竖屏高度（长边）× 此百分比。约等于旧值（横屏短边 × 49%），但基数稳定、与竖屏语义统一 */
     const val DEFAULT_KEYBOARD_HEIGHT_PERCENT_LANDSCAPE = 25
 

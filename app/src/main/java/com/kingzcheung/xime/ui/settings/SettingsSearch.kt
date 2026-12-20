@@ -365,7 +365,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("按键字号", theme, SettingsRoutes.Theme, "字号 字体 文字大小 按键文字 字体大小"),
         SettingsSearchEntry("盲打模式", theme, SettingsRoutes.Theme, "盲打 空白键帽 隐藏字母 数字 角标 按键文字 无字键盘"),
         SettingsSearchEntry("读屏打字模式", gestures, gesturePage, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
-        SettingsSearchEntry("双指手势", gestures, gesturePage, "双指 左右滑选候选 双击上屏 上滑上屏 下滑删除 选字"),
         SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("空格长按语音时长", gestures, gesturePage, "空格 长按 语音 录音 时长 震动"),

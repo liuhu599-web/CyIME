@@ -107,7 +107,12 @@ enum class ToolbarButton(
         /** 开关类入口：菜单中显示开/关状态，工具栏中开启时高亮。 */
         val TOGGLES = setOf(SOUND, FLOATING, ONE_HANDED, GLASS, DAY_NIGHT, INCOGNITO, FULL_SHAPE, TRADITIONAL) + LAYOUT_GESTURES
 
-        val CUSTOMIZABLE = entries.toList()
+        /**
+         * 自定义工具栏按钮池（第八版照天坦：可选、排序、最多 6 个，最右固定收起键盘）：
+         * 只放读屏版有的入口，表情/语音/手写/字幕/简繁/布局手势等已去掉的不进池。
+         */
+        val CUSTOMIZABLE = listOf(SETTINGS, CLIPBOARD, EDIT, CLEAR_ALL, SMS_CODE, PHRASES, OCR, SYMBOL, SOUND, ARRANGE)
+        const val MAX_TOOLBAR_BUTTONS = 6
 
         /** 已移除的旧版“固定内容”（quick_phrase）并入剪贴板。 */
         private const val LEGACY_QUICK_PHRASE = "quick_phrase"
@@ -126,8 +131,15 @@ enum class ToolbarButton(
                 .filter { it !in REMOVED_IDS }
                 .distinct()
 
-        /** 读屏版工具栏固定顺序，不随旧保存排列变化；菜单/底部栏仍走 [normalizeIds]。 */
-        fun normalizeToolbarIds(ids: List<String>): List<String> = DEFAULT_VISIBLE.map { it.id }
+        /**
+         * 自定义工具栏（第八版照天坦）：按用户保存的选择与顺序显示，最多 6 个；
+         * 没保存过或保存的已不在池里时用默认五件。收起键盘固定最右（候选栏固定位，不占这 6 个）。
+         */
+        fun normalizeToolbarIds(ids: List<String>): List<String> {
+            val pool = CUSTOMIZABLE.map { it.id }.toSet()
+            val chosen = normalizeIds(ids).filter { it in pool }.take(MAX_TOOLBAR_BUTTONS)
+            return chosen.ifEmpty { DEFAULT_VISIBLE.map { it.id } }
+        }
 
         fun fromId(id: String): ToolbarButton? =
             entries.find { it.id == id }

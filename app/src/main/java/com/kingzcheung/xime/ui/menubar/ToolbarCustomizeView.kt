@@ -102,7 +102,7 @@ fun ToolbarCustomizeView(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(key = "#toolbar") {
-                SectionHeader("工具栏", "长按并拖动按钮可调整顺序，拖过分隔线可更改显示区域。添加“空位”可调整按钮间距。", keyTextColor)
+                SectionHeader("工具栏", "最多选 6 个按钮，收起键盘固定在最右边。长按拖动排序，或用每行后面的上移、下移、移出、加入按钮操作（读屏可用）。", keyTextColor)
             }
             items(order, key = { it }) { id ->
                 when (id) {
@@ -133,6 +133,56 @@ fun ToolbarCustomizeView(
                             Text(item.label, color = keyTextColor, fontSize = 15.sp, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.DragIndicator, contentDescription = "长按拖动${item.label}",
                                 tint = keyTextColor.copy(alpha = .45f), modifier = Modifier.size(20.dp))
+                            // 读屏操作：拖动排序读屏做不了，给每行上移/下移/移出/加入按钮。
+                            val section = when {
+                                order.indexOf(id) < order.indexOf(QuickActionLayout.MENU_DIVIDER) -> "toolbar"
+                                order.indexOf(id) < (order.indexOf(QuickActionLayout.UNUSED_DIVIDER).takeIf { it >= 0 } ?: order.size) -> "menu"
+                                else -> "unused"
+                            }
+                            fun move(delta: Int) {
+                                val list = order.toMutableList()
+                                val at = list.indexOf(id)
+                                val to = at + delta
+                                if (at >= 0 && to in list.indices && !list[to].startsWith("#")) {
+                                    list.removeAt(at); list.add(to, id)
+                                    onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
+                                        QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                                }
+                            }
+                            fun moveToToolbar() {
+                                val list = order.toMutableList()
+                                val toolbarCount = list.indexOf(QuickActionLayout.MENU_DIVIDER)
+                                if (toolbarCount >= ToolbarButton.MAX_TOOLBAR_BUTTONS) return
+                                list.remove(id)
+                                list.add(list.indexOf(QuickActionLayout.MENU_DIVIDER), id)
+                                onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
+                                    QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                            }
+                            fun moveOut() {
+                                val list = order.toMutableList()
+                                list.remove(id)
+                                val unusedAt = list.indexOf(QuickActionLayout.UNUSED_DIVIDER)
+                                if (unusedAt >= 0) list.add(unusedAt + 1, id) else list.add(id)
+                                onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
+                                    QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                            }
+                            listOf("上移" to { move(-1) }, "下移" to { move(1) }).forEach { (label, act) ->
+                                Text(label, color = accentColor, fontSize = 13.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .clickable { act() }.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        .testTag("quick-action-move:$id:$label"))
+                            }
+                            if (section == "toolbar") {
+                                Text("移出", color = accentColor, fontSize = 13.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .clickable { moveOut() }.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        .testTag("quick-action-out:$id"))
+                            } else {
+                                Text("加入工具栏", color = accentColor, fontSize = 13.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .clickable { moveToToolbar() }.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        .testTag("quick-action-in:$id"))
+                            }
                         }
                     }
                 }

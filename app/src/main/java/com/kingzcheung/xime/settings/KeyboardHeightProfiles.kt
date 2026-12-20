@@ -94,6 +94,16 @@ internal object KeyboardHeightProfiles {
      */
     fun normalizeFixedHeightsOnce(context: Context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
+        // 第八版：键盘高度默认改占屏 38%（照天坦）。已保存的旧高度一次性重置到新默认，
+        // 之后用户在设置里调多少都保留，不再动。
+        if (!prefs.getBoolean("keyboard_height_38_v8", false)) {
+            val config = context.resources.configuration
+            val portrait = maxOf(config.screenWidthDp, config.screenHeightDp)
+            val target = (portrait * SettingsPreferences.DEFAULT_KEYBOARD_HEIGHT_PERCENT / 100)
+                .coerceIn(defaultBounds(context, false))
+            SettingsPreferences.setKeyboardHeightDp(context, target, false)
+            prefs.edit().putBoolean("keyboard_height_38_v8", true).apply()
+        }
         val marker = "fixed_height_normalized_to_1_14_25_v1"
         if (prefs.getBoolean(marker, false)) return
         val config = context.resources.configuration
