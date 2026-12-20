@@ -159,7 +159,7 @@ internal fun CtrlSymbolKeyButton(
         // 按满时限、字母键换成快捷键键面时，这个键自己也写 Ctrl（用户 11-13：按住时就是真正的 Ctrl）；点一下开符号不变。
         text = if (targets.ctrlFaces && !screenReader) "Ctrl" else text,
         fontSize = 16.sp,
-        onClick = if (screenReader) onOpenSymbols else {},
+        onClick = { if (screenReader) onOpenSymbols() },
         backgroundColor = backgroundColor,
         textColor = textColor,
         modifier = modifier.ctrlSymbolKeyGesture(targets, holdMillis, onPressDown, onOpenSymbols, onShortcut,
