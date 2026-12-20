@@ -134,7 +134,7 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
                 context.contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
             if (!systemOn) return
         }
-        val vibrator = if (android.os.Build.VERSION.SDK_INT >= 31) {
+        val vibrator = if (com.kingzcheung.xime.platform.AndroidPlatform.vibratorManager) {
             (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator

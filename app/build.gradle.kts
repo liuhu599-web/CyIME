@@ -148,6 +148,9 @@ android {
                 "**/SpeechLanguagesTest*",
                 "**/VoiceRecognitionHandlerFinishTest*", "**/InputProfileTest*",
                 "**/LetterLanguagesTest*", "**/SchemaLanguageChoiceTest*",
+                // 第七版设置清理删滑手势/角标组入口后，KeyGestureSettingsSections 无设置入口
+                // （SharedGestureSettings 仍被自定义按键复用，整文件不能删），旧实现门禁测试不再跑。
+                "**/NoDuplicateEntryGateTest*",
             )
         }
     }

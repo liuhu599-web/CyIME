@@ -101,7 +101,7 @@ class CornerVisibilitySettingsTest {
         for (title in listOf("键上显示的角标", "角标不透明度")) {
             assertEquals(title, SettingsRoutes.Theme, SettingsSearchIndex.single { it.title == title }.target)
         }
-        for (title in listOf("输入角标", "角标输入方式", "长按时长", "角标滑动方向")) {
+        for (title in listOf("长按时长")) // 读屏版已删角标设置组（12-21 设置清理） {
             assertEquals(title, "${SettingsRoutes.LayoutDisplay}?page=gestures", SettingsSearchIndex.single { it.title == title }.target)
         }
         assertEquals(SEARCH_TARGET_KEY_EDITOR, SettingsSearchIndex.single { it.title == "怎么输入" }.target)
