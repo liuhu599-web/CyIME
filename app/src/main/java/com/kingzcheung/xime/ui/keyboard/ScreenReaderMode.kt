@@ -88,6 +88,13 @@ fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
     }
 }
 
+/**
+ * 防误触停稳阈值（px）：手指在控件内移动超过此距离，停留计时从头算。
+ * 此前只在滑入时计时，从字母区往上摸到工具栏、手指还在移动，停留时间照样累计，
+ * 稍一抬手剪贴板就弹出来（第四版实测）。要求停稳不动满停留时长才算。
+ */
+private const val SR_STABLE_PX = 24f
+
 private object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pending: Job? = null
@@ -136,6 +143,7 @@ fun Modifier.screenReaderLift(
                 var hoverJob: Job? = null
                 var longFired = false
                 var enteredAt = 0L
+                var anchor: androidx.compose.ui.geometry.Offset? = null
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
@@ -143,6 +151,7 @@ fun Modifier.screenReaderLift(
                             SrLift.entered()
                             longFired = false
                             enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                            anchor = event.changes.firstOrNull()?.position
                             val long = currentLong.value
                             if (long != null) {
                                 hoverJob?.cancel()
@@ -156,15 +165,26 @@ fun Modifier.screenReaderLift(
                                 }
                             }
                         }
+                        PointerEventType.Move -> {
+                            // 还在移动就不算停稳：移动超过阈值，停留计时重置，滑动路过不触发。
+                            val change = event.changes.firstOrNull()
+                            val a = anchor
+                            if (change != null && a != null &&
+                                (change.position - a).getDistance() > SR_STABLE_PX) {
+                                anchor = change.position
+                                enteredAt = change.uptimeMillis
+                            }
+                        }
                         PointerEventType.Exit -> {
                             hoverJob?.cancel()
                             hoverJob = null
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                            // 停留不够久就抬手/滑走：当作误触滑过，不生效。
+                            // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
                             if (!longFired && exitedAt - enteredAt >= minDwellMs) {
                                 SrLift.exited { currentAction.value() }
                             }
                             longFired = false
+                            anchor = null
                         }
                         else -> Unit
                     }
@@ -329,16 +349,30 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L): Mo
     return this.pointerInput(minDwellMs) {
         awaitPointerEventScope {
             var enteredAt = 0L
+            var anchor: androidx.compose.ui.geometry.Offset? = null
             while (true) {
                 val event = awaitPointerEvent()
                 when (event.type) {
                     PointerEventType.Enter -> {
                         SrLift.entered()
                         enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                        anchor = event.changes.firstOrNull()?.position
+                    }
+                    PointerEventType.Move -> {
+                        // 工具栏防误触：从字母区往上摸、手指还在移动时不计时，
+                        // 移动超过阈值就重置，停稳满停留时长抬手才生效，滑动路过不触发。
+                        val change = event.changes.firstOrNull()
+                        val a = anchor
+                        if (change != null && a != null &&
+                            (change.position - a).getDistance() > SR_STABLE_PX) {
+                            anchor = change.position
+                            enteredAt = change.uptimeMillis
+                        }
                     }
                     PointerEventType.Exit -> {
                         val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                         if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { currentAction.value() }
+                        anchor = null
                     }
                     else -> Unit
                 }
