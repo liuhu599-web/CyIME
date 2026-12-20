@@ -214,7 +214,7 @@ fun KeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .screenReaderLift(text, onClick, onLongClick, minDwellMs = 80L)
+            .screenReaderLift(keySpokenLabel(text), onClick, onLongClick, minDwellMs = 80L)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -822,7 +822,7 @@ fun SwipeableKeyButton(
             // 读屏模式：字母/数字/符号等滑动键摸到朗读、抬手生效（26 键字母走这个组件，
             // 第一版只给了 KeyButton，字母键因此仍要双击）。长按不接：字母长按是菜单/角标，
             // 读屏下摸住不放只朗读，抬手出字。
-            .screenReaderLift(text, onClick, minDwellMs = 80L)
+            .screenReaderLift(keySpokenLabel(text), onClick, minDwellMs = 80L)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
