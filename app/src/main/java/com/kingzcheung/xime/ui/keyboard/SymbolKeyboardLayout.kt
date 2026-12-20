@@ -459,6 +459,8 @@ private fun SymbolButton(
     val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     Box(
         modifier = modifier
+            // 读屏模式：符号键摸到念中文名、抬手上屏（第三版只有普通点击，抬手双击都没反应）。
+            .screenReaderLift(keySpokenLabel(symbol), onClick, minDwellMs = 80L)
             .tolerantClick(
                 showRipple = false,
                 interactionSource = interactionSource,
@@ -498,6 +500,7 @@ private fun SymbolCategoryTab(
     val fill = if (isSelected) selectedBackgroundColor else backgroundColor
     Box(
         modifier = modifier
+            .screenReaderLift("$name 符号分类", onClick, minDwellMs = 80L)
             .semantics(mergeDescendants = true) {
                 selected = isSelected
                 role = Role.Tab

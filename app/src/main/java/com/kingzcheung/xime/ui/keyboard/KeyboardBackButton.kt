@@ -41,6 +41,8 @@ internal fun KeyboardToolbarButton(
     cornerRadius: androidx.compose.ui.unit.Dp? = null,
     /** 按格子宽度连续地从圆变成胶囊（不像工具栏那样在 40dp 处跳变），最宽 52dp。 */
     continuousPill: Boolean = false,
+    /** 读屏模式防误触停留（工具栏按钮用三档设置；候选栏两端返回/展开保持 0）。 */
+    srDwellMs: Long = 0L,
     content: @Composable () -> Unit,
 ) {
     // 底板只在按下时出现，松手淡出；平时只有图标，与工具栏其他图标一致。
@@ -54,7 +56,7 @@ internal fun KeyboardToolbarButton(
     if (slotWidth != null) {
         val pill = if (continuousPill) edgePillSize(slotWidth) else toolbarPillSize(slotWidth)
         val shape = cornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: CircleShape
-        Box(modifier.width(slotWidth).height(40.dp).screenReaderLiftOnly(onClick).clickable(source, indication = null, onClick = onClick),
+        Box(modifier.width(slotWidth).height(40.dp).screenReaderLiftOnly(onClick, srDwellMs).clickable(source, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(pill).clip(shape).then(disc)
                 .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, cornerRadius ?: (pill.height / 2),
@@ -63,7 +65,7 @@ internal fun KeyboardToolbarButton(
         }
         return
     }
-    Box(modifier.size(40.dp).clip(CircleShape).screenReaderLiftOnly(onClick).clickable(source, indication = null, onClick = onClick),
+    Box(modifier.size(40.dp).clip(CircleShape).screenReaderLiftOnly(onClick, srDwellMs).clickable(source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Box(Modifier.size(32.dp).clip(CircleShape).then(disc)
             .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,

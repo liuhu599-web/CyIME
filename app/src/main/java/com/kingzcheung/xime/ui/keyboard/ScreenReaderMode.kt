@@ -59,6 +59,9 @@ fun keySpokenLabel(text: String): String = when (text) {
     ")", "）" -> "右括号"
     "[", "【" -> "左方括号"
     "]", "】" -> "右方括号"
+    // 中英切换键：中文状态提示切到英文，英文状态提示切到中文，不念「语言」。
+    "中", "语言切换" -> "切到英文"
+    "英", "EN", "En", "en" -> "切到中文"
     "@" -> "艾特"
     "#" -> "井号"
     "%" -> "百分号"
@@ -116,6 +119,8 @@ fun Modifier.screenReaderLift(
     longPressAction: (() -> Unit)? = null,
     /** 防误触：手指须在本控件上停留满此时长，抬手才生效；快速滑过不触发，滑到别的控件重新计时。 */
     minDwellMs: Long = 0L,
+    /** 长按连发间隔（删除键连删三档 100/200/300，默认中速 200）。 */
+    longPressRepeatMs: Long = 200L,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
@@ -126,7 +131,7 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { currentAction.value(); true }
         }
-        .pointerInput(label) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -146,7 +151,7 @@ fun Modifier.screenReaderLift(
                                     longFired = true
                                     while (true) {
                                         long()
-                                        delay(80)
+                                        delay(longPressRepeatMs)
                                     }
                                 }
                             }
@@ -318,16 +323,23 @@ fun Modifier.screenReaderSpace(
 
 /** 只加抬手生效、不动原有语义标签（工具栏图标按钮已有 contentDescription 时用）。 */
 @Composable
-fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
+fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
-    return this.pointerInput(Unit) {
+    return this.pointerInput(minDwellMs) {
         awaitPointerEventScope {
+            var enteredAt = 0L
             while (true) {
                 val event = awaitPointerEvent()
                 when (event.type) {
-                    PointerEventType.Enter -> SrLift.entered()
-                    PointerEventType.Exit -> SrLift.exited { currentAction.value() }
+                    PointerEventType.Enter -> {
+                        SrLift.entered()
+                        enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                    }
+                    PointerEventType.Exit -> {
+                        val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { currentAction.value() }
+                    }
                     else -> Unit
                 }
             }

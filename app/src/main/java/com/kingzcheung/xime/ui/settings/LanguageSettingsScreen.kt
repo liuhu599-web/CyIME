@@ -200,43 +200,7 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
             }
             // 页面从上往下按做事的先后（用户 11-19：顺序诡异、找不到导入方案）：
             // 语言 → 方案（导入、已安装、双拼）→ 导入方案的语言 → 输入设置（中文、英文、语言键）。
-            item(key = "schema-resources") {
-                SettingsSection(title = "方案") {
-                    SettingsItem(Icons.TwoTone.Download, "导入方案", "选 Rime 方案文件或压缩包导入",
-                        onClick = onImportSchema, showArrow = true)
-                    SettingsItem(Icons.TwoTone.Inventory, "已安装的方案",
-                        "启用、停用和排序输入方案", onClick = onOpenSchemaResources, showArrow = true)
-                    SettingsItem(Icons.TwoTone.ViewModule, "双拼方案",
-                        "选择双拼方案，或自建方案", onClick = onOpenDoublePinyin, showArrow = true)
-                    SettingsItem(Icons.TwoTone.FilterAlt, "辅助码",
-                        "打完拼音再补声调、笔画或形码筛字，整句也能用", onClick = onOpenAuxCode, showArrow = true)
-                }
-            }
-            // 没写语言的导入方案（声笔等，GitHub #86）：在这里选一次语言，字母布局、语音、手写跟着走。
-            val unlabeled = profilesState.allSchemas.filter { it.languageAssignable }
-            if (unlabeled.isNotEmpty()) item(key = "imported-schema-language") {
-                var picking by remember { mutableStateOf<SchemaMeta?>(null) }
-                SettingsSection(title = "导入方案的语言") {
-                    unlabeled.forEachIndexed { index, schema ->
-                        if (index > 0) HorizontalDivider()
-                        SettingsItem(Icons.TwoTone.Translate, schema.name, "方案没标语言，点开选择",
-                            onClick = { picking = schema }, showArrow = true,
-                            status = if (schema.languageChosen || schema.language == InputLanguage.UNSPECIFIED) schema.language.displayName
-                                else "${schema.language.displayName}(自动)",
-                            searchKey = "导入方案的语言:${schema.schemaId}")
-                    }
-                }
-                picking?.let { target ->
-                    SchemaLanguageDialog(target, onChosen = { language ->
-                        picking = null
-                        profilesModel.setSchemaLanguage(target.schemaId, language) {
-                            languages = LanguagePreferences.enabled(context)
-                            orderedLanguages = InputModes.languageOrder(context)
-                            message = if (language == null) "已改回未标注语言" else "已设置为${language.displayName}，下次切换到此方案时生效"
-                        }
-                    }, onDismiss = { picking = null })
-                }
-            }
+            // 读屏版：方案固定全拼+小鹤双拼，导入/已安装/双拼/辅助码入口删除。
             // 中文输出、拼音纠错、模糊音和英文输入 11-02 各收进一页（原样搬过去，名字和存的值不变），这页只留入口。
             item(key = "input-settings") {
                 SettingsSection(title = "输入设置") {
@@ -244,11 +208,6 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                         onClick = onOpenChineseInput, showArrow = true)
                     SettingsItem(Icons.TwoTone.Abc, "英文输入", "自动切英文、自动加空格、邮箱后缀",
                         onClick = onOpenEnglishInput, showArrow = true)
-                    if (InputLanguage.JAPANESE in languages) {
-                        HorizontalDivider()
-                        SettingsItem(Icons.TwoTone.Translate, "日语输入", "假名直出、长音键、手写笔顺容错、查词读音",
-                            onClick = onOpenJapaneseInput, showArrow = true)
-                    }
                 }
             }
             // 语言键切换方式放在输入设置后面收尾，不再夹在方案和输入设置中间。

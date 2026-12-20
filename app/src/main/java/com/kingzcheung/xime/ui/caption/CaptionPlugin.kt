@@ -33,8 +33,8 @@ object CaptionPlugin {
     /**
      * 字幕插件装着并启用。键盘菜单每次排按钮都会问，所以只读一个偏好（由 [sync] 维护），不碰插件管理器。
      */
-    fun isActive(context: Context): Boolean =
-        SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_ACTIVE, false)
+    // 读屏版删字幕功能（给听障人士的整屏字幕）：永不激活，工具栏/菜单不再出现字幕按钮。
+    fun isActive(context: Context): Boolean = false
 
     private fun installed(): Boolean = runCatching {
         PluginManager.isInitialized && PluginManager.getAllInstallPlugins().any { it.id == ID && it.capabilities?.caption == true }

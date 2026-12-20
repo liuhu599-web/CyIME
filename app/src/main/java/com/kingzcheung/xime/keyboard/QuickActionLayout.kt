@@ -26,7 +26,7 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
 
         fun normalize(toolbar: List<String>, menu: List<String>, bottom: List<String> = emptyList()): QuickActionLayout {
             // 旧版“固定内容”并入剪贴板：工具栏和菜单都按同一规则改写。
-            val bar = ToolbarButton.normalizeIds(toolbar.filter { !it.startsWith("#") })
+            val bar = ToolbarButton.normalizeToolbarIds(toolbar.filter { !it.startsWith("#") })
             // 底部按钮栏排在菜单前面认：插件按钮、新开关「插进菜单一次」时，已经在底部的不会在菜单里再出现一次。
             val row = ToolbarButton.normalizeIds(bottom.filter { !it.startsWith("#") }).filter { it !in bar }
             val rest = ToolbarButton.normalizeIds(menu.filter { !it.startsWith("#") }).filter { it !in bar && it !in row }

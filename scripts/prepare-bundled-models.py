@@ -9,8 +9,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INCLUDED = {'ochwpro', 'paraformer-zh-en-int8', 'sensevoice-multilingual-int8',
-            'speaker-campplus-zh', 'translate-zh-en', 'translate-en-zh'}  # the elder package must tell speakers apart without a download (elder-pack-spec.md)
+# 读屏版内置：SenseVoice（中英日韩粤主识别）+ X-ASR 整句定稿（错字率低）+ 拍照识别。
+# 去掉说话人识别（字幕用）、Paraformer、离线翻译，减小安装包。
+INCLUDED = {'ochwpro', 'sensevoice-multilingual-int8', 'xasr-zh-en-punct-int8'}
 
 def digest(path):
     with path.open('rb') as stream:

@@ -775,18 +775,12 @@ fun CandidateBar(
                         val panelHasToolbarBack = page is KeyboardPage.Overlay &&
                             (page.route is OverlayRoute.Menu || page.route is OverlayRoute.SchemaList || page.route is OverlayRoute.Edit ||
                                 page.route is OverlayRoute.Emoji || page.route is OverlayRoute.Clipboard)
+                        // 读屏版：去掉左上角展开菜单（与设置功能重合），设置移到工具栏最左边。
                         if ((page is KeyboardPage.Main && page.type == MainType.HANDWRITING || panelHasToolbarBack) && callbacks.onBack != null) {
                             KeyboardBackButton(callbacks.onBack, iconButtonContainer, protectedVisuals.textColor,
                                 modifier = Modifier.testTag("toolbar-leading"), slotWidth = toolbarSlot)
-                        } else {
-                            KeyboardToolbarButton({ callbacks.onLogoClick?.invoke() }, iconButtonContainer,
-                                modifier = Modifier.testTag("toolbar-leading"), slotWidth = toolbarSlot) {
-                                // 图标照旧用 CyIME 标志，只把读屏说明改成它的作用「展开菜单」。
-                                Icon(painterResource(R.drawable.cyime_toolbar_mark), contentDescription = "展开菜单",
-                                    tint = iconButtonTint, modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current))
-                            }
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
                     }
                     is CandidateBarState.ClipboardDisplay -> {
                         Row(
@@ -1147,7 +1141,8 @@ private fun HideKeyboardButton(
     tint: Color,
     slotWidth: androidx.compose.ui.unit.Dp?,
 ) {
-    KeyboardToolbarButton(onHide, background, modifier = Modifier.testTag("toolbar-hide"), slotWidth = slotWidth) {
+    KeyboardToolbarButton(onHide, background, modifier = Modifier.testTag("toolbar-hide"), slotWidth = slotWidth,
+        srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
         Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
             contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
             tint = tint, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
@@ -1217,10 +1212,11 @@ internal fun ToolbarActionButton(
             .graphicsLayer { alpha = if (inlineEditor?.dragging == action.item.id) 0f else 1f }
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
-            // 读屏模式：工具栏图标摸到念中文功能名、抬手生效（停留 80ms 防误触）。
-            // 「清除全部文字」停留满 500ms 才生效，摸着找按钮时滑过不会误清。
+            // 读屏模式：工具栏图标摸到念中文功能名、抬手生效，停留三档可调（快速200/中速300/慢速400，默认中速）。
+            // 「清除全部文字」保持停留满 500ms 才生效，摸着找按钮时滑过不会误清。
             .screenReaderLift(action.item.label, action.onClick,
-                minDwellMs = if (action.item.id == "clear_all") 500L else 80L)
+                minDwellMs = if (action.item.id == "clear_all") 500L
+                    else LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong())
             .semantics {
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"

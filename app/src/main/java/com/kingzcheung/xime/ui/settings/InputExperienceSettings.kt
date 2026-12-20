@@ -22,6 +22,7 @@ import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
 import com.kingzcheung.xime.ui.keyboard.FormulaDelimiter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import com.kingzcheung.xime.ui.keyboard.CursorGestureMode
 import com.kingzcheung.xime.ui.keyboard.cursorDistanceMillimeters
@@ -509,6 +510,40 @@ internal fun InputExperienceSettings(
                     Slider(value = settings.spaceVoiceHoldMs / 1000f,
                         onValueChange = { settings = settings.copy(spaceVoiceHoldMs = (it * 1000).toInt()) },
                         onValueChangeFinished = { settings.save(context) }, valueRange = 0.3f..3f, steps = 26)
+                }
+                // 工具栏防误触停留三档：快速 200 / 中速 300 / 慢速 400 毫秒，默认中速。
+                Column(Modifier.settingsSearchAnchor("工具栏停留时间", bleed = 16.dp, bleedVertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("工具栏停留时间", style = MaterialTheme.typography.titleSmall)
+                    Text("手指在工具栏按钮上停稳多久抬手才生效，防误触；候选字保持 200 毫秒，清除全部文字保持 500 毫秒",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(200 to "快速", 300 to "中速", 400 to "慢速").forEach { (ms, label) ->
+                            Row(Modifier.selectable(selected = settings.srToolbarDwellMs == ms, role = Role.RadioButton) {
+                                settings = settings.copy(srToolbarDwellMs = ms); settings.save(context)
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = settings.srToolbarDwellMs == ms, onClick = null)
+                                Text("$label $ms 毫秒")
+                            }
+                        }
+                    }
+                }
+                // 删除键连删速率三档：快速 100 / 中速 200 / 慢速 300 毫秒，默认中速。
+                Column(Modifier.settingsSearchAnchor("删除键连删速度", bleed = 16.dp, bleedVertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("删除键连删速度", style = MaterialTheme.typography.titleSmall)
+                    Text("摸住删除键连续删字的间隔，太快容易删完整框",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(100 to "快速", 200 to "中速", 300 to "慢速").forEach { (ms, label) ->
+                            Row(Modifier.selectable(selected = settings.srDeleteRepeatMs == ms, role = Role.RadioButton) {
+                                settings = settings.copy(srDeleteRepeatMs = ms); settings.save(context)
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = settings.srDeleteRepeatMs == ms, onClick = null)
+                                Text("$label $ms 毫秒")
+                            }
+                        }
+                    }
                 }
                 // 选词记忆（自学习）默认开：选过的字词下次同拼音排前面（Rime 用户词典调频）。
                 // 它就是「智能联想 › 无痕 › 锁定词序」的反面，同一个开关两处显示；无痕开着时仍不学习。

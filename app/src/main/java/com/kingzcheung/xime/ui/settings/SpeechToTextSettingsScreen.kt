@@ -193,6 +193,9 @@ fun SpeechToTextSettingsContent(
 
             SettingsSection(title = "语音标点") { SpeechPunctuationSettings(simple = true) }
 
+            // 数字转阿拉伯数字：第三版精简时被隐藏，第四版恢复并默认开（说一千元出 1000 元）。
+            SettingsSection(title = "数字") { SpeechNumberSettings() }
+
             if (OfflineAsrSettings.isSupported()) {
                 OfflineAsrSettings.ModelSection()
             }

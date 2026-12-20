@@ -203,6 +203,10 @@ android {
 
     buildTypes {
         debug {
+            // 读屏版：云端工作流只跑 assembleDebug，这里开启混淆+资源压缩达到正式版瘦身效果，签名仍是 debug 证书可覆盖旧版。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 本地有正式密钥时沿用它，debug/release 都能覆盖原应用，避免卸载丢数据。
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -219,6 +223,9 @@ android {
             // GitHub Actions 使用自己的签名方式
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
+            } else {
+                // 读屏版：正式版压缩构建仍用 debug 证书签名，才能覆盖安装第三版不丢设置和模型。
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
         // 离线构建类型：initWith(release)，由 src/offline 的 manifest 叠加层移除 INTERNET 权限。

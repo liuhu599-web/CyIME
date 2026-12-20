@@ -18,7 +18,7 @@ object CyimeInputDefaults {
      * 形码、笔画、注音（用户 11-04：收在「其他已安装方案」里，以为没有）：随包的仓颉、速成、笔画、注音和下载后的五笔
      * 关着也列在「语言与方案」的方案、布局里，点了才启用；不加进默认启用。
      */
-    val shapeAndStroke = listOf("wubi86", "wubi98", "flypy", "cyime_cangjie", "cyime_quick", "stroke", "cyime_zhuyin")
+    val shapeAndStroke = emptyList<String>() // 读屏版删五笔/仓颉/笔画/注音，只留全拼和小鹤双拼
     /**
      * 只给别的方案查表用的方案，不在方案列表里出现：双拼辅助码的形码表（SpellingPatches.AuxCode）、
      * 小鹤音形自带的单字反查和拼字表（flypydz、flypyok，CuratedRimeSchemes.flypy）。
@@ -50,7 +50,7 @@ object CyimeInputDefaults {
     fun isCompanion(id: String) = companionNeeds(id) != null
 
     /** 内置的 26 键双拼（小鹤、首道、自然码、智能ABC、拼音加加、微软）。 */
-    val doublePinyin: List<String> get() = DoublePinyinScheme.BUILTINS.map { it.id }
+    val doublePinyin: List<String> get() = listOf("double_pinyin_flypy") // 读屏版双拼只留小鹤
 
     /**
      * 双拼默认显示在方案栏（用户 10-31：放在「其他已安装方案」里很多人找不到）：缺的内置双拼排在中文26键后面，
@@ -87,8 +87,12 @@ object CyimeInputDefaults {
         return base + implied
     }
 
+    /** 读屏版可见方案白名单：全拼、小鹤双拼、英文单词；其余（五笔/九键/日语/其他双拼等）不启用、不列出。 */
+    val allowedVisible = setOf("rime_ice", "double_pinyin_flypy") + InputModes.ENGLISH_WORDS
+
     fun canonicalIds(ids: List<String>, available: Set<String>): List<String> = ids.mapNotNull { id ->
         when {
+            id !in allowedVisible -> null
             isDependency(id) || id == InputModes.ENGLISH -> null
             // 导入组合的文件随布局删除后已不在登记表，不能把旧组合当独立方案重新启用。
             id !in available && DoublePinyinScheme.splitLayoutVariant(id) != null -> null

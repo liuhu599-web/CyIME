@@ -107,6 +107,10 @@ data class KeyboardInputPreferences(
     val screenReaderTyping: Boolean = true,
     /** 读屏模式下按住空格多久开始语音录音（毫秒，震动+音效提示）。 */
     val spaceVoiceHoldMs: Int = 1000,
+    /** 读屏模式工具栏防误触停留：快速 200 / 中速 300 / 慢速 400 毫秒，默认中速（候选保持 200，清除全部文字保持 500）。 */
+    val srToolbarDwellMs: Int = 300,
+    /** 读屏模式删除键长按连删间隔：快速 100 / 中速 200 / 慢速 300 毫秒，默认中速（原来 80 太快，一不注意删完整框）。 */
+    val srDeleteRepeatMs: Int = 200,
     /** 字母键帽一律显示大写（只改显示，输入照旧跟 Shift）；默认关，保持小写。 */
     val uppercaseKeyLabels: Boolean = false,
     /** 像搜狗：中文时字母键显示大写，英文时照 Shift 显示（平时小写），只改显示（默认关）。 */
@@ -906,6 +910,8 @@ data class KeyboardInputPreferences(
                 blindTyping = prefs.getBoolean(BLIND_TYPING_KEY, false),
                 screenReaderTyping = prefs.getBoolean("screen_reader_typing", true),
                 spaceVoiceHoldMs = prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000),
+                srToolbarDwellMs = prefs.getInt("sr_toolbar_dwell_ms", 300).takeIf { it in listOf(200, 300, 400) } ?: 300,
+                srDeleteRepeatMs = prefs.getInt("sr_delete_repeat_ms", 200).takeIf { it in listOf(100, 200, 300) } ?: 200,
                 uppercaseKeyLabels = prefs.getBoolean(UPPERCASE_KEY_LABELS_KEY, false),
                 chineseUppercaseKeyLabels = prefs.getBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, false),
                 handwritingPauseSeconds = normalizeHandwritingPause(pause),
@@ -1015,6 +1021,8 @@ data class KeyboardInputPreferences(
             .putBoolean(BLIND_TYPING_KEY, blindTyping)
             .putBoolean("screen_reader_typing", screenReaderTyping)
             .also { it.putInt("space_voice_hold_ms", spaceVoiceHoldMs.coerceIn(300, 3000)) }
+            .also { it.putInt("sr_toolbar_dwell_ms", srToolbarDwellMs) }
+            .also { it.putInt("sr_delete_repeat_ms", srDeleteRepeatMs) }
             .putBoolean(UPPERCASE_KEY_LABELS_KEY, uppercaseKeyLabels)
             .putBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, chineseUppercaseKeyLabels)
             .putFloat("handwriting_pause_seconds_v2", normalizeHandwritingPause(handwritingPauseSeconds))

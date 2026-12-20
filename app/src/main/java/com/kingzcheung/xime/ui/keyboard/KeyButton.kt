@@ -1156,7 +1156,8 @@ fun IconKeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             .screenReaderLift(contentDescription ?: "按钮", onClick,
-                if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L)
+                if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L,
+                longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong())
             .pointerInput(hasLongClick) {
                 detectTapGestures(
                     onPress = {

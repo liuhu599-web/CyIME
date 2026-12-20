@@ -371,12 +371,12 @@ object SettingsPreferences {
 
     fun getToolbarButtons(context: Context): List<String> {
         val raw = getPrefs(context).getString(KEY_TOOLBAR_BUTTONS, DEFAULT_TOOLBAR_BUTTONS) ?: DEFAULT_TOOLBAR_BUTTONS
-        return com.kingzcheung.xime.keyboard.ToolbarButton.normalizeIds(raw.split(",").filter { it.isNotEmpty() })
+        return com.kingzcheung.xime.keyboard.ToolbarButton.normalizeToolbarIds(raw.split(",").filter { it.isNotEmpty() })
     }
 
     fun setToolbarButtons(context: Context, buttons: List<String>) {
         getPrefs(context).edit().putString(KEY_TOOLBAR_BUTTONS,
-            com.kingzcheung.xime.keyboard.ToolbarButton.normalizeIds(buttons).joinToString(",")).apply()
+            com.kingzcheung.xime.keyboard.ToolbarButton.normalizeToolbarIds(buttons).joinToString(",")).apply()
     }
 
     private const val KEY_MENU_BUTTONS = "menu_buttons"
@@ -548,7 +548,7 @@ object SettingsPreferences {
 
     fun setQuickActions(context: Context, layout: com.kingzcheung.xime.keyboard.QuickActionLayout) {
         val editor = getPrefs(context).edit()
-            .putString(KEY_TOOLBAR_BUTTONS, com.kingzcheung.xime.keyboard.ToolbarButton.normalizeIds(layout.toolbar).joinToString(","))
+            .putString(KEY_TOOLBAR_BUTTONS, com.kingzcheung.xime.keyboard.ToolbarButton.normalizeToolbarIds(layout.toolbar).joinToString(","))
             .putString(KEY_MENU_BUTTONS, layout.menu.joinToString(","))
         if (isBottomRowEnabled(context)) {
             editor.putString(KEY_BOTTOM_ROW_BUTTONS, layout.bottom.joinToString(","))
@@ -1496,9 +1496,9 @@ object SettingsPreferences {
 
     /**
      * 数字转阿拉伯数字：中文语音结果里读出来的数字写成 325、3.5、50%(VoiceNumbers)。
-     * 别人提的需求(2026-11-04)，默认关；只是一次文字扫描，没有可测的性能开销，不登记。
+     * 读屏版默认开（2026-12-20 定：说一千元出 1000 元）；只是一次文字扫描，没有可测的性能开销，不登记。
      */
-    fun isSttArabicNumbers(context: Context) = getPrefs(context).getBoolean(KEY_STT_ARABIC_NUMBERS, false)
+    fun isSttArabicNumbers(context: Context) = getPrefs(context).getBoolean(KEY_STT_ARABIC_NUMBERS, true)
     fun setSttArabicNumbers(context: Context, enabled: Boolean) =
         getPrefs(context).edit().putBoolean(KEY_STT_ARABIC_NUMBERS, enabled).apply()
 

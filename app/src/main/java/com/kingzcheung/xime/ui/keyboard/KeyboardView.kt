@@ -1261,6 +1261,7 @@ fun KeyboardView(
 
         // 工具栏与菜单共用一组入口：动作、开/关状态和按键反馈相同，放在哪一处都一样。
         val quickContext = LocalContext.current
+        val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
@@ -1309,6 +1310,14 @@ fun KeyboardView(
                     ToolbarButton.EDIT -> ({ viewModel.toggleOverlay(OverlayRoute.Edit) })
                     // 清除全部文字：走删除键上滑清空同一条路（空闲清整个输入框、打字中清拼音，可撤回）。
                     ToolbarButton.CLEAR_ALL -> ({ callbacks.onKeyPress?.invoke("clear_all", false) })
+                    // 粘贴验证码：自动获取的短信验证码（10 分钟内）点一下上屏；没有就朗读无验证码。
+                    // 验证码只在本机内存里（SmsCodeInbox），不上传、不写日志。
+                    ToolbarButton.SMS_CODE -> ({
+                        val code = com.kingzcheung.xime.clipboard.SmsCodeInbox.latest.value
+                            ?.takeIf { System.currentTimeMillis() - it.arrivedAt < 10 * 60_000L }
+                        if (code != null) callbacks.onCommitText?.invoke(code.text)
+                        else quickView.announceForAccessibility("无验证码")
+                    })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
                     ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))
