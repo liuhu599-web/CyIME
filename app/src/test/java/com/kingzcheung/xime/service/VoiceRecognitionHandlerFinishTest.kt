@@ -234,7 +234,8 @@ class VoiceRecognitionHandlerFinishTest {
 
         verify(mockManager).stopRecognition()
         assertEquals(1, voiceCompleteCount)
-        assertTrue(posted.isEmpty())
+        // 只排了一个延迟的空结果提示（两秒后仍没文字才朗读），不等待最终结果。
+        assertEquals(1, posted.size)
         assertFalse(stateChanges.any { it.voiceRecognitionState == RecognitionState.PROCESSING })
     }
 
