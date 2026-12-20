@@ -188,18 +188,18 @@ object CharExplain {
     }
 
     /**
-     * 单字返回组词解释；两个字以上的词组先念词组、再逐字念组词解释，
+     * 单字返回组词解释；两到三个字的词组先念词组、再逐字念组词解释，
      * 如「刘备，姓刘的刘，准备的备」，表里没有的字只念字本身。
+     * 四个字以上只念词组本身（用户 2026-12-20 定，逐字念太啰嗦）。
      * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
-     * 否则长度不为 1 会跳过解释、只念字本身。
-     * 英文词、数字串不逐字解释；超过 8 字的整句候选只念原句，免得朗读太长。
+     * 否则长度不为 1 会跳过解释、只念字本身。英文词、数字串不逐字解释。
      */
     fun explain(context: Context, text: String): String {
         val bare = text.trim().removePrefixNumberLabel()
         if (bare.isEmpty()) return bare
         val table = load(context)
         if (bare.length == 1) return table[bare] ?: bare
-        if (bare.length > 8 || bare.none { it.isHan() }) return bare
+        if (bare.length > 3 || bare.none { it.isHan() }) return bare
         val perChar = bare.map { ch ->
             if (ch.isHan()) table[ch.toString()] ?: ch.toString() else ch.toString()
         }
@@ -237,14 +237,23 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?) {
  * 继续按住说话，抬手松开结束识别并上屏。
  */
 /**
- * 开始录音的提示音：走无障碍音频通道、满音量短鸣一声。
- * 以前用系统点击音（playSoundEffect），受手机「触摸音效」开关和系统音量影响，
- * 关着就只有震动没声音，读屏用户不知道录音开始了。
+ * 录音提示音：开始一声、结束一声短的，不要语音提示。
+ * 以前用系统点击音（playSoundEffect），受手机「触摸音效」开关影响，
+ * 模型下载用上后只有震动没声音。改走无障碍音频通道，不被录音/触摸音效吞掉；
+ * 开关和音量跟键盘触摸音效同一设置（isSoundEnabled/getSoundVolume），不另设开关。
+ * 键盘音量默认 20 对提示音太小，下限抬到 60，保证听得见开始/结束。
  */
-private fun playVoiceStartBeep() {
+private fun playVoiceBeep(context: Context, end: Boolean) {
+    if (!com.kingzcheung.xime.settings.SettingsPreferences.isSoundEnabled(context)) return
     runCatching {
-        val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ACCESSIBILITY, 100)
-        tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 180)
+        val volume = com.kingzcheung.xime.settings.SettingsPreferences.getSoundVolume(context)
+            .coerceIn(60, 100)
+        val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ACCESSIBILITY, volume)
+        tone.startTone(
+            if (end) android.media.ToneGenerator.TONE_PROP_BEEP2
+            else android.media.ToneGenerator.TONE_PROP_BEEP,
+            if (end) 120 else 180,
+        )
         SrLift.scope.launch {
             delay(400)
             runCatching { tone.release() }
@@ -255,7 +264,6 @@ private fun playVoiceStartBeep() {
 @Composable
 fun Modifier.screenReaderSpace(
     holdMs: Int,
-    soundEnabled: Boolean = true,
     onTap: () -> Unit,
     onVoiceStart: () -> Unit,
     onVoiceEnd: () -> Unit,
@@ -271,7 +279,7 @@ fun Modifier.screenReaderSpace(
             role = Role.Button
             onClick { tap.value(); true }
         }
-        .pointerInput(holdMs, soundEnabled) {
+        .pointerInput(holdMs) {
             awaitPointerEventScope {
                 var job: Job? = null
                 var recording = false
@@ -286,7 +294,7 @@ fun Modifier.screenReaderSpace(
                                 delay(holdMs.toLong())
                                 recording = true
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                                if (soundEnabled) playVoiceStartBeep()
+                                playVoiceBeep(view.context, end = false)
                                 start.value()
                             }
                         }
@@ -295,6 +303,7 @@ fun Modifier.screenReaderSpace(
                             job = null
                             if (recording) {
                                 recording = false
+                                playVoiceBeep(view.context, end = true)
                                 SrLift.exited { end.value() }
                             } else {
                                 SrLift.exited { tap.value() }

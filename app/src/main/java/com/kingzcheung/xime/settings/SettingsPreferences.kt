@@ -1464,7 +1464,7 @@ object SettingsPreferences {
      * 1.15.0–1.15.21 把标点绑在整句定稿上、又默认开，用户没法只去掉标点（2026-10-31 用户：「不要改我的习惯」）。
      */
     fun isSttAutoPunctuation(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_STT_AUTO_PUNCTUATION, false)
+        return getPrefs(context).getBoolean(KEY_STT_AUTO_PUNCTUATION, true) // 读屏版默认开：说完自动加标点
     }
 
     fun setSttAutoPunctuation(context: Context, enabled: Boolean) {

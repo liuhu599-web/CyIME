@@ -147,96 +147,56 @@ fun SpeechToTextSettingsContent(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 语音总开关放在页内最上面（以前挂在首页那一行上，进来反而找不到）。
+            // 读屏版语音设置精简（2026-12-20 定）：只保留语音转文本开关、中文识别模型、
+            // 按住空格时长、录音提示音/震动、自动加标点、蓝牙耳机麦克风。
+            // 英文语音、录音转文字、在线校正/API 密钥、在读语音、屏蔽外放音、隔空输入、
+            // 按设备推荐配置都不再显示，默认值调好，用户不用逐项设置、也不会误改。
             var sttEnabled by remember { mutableStateOf(SettingsPreferences.isSttEnabled(context)) }
             SettingsSection(title = "语音输入") {
                 SettingsToggleItem(icon = Icons.TwoTone.GraphicEq, title = "语音转文本",
-                    subtitle = if (sttEnabled) "点工具栏麦克风说话，转成文字"
-                        else "关着时不显示麦克风，也不下载语音模型",
-                    subtitleJumps = listOf("按键与手势 › 长按空格"),
+                    subtitle = if (sttEnabled) "按住空格说话，抬手转成文字上屏"
+                        else "关着时按住空格不能说话",
                     checked = sttEnabled, onCheckedChange = { sttEnabled = it; SettingsPreferences.setSttEnabled(context, it) })
-                // 连续语音：别人提的需求，默认关（VoicePillResume）。只在语音打开时生效，关着语音就不显示。
-                // 原名「开车连续语音」：开车只是用户举的例子（11-12），改叫连续语音、换掉汽车图标；设置键名不变。
                 if (sttEnabled) {
-                    // 屏蔽外放音：用户 11-04 要的，选项照他的截图，默认不屏蔽（VoiceAudioFocus）。
-                    VoiceOtherAudioItem()
-                    var pillResume by remember { mutableStateOf(SettingsPreferences.isSttPillResume(context)) }
-                    SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "连续语音",
-                        subtitle = "发完消息后在同一个输入框里接着听",
-                        checked = pillResume, onCheckedChange = { pillResume = it; SettingsPreferences.setSttPillResume(context, it) })
-                    // #309：骑车等手不方便时戴蓝牙耳机说话。默认关，用手机麦克风。
+                    // 蓝牙耳机麦克风保留（用户定）：默认关，用手机麦克风。
+                    // 开着又没戴耳机时收音会落到耳机那条路、识别不到文字，副标题写明。
                     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
                     SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "用蓝牙耳机的麦克风",
-                        subtitle = "连着蓝牙耳机时用耳机收音；说话时耳机里的音乐会暂时变成通话音质",
+                        subtitle = "戴蓝牙耳机说话时打开；没戴耳机请关掉，否则识别不到文字",
                         checked = bluetoothMic, onCheckedChange = { bluetoothMic = it; SettingsPreferences.setSttBluetoothMic(context, it) })
-                    // 隔空输入（用户 11-02 要的，参照微信）：默认关；走剪贴板同步已配对的电脑。
-                    var remoteTyping by remember { mutableStateOf(SettingsPreferences.isSttRemoteTyping(context)) }
-                    val computers = com.kingzcheung.xime.clipboard.sync.WindowsDevices.saved.value
-                    SettingsToggleItem(icon = Icons.TwoTone.Computer, title = "隔空输入",
-                        subtitle = if (computers.isEmpty()) "说的话发到电脑上，需先在「剪贴板同步」连上电脑"
-                            else "说的话发到电脑上，不在手机上屏",
-                        checked = remoteTyping, onCheckedChange = { remoteTyping = it; SettingsPreferences.setSttRemoteTyping(context, it) })
+                    // 按住空格时长：和读屏打字设置里同一项（spaceVoiceHoldMs）。
+                    var holdMs by remember {
+                        mutableStateOf(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(context).spaceVoiceHoldMs)
+                    }
+                    SettingsItem(icon = Icons.TwoTone.Tune, title = "按住空格时长",
+                        subtitle = "按住空格 ${holdMs / 1000f} 秒后震动并响提示音，开始录音；点这里换时长",
+                        status = "${holdMs / 1000f} 秒",
+                        onClick = {
+                            val next = when (holdMs) { 500 -> 1000; 1000 -> 1500; 1500 -> 2000; else -> 500 }
+                            holdMs = next
+                            val prefs = com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(context)
+                            prefs.copy(spaceVoiceHoldMs = next).save(context)
+                        })
+                    // 录音提示音/震动：跟键盘触摸音效同一设置，不另设开关。
+                    var soundVibration by remember {
+                        mutableStateOf(SettingsPreferences.isSoundEnabled(context) ||
+                            SettingsPreferences.isVibrationEnabled(context))
+                    }
+                    SettingsToggleItem(icon = Icons.TwoTone.GraphicEq, title = "录音提示音和震动",
+                        subtitle = "开始录音响一声并震动，结束再响一声短的；和键盘音效是同一个设置",
+                        checked = soundVibration, onCheckedChange = {
+                            soundVibration = it
+                            SettingsPreferences.setSoundAndVibrationEnabled(context, it)
+                        })
                 }
             }
 
-            TranscribeSettingsEntry()
-
-            // 模型名（Paraformer、SenseVoice…）多数人看不懂：先给一个按手机和用法自动选好的入口。
-            SettingsSection(title = "不知道怎么选") {
-                SettingsItem(icon = Icons.TwoTone.Tune, title = "按设备推荐配置",
-                    subtitle = "回答几个问题，选好语音模型",
-                    onClick = onNavigateToSetupGuide, showArrow = true)
-            }
-
-            SettingsSection(title = "语音标点") { SpeechPunctuationSettings() }
-
-            SettingsSection(title = "数字") { SpeechNumberSettings() }
-
-            SettingsSection(title = "纠错") { SpeechCorrectionSettings() }
-
-            val scope = rememberCoroutineScope()
+            SettingsSection(title = "语音标点") { SpeechPunctuationSettings(simple = true) }
 
             if (OfflineAsrSettings.isSupported()) {
-                // 不再有「使用本地模型」开关：一律先用本地模型；在线接口测试通过后才可选「优先使用在线接口」。
-                run {
-                    // 「本地识别」一组公开版里只剩一句「常驻、释放在性能与省电里设置」的提示，什么也改不了，排版还上松下紧
-                    // （用户 11-12「不明所以」）：去掉。常驻与释放照旧只在「性能与省电」设置，那页搜「语音」能找到。
-                    // 调优录音是开发者工具：只在自用测试包和调试包里显示，这组也只在那时出现。
-                    if (com.kingzcheung.xime.BuildConfig.DEV_TOOLS || com.kingzcheung.xime.BuildConfig.DEBUG) SettingsSection(title = "本地识别") {
-                        Column(Modifier.settingsSearchAnchor("保存语音调优录音").fillMaxWidth().padding(16.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "保存语音调优录音",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = saveTuningAudio,
-                                    onCheckedChange = {
-                                        saveTuningAudio = it
-                                        SettingsPreferences.setSttDebugRecord(context, it)
-                                    },
-                                )
-                            }
-                            Text(
-                                text = "录音只存在本机，用来改进断句和模型；最多留 300 段或 500 MB，不会上传。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // 本地模型下载与管理
-                    OfflineAsrSettings.ModelSection()
-                }
+                OfflineAsrSettings.ModelSection()
             }
 
-            var useLocalSpeech by remember { mutableStateOf(SettingsPreferences.isSttUseLocal(context)) }
-            if (com.kingzcheung.xime.speech.VoiceTextCorrectionApi.isSupported()) {
-                OnlineTextCorrectionSection(useLocal = useLocalSpeech)
-                OnlineSpeechApiSection(onUseLocalChanged = { useLocalSpeech = it })
-            }
             Spacer(modifier = Modifier.height(8.dp))
         }
     }

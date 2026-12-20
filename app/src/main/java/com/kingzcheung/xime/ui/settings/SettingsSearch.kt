@@ -371,7 +371,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("读屏打字模式", theme, SettingsRoutes.Theme, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
         SettingsSearchEntry("空格长按语音时长", theme, SettingsRoutes.Theme, "空格 长按 语音 录音 时长 震动"),
         SettingsSearchEntry("选词记忆", theme, SettingsRoutes.Theme, "选词记忆 自学习 学习 记忆 调频 词频 排前面 用户词典"),
-        SettingsSearchEntry("空格语音提示音", theme, SettingsRoutes.Theme, "空格 语音 提示音 声音 音效 录音 震动 读屏"),
         SettingsSearchEntry("键帽字母大小写", theme, SettingsRoutes.Theme, "大写 小写 大小写 字母 键帽 按键文字 显示 干净 简洁 中英 中文 英文 分辨 区分 搜狗 盲打 大写QWER 字母键显示大写 中文键盘字母显示大写"),
         SettingsSearchEntry("键盘上显示的字", theme, SettingsRoutes.Theme, "按键文字 键帽文字 字母 显示 键上 字"),
         SettingsSearchEntry("选键盘", gestures, gesturePage, "选键盘 26键 中文26键 14键 17键 18键 合并键 九键 英文 其他语言 键盘 按键与手势"),

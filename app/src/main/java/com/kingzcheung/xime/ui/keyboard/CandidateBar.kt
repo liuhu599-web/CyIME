@@ -1218,7 +1218,9 @@ internal fun ToolbarActionButton(
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
             // 读屏模式：工具栏图标摸到念中文功能名、抬手生效（停留 80ms 防误触）。
-            .screenReaderLift(action.item.label, action.onClick, minDwellMs = 80L)
+            // 「清除全部文字」停留满 500ms 才生效，摸着找按钮时滑过不会误清。
+            .screenReaderLift(action.item.label, action.onClick,
+                minDwellMs = if (action.item.id == "clear_all") 500L else 80L)
             .semantics {
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"

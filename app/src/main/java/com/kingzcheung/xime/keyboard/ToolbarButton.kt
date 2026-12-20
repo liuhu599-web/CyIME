@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.Draw
 import androidx.compose.material.icons.twotone.OpenWith
+import androidx.compose.material.icons.twotone.DeleteSweep
 import androidx.compose.material.icons.twotone.Mic
 import androidx.compose.material.icons.twotone.Settings
 import androidx.compose.material.icons.twotone.Subtitles
@@ -48,6 +49,8 @@ enum class ToolbarButton(
     FLOAT("float", "键盘调节", Icons.TwoTone.Tune),
     HANDWRITING_LOOKUP("handwriting_lookup", "手写", Icons.TwoTone.Draw),
     EDIT("edit", "编辑", Icons.TwoTone.OpenWith),
+    // 读屏版：工具栏一键清空输入框已打文字（走删除键上滑清空同一条路，可下滑撤回）。
+    CLEAR_ALL("clear_all", "清除全部文字", Icons.TwoTone.DeleteSweep),
     VOICE("voice", "语音", Icons.TwoTone.Mic),
     // 以下原为菜单专属；工具栏与菜单共用一组入口，可放在任一处或不使用。
     SETTINGS("settings", "设置", Icons.TwoTone.Settings),
@@ -90,7 +93,7 @@ enum class ToolbarButton(
 
     companion object {
         // 仅在用户还没有保存工具栏偏好时使用，保留已有选择及顺序。
-        val DEFAULT_VISIBLE = linkedSetOf(CLIPBOARD, EDIT, SETTINGS) // 读屏版：工具栏只留剪贴板、编辑、设置；表情/语音/手写入口去掉（语音走空格长按）
+        val DEFAULT_VISIBLE = linkedSetOf(CLIPBOARD, EDIT, CLEAR_ALL, SETTINGS) // 读屏版：工具栏只留剪贴板、编辑、清除全部文字、设置；表情/语音/手写入口去掉（语音走空格长按）
 
         /** 菜单默认一页 8 项（另加末尾的“排列”）：只放打字时会临时调整的入口，其余可在“排列”中加入。 */
         // 字幕不在这份清单里：它是「字幕」插件的按钮，插件装上并启用时才放进菜单（CaptionPlugin）。
@@ -114,10 +117,16 @@ enum class ToolbarButton(
         /** 读屏版已去掉的入口：保存过的旧排列里有也滤掉，不再出现。 */
         private val REMOVED_IDS = setOf(EMOJI.id, VOICE.id, HANDWRITING_LOOKUP.id)
 
-        fun normalizeIds(ids: List<String>): List<String> =
-            ids.map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id; else -> it } }
+        fun normalizeIds(ids: List<String>): List<String> {
+            val normalized = ids.map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id; else -> it } }
                 .filter { it !in REMOVED_IDS }
                 .distinct()
+            // 旧版保存的工具栏没有「清除全部文字」：自动补在编辑后面，用户不用去排列里找。
+            if (CLEAR_ALL.id in normalized) return normalized
+            val editAt = normalized.indexOf(EDIT.id)
+            return if (editAt >= 0) normalized.toMutableList().apply { add(editAt + 1, CLEAR_ALL.id) }
+            else normalized + CLEAR_ALL.id
+        }
 
         fun fromId(id: String): ToolbarButton? =
             entries.find { it.id == id }

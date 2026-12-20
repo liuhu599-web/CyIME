@@ -1307,6 +1307,8 @@ fun KeyboardView(
                         callbacks.onHandwritingToggle?.invoke()
                     })
                     ToolbarButton.EDIT -> ({ viewModel.toggleOverlay(OverlayRoute.Edit) })
+                    // 清除全部文字：走删除键上滑清空同一条路（空闲清整个输入框、打字中清拼音，可撤回）。
+                    ToolbarButton.CLEAR_ALL -> ({ callbacks.onKeyPress?.invoke("clear_all", false) })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
                     ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))

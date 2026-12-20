@@ -163,6 +163,7 @@ class VoiceRecognitionHandler(
         if (finishing && !sessionAbandoned) commitPendingOnRelease()
         clearCorrection()
         finishing = false
+        emptyNoticeGeneration++
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
         suppressDuplicateFinal = false
@@ -318,6 +319,8 @@ class VoiceRecognitionHandler(
     // 松手收尾中：已停止送音，等待引擎吐出最终结果（超时由 finishTimeoutRunnable 兜底）
     @Volatile
     private var finishing = false
+    /** 空结果提示的代次：新会话开始就作废上一轮延迟提示，免得误报。 */
+    private var emptyNoticeGeneration = 0
     // 输入法窗口隐藏等场景：丢弃本会话，迟到结果不得写入任何输入框
     private var sessionAbandoned = false
     /**
@@ -537,6 +540,18 @@ class VoiceRecognitionHandler(
     }
 
     /**
+     * 没识别到文字时的明确提示（读屏会朗读键盘提示行）：以前空结果静默结束，
+     * 用户只听到提示音、没有文字，不知道是没说话、麦克风不对还是模型没就绪。
+     * 蓝牙耳机麦克风开着时点明它——没戴耳机却开着，收音会落到耳机那条路。
+     */
+    private fun showEmptyRecognitionNotice() {
+        val bluetooth = SettingsPreferences.isSttBluetoothMic(context)
+        showVoiceNotice(
+            if (bluetooth) "没有识别到文字。蓝牙耳机麦克风开着，没戴耳机请在语音转文本设置里关掉，再靠近手机说话"
+            else "没有识别到文字，请靠近手机麦克风再说一次")
+    }
+
+    /**
      * 松手/点按结束语音的收尾入口：停止送音后等待引擎最终结果，而不是立即提交
      * 部分结果——在线 ASR 需 1~2s 处理尾点，立即提交会把未处理完的语音截断。
      * 收到最终结果正常提交；超时（[FINISH_TIMEOUT_MS]）才回退提交部分结果。
@@ -550,10 +565,17 @@ class VoiceRecognitionHandler(
             return
         }
         if (!toolbarSession && lastPartialText.isEmpty() && sessionCorrector == null) {
-            // 无已识别文本（没说话/极短语音）：无内容可等，直接结束；
-            // 迟到的最终结果仍走正常提交路径（说了话就该上屏）
+            // 无已识别文本（没说话/极短语音/麦克风没收到音）：直接结束；
+            // 迟到的最终结果仍走正常提交路径（说了话就该上屏）。
+            // 两秒后仍没有文字就明确提示，不许静默失败（读屏用户看不见状态）。
+            val generation = ++emptyNoticeGeneration
             speechRecognitionManager.stopRecognition()
             onVoiceComplete()
+            mainHandler.postDelayed({
+                if (generation == emptyNoticeGeneration && lastPartialText.isEmpty() && !finishing) {
+                    showEmptyRecognitionNotice()
+                }
+            }, 2000)
             return
         }
         finishing = true
@@ -727,6 +749,14 @@ class VoiceRecognitionHandler(
         val ic = getInputConnection()
         if (ic != null && cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
             ic.setComposingText("", 1); ic.finishComposingText()
+        }
+        // 最终结果为空或引擎回了错误文字：明确提示，不静默吞掉。
+        if (wasFinishing && cleanText.isEmpty() && lastPartialText.isEmpty()) {
+            emptyNoticeGeneration++
+            val errorText = text.trim().takeIf {
+                it.startsWith("错误:") || it.startsWith("错误：")
+            }
+            if (errorText != null) showVoiceNotice(errorText) else showEmptyRecognitionNotice()
         }
         if (ic != null && cleanText.isNotEmpty() && !text.trimStart().startsWith("错误:") && !text.trimStart().startsWith("错误：")) {
             // 终端里临时结果没写进去（见 handlePartialResult），整句按新文字上屏。

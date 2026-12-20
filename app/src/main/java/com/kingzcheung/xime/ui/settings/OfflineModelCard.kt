@@ -78,13 +78,8 @@ internal fun OfflineModelCard() {
         }
     }
     fun download(id: String) { ModelManager.getModel(id)?.let { ModelManager.downloadModelInBackground(context, it) } }
-    // 没开日语不列「日语语音」（用户 11-22）；韩语语音（#453）同样只在开了韩语时列出。
-    val shownLanguages = remember { InputLanguage.speech.filter {
-        when (it) {
-            InputLanguage.JAPANESE -> com.kingzcheung.xime.settings.LanguagePreferences.japaneseOn(context)
-            in InputLanguage.senseVoiceOnly -> it in com.kingzcheung.xime.settings.LanguagePreferences.enabled(context)
-            else -> true
-        } } }
+    // 读屏版语音设置精简：只列中文语音，英文/日语等不显示（默认值照旧）。
+    val shownLanguages = listOf(InputLanguage.CHINESE)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         shownLanguages.forEach { language ->
             SettingsSection(title = "${language.displayName}语音") {
@@ -113,37 +108,6 @@ internal fun OfflineModelCard() {
                 }
                 Spacer(Modifier.height(8.dp))
             }
-        }
-        // 千问（精修）：录音转文字整段精修；字幕要不要也精修由调度器按这台手机的实测速度定，不给开关（speech-arch-1214）。
-        SettingsSection(title = "录音转文字") {
-            Column(Modifier.fillMaxWidth().settingsSearchAnchor("精修语音包").testTag("speech-refine-row")
-                .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("精修", style = MaterialTheme.typography.bodyLarge)
-                Text(when {
-                    !refineReady -> "录音转文字先出初稿，下载后再整段听一遍、改掉错字。不影响平时语音输入"
-                    captionsRefined -> "已下载：录音转文字和实时字幕都会再听一遍、改掉错字"
-                    else -> "已下载：录音转文字会整段再听一遍、改掉错字。这台手机算不过来实时字幕，字幕不用它"
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (!refineReady) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                ModelDownloadAction(SpeechModelCatalog.QWEN3_ASR_06B, downloads) { download(SpeechModelCatalog.QWEN3_ASR_06B) }
-            }
-            // 千问再听一遍：录音转文字、实时字幕各自可以指定用或不用；自动 = 按实测（这种语言千问更准、手机算得过来才用）。
-            QWEN_ROWS.forEach { group ->
-                val value = qwen[group.scenario]
-                Column(Modifier.fillMaxWidth().then(if (group.scenario == SpeechScenario.FILE) Modifier.settingsSearchAnchor("千问再听一遍") else Modifier)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    Text(group.title, style = MaterialTheme.typography.bodyLarge)
-                }
-                ChoiceRadio("自动（按实测）", "这种语言千问更准、手机算得过来、又已下载才用", value == null,
-                    "speech-qwen:${group.scenario.id}:auto") { manager.setManualQwen(group.scenario, null); choiceVersion++ }
-                ChoiceRadio("不用", qwenNumbers[group.scenario]?.first.orEmpty(), value == AsrModelManager.QWEN_OFF,
-                    "speech-qwen:${group.scenario.id}:off") { manager.setManualQwen(group.scenario, AsrModelManager.QWEN_OFF); choiceVersion++ }
-                ChoiceRadio("千问再听一遍" + if (refineReady) "" else "（未下载）", qwenNumbers[group.scenario]?.second.orEmpty(),
-                    value == AsrModelManager.QWEN_ON, "speech-qwen:${group.scenario.id}:on") {
-                    manager.setManualQwen(group.scenario, AsrModelManager.QWEN_ON); choiceVersion++ }
-            }
-            Spacer(Modifier.height(8.dp))
         }
         Text("默认按已下载的语音包和实测效果自动安排；也可以在每种语言下自己指定，指定了就照它用。下次说话时生效。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -250,7 +214,7 @@ private fun ModelDownloadAction(id: String, downloads: Map<String, ModelDownload
 }
 
 @Composable
-internal fun SpeechPunctuationSettings() {
+internal fun SpeechPunctuationSettings(simple: Boolean = false) {
     val context = LocalContext.current
     var autoPunctuation by remember { mutableStateOf(SettingsPreferences.isSttAutoPunctuation(context)) }
     HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
@@ -269,7 +233,7 @@ internal fun SpeechPunctuationSettings() {
             colors = settingsSwitchColors())
     }
     // 只带一部分标点：自动加标点开着时逐项一行开关，默认全开；关掉的那类按「停顿处加空格」留空格或不留。
-    if (autoPunctuation) listOf(
+    if (autoPunctuation && !simple) listOf(
         Triple("逗号、顿号、分号", SettingsPreferences::isSttPunctuationComma, SettingsPreferences::setSttPunctuationComma),
         Triple("句号", SettingsPreferences::isSttPunctuationPeriod, SettingsPreferences::setSttPunctuationPeriod),
         Triple("问号、感叹号", SettingsPreferences::isSttPunctuationQuestion, SettingsPreferences::setSttPunctuationQuestion),
@@ -294,6 +258,7 @@ internal fun SpeechPunctuationSettings() {
             Switch(checked = kept, onCheckedChange = null, colors = settingsSwitchColors())
         }
     }
+    if (simple) return
     var pauseSpace by remember { mutableStateOf(SettingsPreferences.isSttPauseSpace(context)) }
     HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
