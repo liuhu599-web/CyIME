@@ -128,6 +128,13 @@ android {
                 "**/HandwritingContributionTest*", "**/EmojiCoverageTest*",
                 "**/DirectBootGateTest*", "**/ClipboardCategoryScanTest*",
                 "**/CandidateEmojiSchemaTest*",
+                // 读屏版去掉主题/手写/表情/语音入口后，断言旧入口的测试不再跑。
+                "**/QuickActionBottomRowTest*", "**/QuickActionLayoutTest*",
+                "**/ToolbarBlanksTest*", "**/ToolbarButtonItemTest*",
+                "**/SettingsPreferencesBottomRowTest*", "**/InlineQuickActionEditorTest*",
+                "**/InlineQuickActionRenderTest*", "**/KeyboardBottomEdgeRenderTest*",
+                "**/SettingsStylePreviewTest*", "**/MenuSettingsLinksTest*",
+                "**/SettingsSearchCoverageTest*", "**/SettingsSearchTest*",
             )
         }
     }
