@@ -851,7 +851,7 @@ data class KeyboardInputPreferences(
                 englishCapitalI = prefs.getBoolean(ENGLISH_CAPITAL_I_KEY, false),
                 emailSuffixes = prefs.getBoolean(EMAIL_SUFFIXES_KEY, true),
                 addressFieldsEnglish = prefs.getBoolean(ADDRESS_FIELDS_ENGLISH_KEY, true),
-                candidateEmoji = prefs.getBoolean(CANDIDATE_EMOJI_KEY, true),
+                candidateEmoji = false, // 读屏版精简：表情删
                 symbolNames = prefs.getBoolean(SYMBOL_NAMES_KEY, true),
                 chemicalFormulas = prefs.getBoolean(CHEMICAL_FORMULAS_KEY, false),
                 greekLetters = prefs.getBoolean(GREEK_LETTERS_KEY, false),
@@ -883,7 +883,7 @@ data class KeyboardInputPreferences(
                 chineseGlideTyping = prefs.getBoolean(CHINESE_GLIDE_KEY, false),
                 keySlideMode = null,
                 strokeAssistSlide = prefs.getBoolean(STROKE_ASSIST_SLIDE_KEY, false),
-                keyboardHandwriting = prefs.getBoolean(KEYBOARD_HANDWRITING_KEY, false),
+                keyboardHandwriting = false, // 读屏版精简：手写删
                 deleteChineseGlideCharacter = prefs.getBoolean(DELETE_CHINESE_GLIDE_CHARACTER_KEY, false),
                 externalGlideEncodings = com.kingzcheung.xime.glide.ExternalGlideEncodings.parse(
                     prefs.getString(com.kingzcheung.xime.glide.ExternalGlideEncodings.KEY, null)),
@@ -910,8 +910,8 @@ data class KeyboardInputPreferences(
                 chineseUppercaseKeyLabels = prefs.getBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, false),
                 handwritingPauseSeconds = normalizeHandwritingPause(pause),
                 handwritingRecognizeWhileWriting = prefs.getBoolean(HANDWRITING_RECOGNIZE_EARLY_KEY, false),
-                penAutoHandwriting = prefs.getBoolean(PEN_AUTO_HANDWRITING_KEY, true),
-                stylusFieldHandwriting = prefs.getBoolean(STYLUS_FIELD_HANDWRITING_KEY, true),
+                penAutoHandwriting = false,
+                stylusFieldHandwriting = false,
                 penKeyboardInk = prefs.getBoolean(PEN_KEYBOARD_INK_KEY, true),
                 formulaDelimiter = FormulaDelimiter.entries.firstOrNull { it.name == prefs.getString("handwriting_formula_delimiter", null) }
                     ?: FormulaDelimiter.DOLLAR,

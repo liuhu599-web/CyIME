@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** 统一中文词库；标准 Rime ID 不变，现有市场版本和个人补丁优先。 */
 object ChineseSchemas {
-    val ids = listOf("t9_pinyin", "rime_ice", "pinyin_14jian", "double_pinyin_flypy", "double_pinyin_flypy_14jian") + BuiltinLetterLayouts.ids
+    val ids = listOf("rime_ice", "double_pinyin_flypy") + BuiltinLetterLayouts.ids
     private const val ADDED = "cyime_chinese_defaults_v1"
     private const val DOUBLE_PINYIN_ADDED = "cyime_double_pinyin_defaults_v1"
 
@@ -180,7 +180,7 @@ object ChineseSchemas {
         if (updated != enabled) SchemaManager.setEnabledSchemas(context, updated)
         val current = SettingsPreferences.getCurrentSchema(context)
         val selected = CyimeInputDefaults.canonicalIds(listOf(current), available).firstOrNull()
-        if (selected == null || selected !in updated) SettingsPreferences.setCurrentSchema(context, updated.firstOrNull() ?: "t9_pinyin")
+        if (selected == null || selected !in updated) SettingsPreferences.setCurrentSchema(context, updated.firstOrNull() ?: "rime_ice")
         else if (selected != current) SettingsPreferences.setCurrentSchema(context, selected)
         prefs.edit().putBoolean(ADDED, true).apply()
         return updated

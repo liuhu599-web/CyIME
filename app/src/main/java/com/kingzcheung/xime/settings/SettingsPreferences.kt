@@ -1042,8 +1042,8 @@ object SettingsPreferences {
     }
 
     fun getDarkMode(context: Context): Int {
-        // 0 = 浅色, 1 = 深色, 2 = 跟随系统（默认）
-        return getPrefs(context).getInt(KEY_DARK_MODE, defaultDarkMode)
+        // 读屏版精简：主题全删，只跟随系统深浅色（2 = 跟随系统）。
+        return 2
     }
     
     fun setDarkMode(context: Context, mode: Int) {
@@ -1180,20 +1180,8 @@ object SettingsPreferences {
     }
 
     fun getKeyboardTheme(context: Context): String {
-        val prefs = getPrefs(context)
-        val stored = prefs.getString(KEY_KEYBOARD_THEME, defaultKeyboardTheme) ?: defaultKeyboardTheme
-        // 莫奈取色只在 Android 12+ 有；更早的系统上（如备份恢复过来的选择）改用柔和蓝。
-        if (stored == com.kingzcheung.xime.ui.theme.DynamicThemes.THEME_ID &&
-            !com.kingzcheung.xime.ui.theme.DynamicThemes.isSupported()) {
-            prefs.edit().putString(KEY_KEYBOARD_THEME, com.kingzcheung.xime.ui.theme.SoftBlueTheme.ID).apply()
-            return com.kingzcheung.xime.ui.theme.SoftBlueTheme.ID
-        }
-        if (stored == "858AdvanceColor") {
-            // 已移除主题仍沿用原兼容映射，不随新安装默认配色改变。
-            prefs.edit().putString(KEY_KEYBOARD_THEME, com.kingzcheung.xime.ui.theme.SoftBlueTheme.ID).apply()
-            return com.kingzcheung.xime.ui.theme.SoftBlueTheme.ID
-        }
-        return stored
+        // 读屏版精简：内置主题全删，只用默认配色跟随系统深浅色。
+        return defaultKeyboardTheme
     }
 
     const val KEY_VISUAL_STYLE = "cyime_visual_style"

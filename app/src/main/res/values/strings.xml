@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 产品名不翻译。其余文字的繁体、英文、日文在 values-b+zh+Hant、values-en、values-ja，加新文字时四个一起加。 -->
-    <string name="app_name" translatable="false">CyIME</string>
+    <string name="app_name" translatable="false">CyIME读屏版</string>
     <string name="subtype_label_wubi" translatable="false">CyIME</string>
-    <string name="keyboard_name" translatable="false">CyIME</string>
-    <string name="ime_service_label" translatable="false">CyIME</string>
+    <string name="keyboard_name" translatable="false">CyIME读屏版</string>
+    <string name="ime_service_label" translatable="false">CyIME读屏版</string>
     <string name="settings_title">CyIME 设置</string>
     <string name="section_model_download">模型下载</string>
     <string name="item_wait_wifi_title">等连上 Wi-Fi 再下载模型</string>
