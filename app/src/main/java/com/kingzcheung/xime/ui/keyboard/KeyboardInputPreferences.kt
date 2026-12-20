@@ -1014,7 +1014,7 @@ data class KeyboardInputPreferences(
             .putBoolean(SPACE_NAME_FADE_KEY, spaceNameFade)
             .putBoolean(BLIND_TYPING_KEY, blindTyping)
             .putBoolean("screen_reader_typing", screenReaderTyping)
-            .putInt("space_voice_hold_ms", spaceVoiceHoldMs.coerceIn(300, 3000))
+            .also { it.putInt("space_voice_hold_ms", spaceVoiceHoldMs.coerceIn(300, 3000)) }
             .putBoolean(UPPERCASE_KEY_LABELS_KEY, uppercaseKeyLabels)
             .putBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, chineseUppercaseKeyLabels)
             .putFloat("handwriting_pause_seconds_v2", normalizeHandwritingPause(handwritingPauseSeconds))

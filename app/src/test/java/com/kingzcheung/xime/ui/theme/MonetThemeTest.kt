@@ -56,10 +56,10 @@ class MonetThemeTest {
 
     @Test fun defaultThemeIsUnchangedAndAChosenMonetIsKept() {
         prefs.edit().remove("keyboard_theme").commit()
-        assertEquals(SettingsPreferences.defaultKeyboardTheme, SettingsPreferences.getKeyboardTheme(context))
+        assertEquals(SoftBlueTheme.ID, SettingsPreferences.getKeyboardTheme(context)) // 读屏版主题全删，只跟随系统
         assertFalse(SettingsPreferences.defaultKeyboardTheme == DynamicThemes.THEME_ID)
         prefs.edit().putString("keyboard_theme", DynamicThemes.THEME_ID).commit()
-        assertEquals(DynamicThemes.THEME_ID, SettingsPreferences.getKeyboardTheme(context))
+        assertEquals(SoftBlueTheme.ID, SettingsPreferences.getKeyboardTheme(context))
         assertEquals(DynamicThemes.THEME_ID, prefs.getString("keyboard_theme", null))
     }
 

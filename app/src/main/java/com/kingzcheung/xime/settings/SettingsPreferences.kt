@@ -1181,7 +1181,7 @@ object SettingsPreferences {
 
     fun getKeyboardTheme(context: Context): String {
         // 读屏版精简：内置主题全删，只用默认配色跟随系统深浅色。
-        return defaultKeyboardTheme
+        return com.kingzcheung.xime.ui.theme.SoftBlueTheme.ID
     }
 
     const val KEY_VISUAL_STYLE = "cyime_visual_style"
