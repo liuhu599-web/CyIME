@@ -23,11 +23,11 @@
     <string name="action_clear">清除</string>
     <string name="section_input">输入</string>
     <string name="item_languages_title">语言与方案</string>
-    <string name="item_languages_summary">语言、全拼、双拼、九键、14 键、五笔、模糊音</string>
+    <string name="item_languages_summary">中文、英文、全拼、小鹤双拼、模糊音</string>
     <string name="item_layouts_title">键盘布局</string>
-    <string name="item_layouts_summary">26 键、九键与 14 键、自定义布局、按键符号、分体</string>
+    <string name="item_layouts_summary">26 键全拼与小鹤双拼、按键符号</string>
     <string name="item_gestures_title">按键与手势</string>
-    <string name="item_gestures_summary">角标、删除键、长按空格、移动光标</string>
+    <string name="item_gestures_summary">读屏打字、双指手势、删除键、移动光标</string>
     <string name="item_hardware_title">物理键盘</string>
     <string name="item_hardware_summary">语言切换快捷键、候选窗与工具栏</string>
     <string name="status_connected">已连接</string>

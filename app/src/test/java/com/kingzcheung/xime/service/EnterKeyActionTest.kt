@@ -131,4 +131,18 @@ class EnterKeyActionTest {
         assertEquals(Newline, EnterKeyAction.enter(send, multiLine, terminal = false))
         assertEquals("换行", EnterKeyAction.label(send))
     }
+
+    /** 读屏版（用户 12-21）：发送框真发送、搜索框搜索、其余发回车键交应用决定；键面发送/搜索/回车。 */
+    @Test fun screenReaderEnterFollowsTheApp() {
+        assertEquals(EditorAction(send), EnterKeyAction.srEnter(send, terminal = false))
+        assertEquals(EditorAction(send), EnterKeyAction.srEnter(send or noEnter, terminal = false))
+        assertEquals("发送", EnterKeyAction.srLabel(send or noEnter))
+        assertEquals(EditorAction(EditorInfo.IME_ACTION_SEARCH),
+            EnterKeyAction.srEnter(EditorInfo.IME_ACTION_SEARCH, terminal = false))
+        assertEquals("搜索", EnterKeyAction.srLabel(EditorInfo.IME_ACTION_SEARCH or noEnter))
+        assertEquals(EnterKey, EnterKeyAction.srEnter(EditorInfo.IME_ACTION_UNSPECIFIED, terminal = false))
+        assertEquals(EnterKey, EnterKeyAction.srEnter(EditorInfo.IME_ACTION_DONE or noEnter, terminal = false))
+        assertEquals("回车", EnterKeyAction.srLabel(EditorInfo.IME_ACTION_UNSPECIFIED))
+        assertEquals(EnterKey, EnterKeyAction.srEnter(send, terminal = true))
+    }
 }

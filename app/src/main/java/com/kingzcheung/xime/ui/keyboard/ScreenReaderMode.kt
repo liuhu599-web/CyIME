@@ -116,6 +116,40 @@ private object SrLift {
     }
 }
 
+
+/**
+ * 读屏摸键震动（用户 12-21：按键效果里震动开着、触摸打字没震动）。
+ * 根因：普通触摸的震动在按下/抬起回调里（onKeyPressDown/onKeyRelease），
+ * 读屏抬手直接执行动作、绕过那条路，从没调用震动。
+ * 这里摸到键轻震一下、抬手生效再震一下；尊重「按键效果」的触觉模式：
+ * 关闭不震，跟随系统时系统触觉关着也不震，启用时直接驱动马达（不被系统触觉开关吞掉）。
+ */
+private fun srVibrate(view: android.view.View, light: Boolean) {
+    runCatching {
+        val context = view.context
+        val mode = com.kingzcheung.xime.settings.SettingsPreferences.getHapticMode(context)
+        if (mode == "disabled") return
+        if (mode != "enabled") {
+            val systemOn = android.provider.Settings.System.getInt(
+                context.contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
+            if (!systemOn) return
+        }
+        val vibrator = if (android.os.Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+        }
+        if (vibrator?.hasVibrator() == true) {
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(
+                if (light) 15L else 30L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            view.performHapticFeedback(
+                if (light) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
+}
+
 /**
  * 读屏模式下给控件加「摸到朗读、抬手生效」：
  * 语义标签为 [label]、角色为按钮（不再按单选按钮朗读），
@@ -135,13 +169,14 @@ fun Modifier.screenReaderLift(
     stablePx: Float = SR_STABLE_PX,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
+    val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
     return this
         .clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
-            onClick { currentAction.value(); true }
+            onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
         .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx) {
             awaitPointerEventScope {
@@ -154,6 +189,7 @@ fun Modifier.screenReaderLift(
                     when (event.type) {
                         PointerEventType.Enter -> {
                             SrLift.entered()
+                            srVibrate(view, light = true)
                             longFired = false
                             enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             anchor = event.changes.firstOrNull()?.position
@@ -186,7 +222,7 @@ fun Modifier.screenReaderLift(
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
                             if (!longFired && exitedAt - enteredAt >= minDwellMs) {
-                                SrLift.exited { currentAction.value() }
+                                SrLift.exited { srVibrate(view, light = false); currentAction.value() }
                             }
                             longFired = false
                             anchor = null
@@ -307,7 +343,7 @@ fun Modifier.screenReaderSpace(
         .clearAndSetSemantics {
             contentDescription = "空格"
             role = Role.Button
-            onClick { tap.value(); true }
+            onClick { srVibrate(view, light = false); tap.value(); true }
         }
         .pointerInput(holdMs) {
             awaitPointerEventScope {
@@ -336,7 +372,7 @@ fun Modifier.screenReaderSpace(
                                 playVoiceBeep(view.context, end = true)
                                 SrLift.exited { end.value() }
                             } else {
-                                SrLift.exited { tap.value() }
+                                SrLift.exited { srVibrate(view, light = false); tap.value() }
                             }
                         }
                         else -> Unit
@@ -350,6 +386,7 @@ fun Modifier.screenReaderSpace(
 @Composable
 fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, stablePx: Float = SR_STABLE_PX): Modifier {
     if (!LocalScreenReaderTyping.current) return this
+    val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     return this.pointerInput(minDwellMs, stablePx) {
         awaitPointerEventScope {
@@ -360,6 +397,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
                 when (event.type) {
                     PointerEventType.Enter -> {
                         SrLift.entered()
+                        srVibrate(view, light = true)
                         enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                         anchor = event.changes.firstOrNull()?.position
                     }
@@ -376,7 +414,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
                     }
                     PointerEventType.Exit -> {
                         val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { currentAction.value() }
+                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { srVibrate(view, light = false); currentAction.value() }
                         anchor = null
                     }
                     else -> Unit

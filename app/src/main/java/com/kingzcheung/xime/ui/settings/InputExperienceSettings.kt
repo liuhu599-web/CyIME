@@ -41,7 +41,7 @@ import com.kingzcheung.xime.settings.SettingsPreferences
  * 12-14 用户：只想换触发方式、不改键的人在「自定义按键」里找不到 → 原来的「按键与手势 › 角标与长按」放回 [SYMBOLS]，
  * 「主题与外观 › 角标与气泡」放回显示和不透明度。两处是同一个组件、读写同一份 KeyboardInputPreferences，不另存。
  */
-internal enum class InputExperiencePart { SYMBOLS, CORNER_HINTS, DELETE, FLICK_DISC, KANA, CURSOR, EDGE, TIMING, HANDWRITING, KEY_TEXT }
+internal enum class InputExperiencePart { SYMBOLS, CORNER_HINTS, DELETE, FLICK_DISC, KANA, CURSOR, EDGE, TIMING, HANDWRITING, KEY_TEXT, SCREEN_READER }
 
 /** 「时长与距离」里的几项（设置搜索点中其中一项时自动展开，见 [InputExperienceSettings] 的 collapsedSummary）。 */
 internal val TIMING_SEARCH_KEYS = setOf("长按空格多久开始", "从中间滑到边缘走几行", "光标每移动一字所需距离",
@@ -491,6 +491,25 @@ internal fun InputExperienceSettings(
                 Switch(checked = settings.blindTyping, onCheckedChange = null)
             }
             divider()
+            // 原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关合成三选一（11-01），存的值不变，见 KeyLabelCaseChoice。
+            Column(Modifier.settingsSearchAnchor("键帽字母大小写", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("键帽字母大小写", style = MaterialTheme.typography.titleSmall)
+                val case = com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.of(settings)
+                Row(Modifier.fillMaxWidth().choiceCardRowHeight(104.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.entries.forEach { choice ->
+                        IllustratedChoiceCard(choice.label, case == choice,
+                            onClick = { settings = choice.applyTo(settings); settings.save(context) },
+                            modifier = Modifier.weight(1f), tag = "key-label-case:${choice.name}") {
+                            KeyLabelCaseIllustration(choice)
+                        }
+                    }
+                }
+                if (case != com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.LOWER)
+                    Text("只改键上显示，不改输入", style = MaterialTheme.typography.bodySmall)
+            }
+            }
+            if (InputExperiencePart.SCREEN_READER in parts) {
+            divider()
             Row(Modifier.settingsSearchAnchor("读屏打字模式", bleed = 16.dp, bleedVertical = 6.dp)
                 .fillMaxWidth()
                 .toggleable(value = settings.screenReaderTyping, role = Role.Switch) {
@@ -504,7 +523,8 @@ internal fun InputExperienceSettings(
                 }
                 Switch(checked = settings.screenReaderTyping, onCheckedChange = null)
             }
-            if (settings.screenReaderTyping) {
+            // 子项始终显示：藏在开关后面用户找不到双指手势（12-21 实测搜不到）。
+            run {
                 Column(Modifier.settingsSearchAnchor("空格长按语音时长", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("空格长按语音时长：${settings.spaceVoiceHoldMs / 1000f} 秒")
                     Slider(value = settings.spaceVoiceHoldMs / 1000f,
@@ -576,23 +596,6 @@ internal fun InputExperienceSettings(
                     }
                     Switch(checked = selfLearning, onCheckedChange = null)
                 }
-            }
-            divider()
-            // 原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关合成三选一（11-01），存的值不变，见 KeyLabelCaseChoice。
-            Column(Modifier.settingsSearchAnchor("键帽字母大小写", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("键帽字母大小写", style = MaterialTheme.typography.titleSmall)
-                val case = com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.of(settings)
-                Row(Modifier.fillMaxWidth().choiceCardRowHeight(104.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.entries.forEach { choice ->
-                        IllustratedChoiceCard(choice.label, case == choice,
-                            onClick = { settings = choice.applyTo(settings); settings.save(context) },
-                            modifier = Modifier.weight(1f), tag = "key-label-case:${choice.name}") {
-                            KeyLabelCaseIllustration(choice)
-                        }
-                    }
-                }
-                if (case != com.kingzcheung.xime.ui.keyboard.KeyLabelCaseChoice.LOWER)
-                    Text("只改键上显示，不改输入", style = MaterialTheme.typography.bodySmall)
             }
             }
         }

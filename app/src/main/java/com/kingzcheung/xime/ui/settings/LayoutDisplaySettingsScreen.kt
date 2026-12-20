@@ -905,17 +905,11 @@ private fun LayoutDisplayPage(
 
             if (page == "key_tips") item { KeyTipsSettings() }
             // 12-18 他批的结构：选键盘 → 键上手势 → 角标输入方式 → 所有键盘共用 → 试一下（KeyGestureSettingsSections）。
-            if (page == "gestures") item {
-                KeyGestureSettingsSections(trailing = {
-                    KeyEditorJumpRow("改每个键的符号和滑动动作", "哪个键出什么、26 键与九键滑动动作，在「$KEY_EDITOR_TITLE」里",
-                        "gestures-key-editor-jump")
-                })
-            }
-            // 英文长按弹出哪些分类（他 12-14）：长按弹不弹由每个键盘的角标输入方式管，弹出什么在这里勾。
-            if (page == "gestures") item { EnglishLongPressSettings() }
+            // 读屏版设置清理（用户 12-21）：滑手势、角标、长按滑动、英文长按、屏幕边缘等读屏用不上的整组去掉，
+            // 只留读屏打字（双指手势开关在这里，置顶好找）、删除键、光标与空格、时长与距离。
+            if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.SCREEN_READER), "读屏打字") }
             if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.DELETE), "删除键") }
             if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.CURSOR), "光标与空格") }
-            if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.EDGE), "屏幕边缘") }
             // 大多数人不会去调的时长、距离滑条收在一起，默认收起（用户 10-31）；设置搜索点中会自动展开。
             if (page == "gestures") item {
                 InputExperienceSettings(setOf(InputExperiencePart.TIMING), "时长与距离",

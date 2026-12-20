@@ -60,6 +60,34 @@ internal object EnterKeyAction {
         return if (isMultiLineText(inputType) || isSendTextField(imeOptions, inputType)) Newline else EnterKey
     }
 
+    /**
+     * 读屏版回车（用户 12-21：同聊天软件讯飞回车能发送、第六版不行）：照讯飞习惯自动判断。
+     * 根因：原版默认「回车换行、Ctrl+回车发送」，发送框也只上屏 "\n"，聊天软件收不到发送动作/回车键。
+     * 读屏下：声明发送的框执行发送动作（带回车键兜底，见 ImeKeyRouter.sendWithFallback）；
+     * 搜索/前往/下一项/完成照旧；其余一律发回车键交给应用自己决定（Muse 类聊天框拿回车发送、
+     * 备忘录类多行框拿回车换行），不再上屏 "\n" 把发送机会吞掉。
+     */
+    fun srEnter(imeOptions: Int, terminal: Boolean): Plan {
+        editorAction(imeOptions)?.let { return EditorAction(it) }
+        if (!terminal && imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND)
+            return EditorAction(EditorInfo.IME_ACTION_SEND)
+        return EnterKey
+    }
+
+    /** 读屏版回车键面/朗读名：能发送写发送、搜索写搜索、其余写回车（用户 12-21 定）。 */
+    fun srLabel(imeOptions: Int): String = when (editorAction(imeOptions)) {
+        EditorInfo.IME_ACTION_GO -> "前往"
+        EditorInfo.IME_ACTION_SEARCH -> "搜索"
+        EditorInfo.IME_ACTION_NEXT -> "下一项"
+        EditorInfo.IME_ACTION_DONE -> "完成"
+        else -> when (imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEND -> "发送"
+            EditorInfo.IME_ACTION_SEARCH -> "搜索"
+            EditorInfo.IME_ACTION_GO -> "前往"
+            else -> "回车"
+        }
+    }
+
     /** 搜索框：声明了搜索／前往（被「回车不做动作」盖住的也算），或提示文字写着搜索。 */
     fun isSearchField(imeOptions: Int, hint: CharSequence?): Boolean {
         val action = imeOptions and EditorInfo.IME_MASK_ACTION

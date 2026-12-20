@@ -117,14 +117,17 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val options = info?.imeOptions ?: 0
         val type = info?.inputType ?: 0
         val terminal = service.isTerminalEditor()
+        // 读屏版普通回车照讯飞自动判断（发送框真发送、其余发回车键交应用决定），见 EnterKeyAction.srEnter。
+        val srEnter = !ctrl && !shift && SettingsPreferences.isScreenReaderTyping(service)
         val plan = when {
             ctrl -> EnterKeyAction.ctrlEnter(options, type, terminal)
             shift -> EnterKeyAction.shiftEnter(options, type, terminal)
+            srEnter -> EnterKeyAction.srEnter(options, terminal)
             else -> EnterKeyAction.enter(options, type, terminal, appSend = SettingsPreferences.isEnterSendsEnabled(service),
                 hint = info?.hintText)
         }
-        // Ctrl+回车在没声明动作的框里执行「发送」；有的应用不理这个动作，见 [sendWithFallback]。
-        if (ctrl && !terminal && plan == EnterKeyAction.EditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+        // Ctrl+回车、读屏版发送框执行「发送」；有的应用不理这个动作，见 [sendWithFallback]（补发回车键）。
+        if ((ctrl || srEnter) && !terminal && plan == EnterKeyAction.EditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
             return sendWithFallback(ic, info?.packageName)
         // 数字后面刚上的半角 . , :（[DigitSeparatorGuess]）：回车换行、发送前按句末标点改成 。，：（「价格是5。」）。
         service.digitSeparatorGuess.beforeEnter(ic, newline = plan == EnterKeyAction.Newline,

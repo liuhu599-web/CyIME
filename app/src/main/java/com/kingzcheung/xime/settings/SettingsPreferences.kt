@@ -102,6 +102,13 @@ object SettingsPreferences {
      */
     const val KEY_ENTER_SENDS = "enter_sends"
     fun isEnterSendsEnabled(context: Context): Boolean = getPrefs(context).getBoolean(KEY_ENTER_SENDS, false)
+
+    /** 读屏打字模式是否生效：设置开关开且系统触摸探索开（与键盘 UI 的 rememberScreenReaderTyping 同一判断）。 */
+    fun isScreenReaderTyping(context: Context): Boolean {
+        if (!getPrefs(context).getBoolean("screen_reader_typing", true)) return false
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        return am?.isTouchExplorationEnabled == true
+    }
     fun setEnterSendsEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_ENTER_SENDS, enabled).apply()
     }
