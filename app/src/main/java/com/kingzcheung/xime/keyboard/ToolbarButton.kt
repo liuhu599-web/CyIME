@@ -90,7 +90,7 @@ enum class ToolbarButton(
 
     companion object {
         // 仅在用户还没有保存工具栏偏好时使用，保留已有选择及顺序。
-        val DEFAULT_VISIBLE = linkedSetOf(SCHEMA, EMOJI, EDIT, CLIPBOARD, HANDWRITING_LOOKUP, VOICE)
+        val DEFAULT_VISIBLE = linkedSetOf(CLIPBOARD, EDIT, SETTINGS) // 读屏版：工具栏只留剪贴板、编辑、设置；表情/语音/手写入口去掉（语音走空格长按）
 
         /** 菜单默认一页 8 项（另加末尾的“排列”）：只放打字时会临时调整的入口，其余可在“排列”中加入。 */
         // 字幕不在这份清单里：它是「字幕」插件的按钮，插件装上并启用时才放进菜单（CaptionPlugin）。
@@ -111,8 +111,12 @@ enum class ToolbarButton(
          */
         private val LEGACY_EDITING = setOf("select_all", "copy", "paste", "home", "end")
 
+        /** 读屏版已去掉的入口：保存过的旧排列里有也滤掉，不再出现。 */
+        private val REMOVED_IDS = setOf(EMOJI.id, VOICE.id, HANDWRITING_LOOKUP.id)
+
         fun normalizeIds(ids: List<String>): List<String> =
             ids.map { when (it) { LEGACY_QUICK_PHRASE -> CLIPBOARD.id; in LEGACY_EDITING -> EDIT.id; else -> it } }
+                .filter { it !in REMOVED_IDS }
                 .distinct()
 
         fun fromId(id: String): ToolbarButton? =

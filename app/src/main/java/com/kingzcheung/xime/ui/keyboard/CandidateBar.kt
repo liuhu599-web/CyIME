@@ -1214,6 +1214,8 @@ internal fun ToolbarActionButton(
             .graphicsLayer { alpha = if (inlineEditor?.dragging == action.item.id) 0f else 1f }
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
+            // 读屏模式：工具栏图标摸到念中文功能名、抬手生效（停留 80ms 防误触）。
+            .screenReaderLift(action.item.label, action.onClick, minDwellMs = 80L)
             .semantics {
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"
