@@ -188,15 +188,26 @@ object CharExplain {
     }
 
     /**
-     * 单字返回组词解释，词组原样返回，表里没有的单字只念字本身。
+     * 单字返回组词解释；两个字以上的词组先念词组、再逐字念组词解释，
+     * 如「刘备，姓刘的刘，准备的备」，表里没有的字只念字本身。
      * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
      * 否则长度不为 1 会跳过解释、只念字本身。
+     * 英文词、数字串不逐字解释；超过 8 字的整句候选只念原句，免得朗读太长。
      */
     fun explain(context: Context, text: String): String {
         val bare = text.trim().removePrefixNumberLabel()
-        if (bare.length != 1) return bare
-        return load(context)[bare] ?: bare
+        if (bare.isEmpty()) return bare
+        val table = load(context)
+        if (bare.length == 1) return table[bare] ?: bare
+        if (bare.length > 8 || bare.none { it.isHan() }) return bare
+        val perChar = bare.map { ch ->
+            if (ch.isHan()) table[ch.toString()] ?: ch.toString() else ch.toString()
+        }
+        return bare + "，" + perChar.joinToString("，")
     }
+
+    private fun Char.isHan(): Boolean =
+        Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN
 
     private fun String.removePrefixNumberLabel(): String =
         if (length >= 3 && this[0].isDigit() && this[1] == ' ') substring(2) else this

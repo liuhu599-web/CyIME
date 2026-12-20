@@ -510,6 +510,22 @@ internal fun InputExperienceSettings(
                         onValueChange = { settings = settings.copy(spaceVoiceHoldMs = (it * 1000).toInt()) },
                         onValueChangeFinished = { settings.save(context) }, valueRange = 0.3f..3f, steps = 26)
                 }
+                // 选词记忆（自学习）默认开：选过的字词下次同拼音排前面（Rime 用户词典调频）。
+                // 它就是「智能联想 › 无痕 › 锁定词序」的反面，同一个开关两处显示；无痕开着时仍不学习。
+                var selfLearning by remember { mutableStateOf(!SettingsPreferences.isLockWordOrder(context)) }
+                Row(Modifier.settingsSearchAnchor("选词记忆", bleed = 16.dp, bleedVertical = 6.dp)
+                    .fillMaxWidth()
+                    .toggleable(value = selfLearning, role = Role.Switch) {
+                        selfLearning = it
+                        SettingsPreferences.setLockWordOrder(context, !it)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("选词记忆（自学习）", style = MaterialTheme.typography.titleSmall)
+                        Text("选过的字词下次同拼音排前面；无痕模式开着时不学习", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = selfLearning, onCheckedChange = null)
+                }
             }
             divider()
             // 原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关合成三选一（11-01），存的值不变，见 KeyLabelCaseChoice。
