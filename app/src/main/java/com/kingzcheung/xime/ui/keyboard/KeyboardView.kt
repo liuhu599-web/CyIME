@@ -77,6 +77,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -4260,6 +4262,10 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
     notice: String, keyTextColor: Color, keyboardBgColor: Color, keyboardContext: android.content.Context,
 ) {
     val opensSettings = com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(notice)
+    // 读屏用户看不见键盘顶上这行字、Toast 也未必朗读：提示一出现就主动朗读，
+    // 模型没下载、没麦克风权限这类失败不能静默。能点去设置的，标签里写明双击去下载。
+    val noticeView = LocalView.current
+    LaunchedEffect(notice) { noticeView.announceForAccessibility(notice) }
     Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
         Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
             modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
@@ -4267,6 +4273,10 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
                     keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
                         com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
                 } else Modifier)
+                .clearAndSetSemantics {
+                    contentDescription = if (opensSettings) "$notice。双击打开语音转文本设置，下载语音模型" else notice
+                    if (opensSettings) role = androidx.compose.ui.semantics.Role.Button
+                }
                 .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"),
             textDecoration = if (opensSettings) androidx.compose.ui.text.style.TextDecoration.Underline else null)
     }

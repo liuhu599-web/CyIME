@@ -316,7 +316,10 @@ fun CandidateBar(
     val isLandscape = !isFloatingMode && configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val horizontalPadding = 8.dp
     val context = LocalContext.current
-    AnnounceFirstCandidate((state as? CandidateBarState.ChineseCandidates)?.candidates?.firstOrNull())
+    AnnounceFirstCandidate(
+        (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty(),
+        (state as? CandidateBarState.ChineseCandidates)?.candidates?.firstOrNull(),
+    )
 
     // Toolbar and keys share the selected keyboard palette, including in previews.
     val iconButtonContainer = protectedVisuals.glassControlBackground ?: androidx.compose.ui.graphics.lerp(

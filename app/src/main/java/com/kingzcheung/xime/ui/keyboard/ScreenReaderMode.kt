@@ -203,16 +203,18 @@ object CharExplain {
 }
 
 /**
- * 拼音联动朗读：输入拼音时第一个候选变化就自动朗读其组词解释，
- * 如输 l 念「木子李」、输 u 念「姓刘的刘」，不用摸候选就知道空格会上屏什么。
+ * 拼音联动朗读：每输入或删除一个字母都自动朗读当前第一个候选的组词解释，
+ * 如输 l 念「木子李」、再输 i 第一候选仍是李也照样念「木子李」、输 u 念「姓刘的刘」，
+ * 不用摸候选就知道空格会上屏什么。触发键必须带拼音串：只看第一候选时，
+ * 拼音变长但第一候选不变（如 l→li）就不会再念，用户会以为解释没了。
  */
 @Composable
-fun AnnounceFirstCandidate(firstCandidate: String?) {
+fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?) {
     if (!LocalScreenReaderTyping.current) return
     val view = LocalView.current
     val context = LocalContext.current
-    LaunchedEffect(firstCandidate) {
-        if (!firstCandidate.isNullOrEmpty()) {
+    LaunchedEffect(inputText, firstCandidate) {
+        if (inputText.isNotEmpty() && !firstCandidate.isNullOrEmpty()) {
             view.announceForAccessibility(CharExplain.explain(context, firstCandidate))
         }
     }

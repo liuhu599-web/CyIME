@@ -66,6 +66,36 @@ internal fun rememberImeKeyboardCallbacks(
     return remember(floatingMinY, state.isFloatingMode, effectiveScreenH, state.inputSessionId, state.showKeyboardResize) {
         val floatingDragX = FloatingDragAxis()
         val floatingDragY = FloatingDragAxis()
+        // 语音开麦前的三道检查：总开关、本地模型下没下载、麦克风权限。
+        // 以前只有工具栏麦克风查权限，长按空格（读屏模式按住空格说话）不查，
+        // 没权限时录音静默失败、模型没下载也只剩一行看不见的提示。
+        // 现在任一不过都给键盘提示（读屏会朗读）并引导去处理，不开麦。
+        fun voiceStartBlocked(): Boolean {
+            val s = service.uiState.value
+            fun block(message: String): Boolean {
+                android.widget.Toast.makeText(service, message, android.widget.Toast.LENGTH_LONG).show()
+                service.voiceRecognitionHandler.showVoiceNotice(message)
+                return true
+            }
+            if (!s.isSttEnabled) return block("请先在设置中启用语音输入。前往设置")
+            if (SettingsPreferences.isSttUseLocal(service)) {
+                val language = s.voiceKeyboardLanguages.recognitionLanguage
+                if (language in com.kingzcheung.xime.settings.InputLanguage.speech) {
+                    try {
+                        com.kingzcheung.xime.speech.AsrModelManager(service).selectionForLanguage(language)
+                    } catch (e: Exception) {
+                        return block(e.message?.takeIf { it.isNotBlank() }
+                            ?: com.kingzcheung.xime.speech.SpeechStartProblems.modelMissing(language.displayName))
+                    }
+                }
+            }
+            if (!com.kingzcheung.xime.util.PermissionHelper.hasRecordAudioPermission(service)) {
+                block("需要麦克风权限才能使用语音输入，允许后将自动开始录音，说完再长按空格结束")
+                com.kingzcheung.xime.util.PermissionHelper.requestRecordAudioPermission(service)
+                return true
+            }
+            return false
+        }
         KeyboardCallbacks(
             startDeleteDrag = {
                 val generation = service.beginDeleteDrag()
@@ -300,9 +330,8 @@ internal fun rememberImeKeyboardCallbacks(
                 if (!enabled) {
                     // 长按抬手：结束语音会话（提交当前已识别文本并停止识别）
                     service.endVoiceSession()
-                } else if (!service.uiState.value.isVoiceMode && !service.uiState.value.isSttEnabled) {
-                    // 「语音转文本」总开关关着：屏幕键盘也不开麦，与物理键盘 Alt+H 同一句提示。
-                    android.widget.Toast.makeText(service, "请先在设置中启用语音输入", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (!service.uiState.value.isVoiceMode && voiceStartBlocked()) {
+                    // 总开关关着、模型没下载或没麦克风权限：已提示并引导，不开麦。
                 } else if (!service.uiState.value.isVoiceMode && !service.editorInputPolicy.field.blocksVoice) {
                     service.keyRouter.dismissDeletionRecovery()
                     service.uiState.value = service.uiState.value.copy(
@@ -327,9 +356,9 @@ internal fun rememberImeKeyboardCallbacks(
                 if (state.isVoiceMode && state.voiceSticky) {
                     // 再次点击麦克风：停止录音并提交转录。
                     service.endVoiceSession()
-                } else if (!state.isVoiceMode && !state.isSttEnabled) {
-                    // 「语音转文本」总开关关着：工具栏麦克风和长按空格说话都不开麦（原来只有物理键盘 Alt+H 认这个开关）。
-                    android.widget.Toast.makeText(service, "请先在设置中启用语音输入", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (!state.isVoiceMode && voiceStartBlocked()) {
+                    // 总开关关着、模型没下载或没麦克风权限：已提示并引导，不开麦。
+                    // 长按空格说话走的也是这条路，读屏模式按住空格同样受这三道检查。
                 } else if (!state.isVoiceMode && !service.editorInputPolicy.field.blocksVoice) {
                     // 工具栏独立语音组件，不占用空格或改变键盘页面。
                     service.feedbackManager.playKeySound("voice_start")

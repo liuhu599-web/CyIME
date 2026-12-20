@@ -10,7 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.model.*
 import com.kingzcheung.xime.speech.AsrModelManager
@@ -90,6 +94,11 @@ internal fun OfflineModelCard() {
                     Text(speechPlanSummary(language, plans[language], ready),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // 还没下载的语音包放在单选列表前面：读屏用户不用逐个滑过一排模型选项才找到下载按钮。
+                val missing = speechPacks(language).filter { it !in ready }
+                if (missing.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    missing.forEach { id -> ModelDownloadAction(id, downloads) { download(id) } }
+                }
                 val rows = choiceRows[language].orEmpty()
                 if (rows.isNotEmpty()) {
                     val picked = manual[language]
@@ -101,10 +110,6 @@ internal fun OfflineModelCard() {
                         ChoiceRadio(row.label + if (row.downloaded) "" else "（未下载）", row.numbers, picked == row.id,
                             "speech-choice:${language.id}:${row.id}") { manager.setManualDictation(language, row.id); choiceVersion++ }
                     }
-                }
-                val missing = speechPacks(language).filter { it !in ready }
-                if (missing.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    missing.forEach { id -> ModelDownloadAction(id, downloads) { download(id) } }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -228,12 +233,16 @@ private fun ModelDownloadAction(id: String, downloads: Map<String, ModelDownload
     when (val state = downloads[id]) {
         is ModelDownloadState.Downloading -> {
             LinearProgressIndicator(progress = { state.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            Text("「$name」语音包下载中 ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            // 下载进度是实时区域：读屏会播报百分比，不用反复摸回来确认下完没有。
+            Text("「$name」语音包下载中 ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         else -> {
-            TextButton(onClick = onDownload, modifier = Modifier.testTag("speech-download:$id")) {
+            val size = speechModelFacts(id).substringAfterLast(" · ")
+            TextButton(onClick = onDownload, modifier = Modifier.testTag("speech-download:$id")
+                .semantics { contentDescription = "下载「$name」语音包，大小 $size，双击开始下载" }) {
                 Text(if (state is ModelDownloadState.Error) "重试下载「$name」语音包"
-                    else "下载「$name」语音包 (${speechModelFacts(id).substringAfterLast(" · ")})") }
+                    else "下载「$name」语音包 ($size)") }
             if (state is ModelDownloadState.Error) Text(state.message, color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
         }

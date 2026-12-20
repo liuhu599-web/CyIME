@@ -6872,7 +6872,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (settingsPreviewEditor) return
         if (!com.kingzcheung.xime.util.PermissionHelper.takeVoiceAfterGrant(this)) return
         mainHandler.post {
-            if (!settingsPreviewEditor && !uiState.value.isVoiceMode) keyboardCallbacks?.onVoiceStickyToggle?.invoke()
+            if (!settingsPreviewEditor && !uiState.value.isVoiceMode) {
+                keyboardCallbacks?.onVoiceStickyToggle?.invoke()
+                // 读屏用户看不见麦克风亮起：授权回来自动开录时朗读一句，说完怎么结束也写清。
+                if (::keyboardContainer.isInitialized) keyboardContainer.announceForAccessibility(
+                    "麦克风权限已允许，正在录音，说完再长按空格结束")
+            }
         }
     }
 
