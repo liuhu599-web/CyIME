@@ -163,6 +163,8 @@ fun KeyButton(
     shadowShapeRadius: Dp = 8.dp,
     /** 手势由外层接管时（符号键按住当 Ctrl），按下的样子由外层给。 */
     externalPressed: Boolean = false,
+    /** 读屏朗读名与键面文字不同时由调用方给（如中英键按当前状态念「切到英文/切到中文」）。 */
+    spokenLabel: String? = null,
     isTypingKey: Boolean = false,
     /** 已由调用方算好含毛玻璃在内的最终底色（如表情/颜文字选中态），不再经 frostedKeyColor 二次改色。 */
     directFill: Boolean = false,
@@ -214,7 +216,7 @@ fun KeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .screenReaderLift(keySpokenLabel(text), onClick, onLongClick, minDwellMs = 80L)
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, onLongClick, minDwellMs = 80L)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -365,6 +367,8 @@ fun SwipeableKeyButton(
      * 拖到这个键上或另一根手指点它发 Ctrl+这个字母，键面换成这个字母的用途。null 时按键自己的字母（26/14 键）。
      */
     ctrlShortcutLetter: Char? = null,
+    /** 读屏朗读名与键面文字不同时由调用方给（如中英键按当前状态念「切到英文/切到中文」）。 */
+    spokenLabel: String? = null,
     isTypingKey: Boolean = letterGroup != null,
 ) {
     val customLayout = LocalCustomLayout.current
@@ -822,7 +826,7 @@ fun SwipeableKeyButton(
             // 读屏模式：字母/数字/符号等滑动键摸到朗读、抬手生效（26 键字母走这个组件，
             // 第一版只给了 KeyButton，字母键因此仍要双击）。长按不接：字母长按是菜单/角标，
             // 读屏下摸住不放只朗读，抬手出字。
-            .screenReaderLift(keySpokenLabel(text), onClick, minDwellMs = 80L)
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, minDwellMs = 80L)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

@@ -369,7 +369,12 @@ fun LanguageKeyButton(
                 }
             }
     ) {
+        // 读屏朗读名按真实中英状态算，不能只看键面文字：本组件此前忽略调用方 text、
+        // 恒传「语言切换」，第四版映射后无论中英文都念「切到英文」。
+        // actions.englishLetters 即当前是否英文状态（KeyboardView 传 state.isAsciiMode）。
+        val spokenLabel = if (actions.englishLetters) "切到中文" else "切到英文"
         SwipeableKeyButton(
+            spokenLabel = spokenLabel,
             text = languageLabel ?: "语言切换",
             icon = if (languageLabel == null) rememberVectorPainter(Icons.Default.Language) else null, onClick = onClick,
             backgroundColor = backgroundColor,

@@ -152,11 +152,14 @@ internal fun CtrlSymbolKeyButton(
     var pressed by remember { mutableStateOf(false) }
     // 键帽的 KeyButton 不接手势（由 ctrlSymbolKeyGesture 接），松手的「按键抬起震动」在这里给（用户 11-23）。
     val release by rememberUpdatedState(keyReleaseOrShared(null, hasPressFeedback = true))
+    // 读屏模式没有真实按下/抬起给 Ctrl 手势，抬手走 KeyButton 的 screenReaderLift，
+    // 它调用 onClick。此前 onClick 写死空动作，抬手/双击都进不了符号页（数字键是普通键所以能用）。
+    val screenReader = LocalScreenReaderTyping.current
     KeyButton(
         // 按满时限、字母键换成快捷键键面时，这个键自己也写 Ctrl（用户 11-13：按住时就是真正的 Ctrl）；点一下开符号不变。
-        text = if (targets.ctrlFaces) "Ctrl" else text,
+        text = if (targets.ctrlFaces && !screenReader) "Ctrl" else text,
         fontSize = 16.sp,
-        onClick = {},
+        onClick = if (screenReader) onOpenSymbols else {},
         backgroundColor = backgroundColor,
         textColor = textColor,
         modifier = modifier.ctrlSymbolKeyGesture(targets, holdMillis, onPressDown, onOpenSymbols, onShortcut,
