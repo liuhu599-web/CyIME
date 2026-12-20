@@ -316,6 +316,7 @@ fun CandidateBar(
     val isLandscape = !isFloatingMode && configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val horizontalPadding = 8.dp
     val context = LocalContext.current
+    AnnounceFirstCandidate((state as? CandidateBarState.ChineseCandidates)?.candidates?.firstOrNull())
 
     // Toolbar and keys share the selected keyboard palette, including in previews.
     val iconButtonContainer = protectedVisuals.glassControlBackground ?: androidx.compose.ui.graphics.lerp(
@@ -1736,7 +1737,8 @@ fun CandidateItem(
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
                 }
             })
-            .semantics { selected = isSelected }
+            .then(if (LocalScreenReaderTyping.current) Modifier else Modifier.semantics { selected = isSelected })
+            .screenReaderLift(CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text), onClick)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             .then(if (interactive) Modifier.combinedClickable(

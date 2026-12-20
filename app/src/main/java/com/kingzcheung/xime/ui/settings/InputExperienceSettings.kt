@@ -490,6 +490,28 @@ internal fun InputExperienceSettings(
                 Switch(checked = settings.blindTyping, onCheckedChange = null)
             }
             divider()
+            Row(Modifier.settingsSearchAnchor("读屏打字模式", bleed = 16.dp, bleedVertical = 6.dp)
+                .fillMaxWidth()
+                .toggleable(value = settings.screenReaderTyping, role = Role.Switch) {
+                    settings = settings.copy(screenReaderTyping = it)
+                    settings.save(context)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("读屏打字模式", style = MaterialTheme.typography.titleSmall)
+                    Text("天坦读屏或 TalkBack 触摸探索时，摸键朗读、抬手生效，候选字念组词解释", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.screenReaderTyping, onCheckedChange = null)
+            }
+            if (settings.screenReaderTyping) {
+                Column(Modifier.settingsSearchAnchor("空格长按语音时长", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("空格长按语音时长：${settings.spaceVoiceHoldMs / 1000f} 秒")
+                    Slider(value = settings.spaceVoiceHoldMs / 1000f,
+                        onValueChange = { settings = settings.copy(spaceVoiceHoldMs = (it * 1000).toInt()) },
+                        onValueChangeFinished = { settings.save(context) }, valueRange = 0.3f..3f, steps = 26)
+                }
+            }
+            divider()
             // 原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关合成三选一（11-01），存的值不变，见 KeyLabelCaseChoice。
             Column(Modifier.settingsSearchAnchor("键帽字母大小写", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("键帽字母大小写", style = MaterialTheme.typography.titleSmall)

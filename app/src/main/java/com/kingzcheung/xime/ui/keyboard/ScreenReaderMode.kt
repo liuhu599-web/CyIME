@@ -1,0 +1,239 @@
+package com.kingzcheung.xime.ui.keyboard
+
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 读屏打字模式（视障用户）：天坦读屏 / TalkBack 触摸探索开启时，
+ * 手指在键盘上滑动摸键由读屏朗读，抬手即生效，不用双击确认。
+ *
+ * 原理：触摸探索下手指滑动给应用发的是 hover 事件（Enter/Exit），
+ * 抬手是最后一个键的 Exit 且之后不再有 Enter；滑到相邻键则是 Exit 后紧跟 Enter。
+ * 因此 Exit 后延迟一小段时间再执行动作，期间有新 Enter 就取消，
+ * 这样滑动摸键不会误触，抬手才生效。
+ */
+val LocalScreenReaderTyping = staticCompositionLocalOf { false }
+
+/** 读屏模式是否生效：设置开关打开且系统触摸探索开启。 */
+@Composable
+fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
+    val context = LocalContext.current
+    return remember(enabledInSettings) {
+        if (!enabledInSettings) false
+        else {
+            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+            am?.isTouchExplorationEnabled == true
+        }
+    }
+}
+
+private object SrLift {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var pending: Job? = null
+
+    fun entered() {
+        pending?.cancel()
+        pending = null
+    }
+
+    fun exited(action: () -> Unit) {
+        pending?.cancel()
+        pending = scope.launch {
+            delay(120)
+            action()
+        }
+    }
+}
+
+/**
+ * 读屏模式下给控件加「摸到朗读、抬手生效」：
+ * 语义标签为 [label]、角色为按钮（不再按单选按钮朗读），
+ * hover 抬手时执行 [action]；双击确认（无障碍点击动作）同样执行。
+ * 非读屏模式原样返回，不影响明眼人触摸。
+ */
+@Composable
+fun Modifier.screenReaderLift(label: String, action: () -> Unit, longPressAction: (() -> Unit)? = null): Modifier {
+    if (!LocalScreenReaderTyping.current) return this
+    val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
+    val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
+    return this
+        .clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            onClick { currentAction.value(); true }
+        }
+        .pointerInput(label) {
+            awaitPointerEventScope {
+                var hoverJob: Job? = null
+                var longFired = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    when (event.type) {
+                        PointerEventType.Enter -> {
+                            SrLift.entered()
+                            longFired = false
+                            val long = currentLong.value
+                            if (long != null) {
+                                hoverJob?.cancel()
+                                hoverJob = SrLift.scope.launch {
+                                    delay(600)
+                                    longFired = true
+                                    while (true) {
+                                        long()
+                                        delay(80)
+                                    }
+                                }
+                            }
+                        }
+                        PointerEventType.Exit -> {
+                            hoverJob?.cancel()
+                            hoverJob = null
+                            if (!longFired) SrLift.exited { currentAction.value() }
+                            longFired = false
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+}
+
+/** 汉字组词解释表（assets/sr_char_explain.tsv）：如 李→木子李、王→王子的王。 */
+object CharExplain {
+    @Volatile private var table: Map<String, String>? = null
+
+    private fun load(context: Context): Map<String, String> {
+        table?.let { return it }
+        val map = HashMap<String, String>()
+        runCatching {
+            context.assets.open("sr_char_explain.tsv").bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val tab = line.indexOf('\t')
+                    if (tab > 0) map[line.substring(0, tab)] = line.substring(tab + 1)
+                }
+            }
+        }
+        table = map
+        return map
+    }
+
+    /** 单字返回组词解释，词组原样返回，表里没有的单字只念字本身。 */
+    fun explain(context: Context, text: String): String {
+        if (text.length != 1) return text
+        return load(context)[text] ?: text
+    }
+}
+
+/**
+ * 拼音联动朗读：输入拼音时第一个候选变化就自动朗读其组词解释，
+ * 如输 l 念「木子李」、输 u 念「姓刘的刘」，不用摸候选就知道空格会上屏什么。
+ */
+@Composable
+fun AnnounceFirstCandidate(firstCandidate: String?) {
+    if (!LocalScreenReaderTyping.current) return
+    val view = LocalView.current
+    val context = LocalContext.current
+    LaunchedEffect(firstCandidate) {
+        if (!firstCandidate.isNullOrEmpty()) {
+            view.announceForAccessibility(CharExplain.explain(context, firstCandidate))
+        }
+    }
+}
+
+/**
+ * 读屏模式空格键：摸到朗读「空格」，抬手点按上屏第一候选；
+ * 按住达到 [holdMs]（默认约 1 秒）时震动 + 音效提示开始录音（不要语音提示），
+ * 继续按住说话，抬手松开结束识别并上屏。
+ */
+@Composable
+fun Modifier.screenReaderSpace(
+    holdMs: Int,
+    onTap: () -> Unit,
+    onVoiceStart: () -> Unit,
+    onVoiceEnd: () -> Unit,
+): Modifier {
+    if (!LocalScreenReaderTyping.current) return this
+    val view = LocalView.current
+    val tap = androidx.compose.runtime.rememberUpdatedState(onTap)
+    val start = androidx.compose.runtime.rememberUpdatedState(onVoiceStart)
+    val end = androidx.compose.runtime.rememberUpdatedState(onVoiceEnd)
+    return this
+        .clearAndSetSemantics {
+            contentDescription = "空格"
+            role = Role.Button
+            onClick { tap.value(); true }
+        }
+        .pointerInput(holdMs) {
+            awaitPointerEventScope {
+                var job: Job? = null
+                var recording = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    when (event.type) {
+                        PointerEventType.Enter -> {
+                            SrLift.entered()
+                            recording = false
+                            job?.cancel()
+                            job = SrLift.scope.launch {
+                                delay(holdMs.toLong())
+                                recording = true
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                                start.value()
+                            }
+                        }
+                        PointerEventType.Exit -> {
+                            job?.cancel()
+                            job = null
+                            if (recording) {
+                                recording = false
+                                SrLift.exited { end.value() }
+                            } else {
+                                SrLift.exited { tap.value() }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+}
+
+/** 只加抬手生效、不动原有语义标签（工具栏图标按钮已有 contentDescription 时用）。 */
+@Composable
+fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
+    if (!LocalScreenReaderTyping.current) return this
+    val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
+    return this.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                when (event.type) {
+                    PointerEventType.Enter -> SrLift.entered()
+                    PointerEventType.Exit -> SrLift.exited { currentAction.value() }
+                    else -> Unit
+                }
+            }
+        }
+    }
+}

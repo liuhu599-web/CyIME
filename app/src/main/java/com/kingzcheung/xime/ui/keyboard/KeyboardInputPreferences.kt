@@ -103,6 +103,10 @@ data class KeyboardInputPreferences(
     val spaceNameFade: Boolean = true,
     /** 盲打只隐藏打字键的键面，原有大小写、角标和手势设置仍保留。 */
     val blindTyping: Boolean = false,
+    /** 读屏打字模式：触摸探索开启时摸键朗读、抬手生效（默认开，只在读屏触摸探索时生效）。 */
+    val screenReaderTyping: Boolean = true,
+    /** 读屏模式下按住空格多久开始语音录音（毫秒，震动+音效提示）。 */
+    val spaceVoiceHoldMs: Int = 1000,
     /** 字母键帽一律显示大写（只改显示，输入照旧跟 Shift）；默认关，保持小写。 */
     val uppercaseKeyLabels: Boolean = false,
     /** 像搜狗：中文时字母键显示大写，英文时照 Shift 显示（平时小写），只改显示（默认关）。 */
@@ -900,6 +904,8 @@ data class KeyboardInputPreferences(
                 hideFunctionKeyHints = prefs.getBoolean(HIDE_FUNCTION_KEY_HINTS_KEY, false),
                 spaceNameFade = prefs.getBoolean(SPACE_NAME_FADE_KEY, true),
                 blindTyping = prefs.getBoolean(BLIND_TYPING_KEY, false),
+                screenReaderTyping = prefs.getBoolean("screen_reader_typing", true),
+                spaceVoiceHoldMs = prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000),
                 uppercaseKeyLabels = prefs.getBoolean(UPPERCASE_KEY_LABELS_KEY, false),
                 chineseUppercaseKeyLabels = prefs.getBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, false),
                 handwritingPauseSeconds = normalizeHandwritingPause(pause),
@@ -1007,6 +1013,8 @@ data class KeyboardInputPreferences(
             .putBoolean(HIDE_FUNCTION_KEY_HINTS_KEY, hideFunctionKeyHints)
             .putBoolean(SPACE_NAME_FADE_KEY, spaceNameFade)
             .putBoolean(BLIND_TYPING_KEY, blindTyping)
+            .putBoolean("screen_reader_typing", screenReaderTyping)
+            .putInt("space_voice_hold_ms", spaceVoiceHoldMs.coerceIn(300, 3000))
             .putBoolean(UPPERCASE_KEY_LABELS_KEY, uppercaseKeyLabels)
             .putBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, chineseUppercaseKeyLabels)
             .putFloat("handwriting_pause_seconds_v2", normalizeHandwritingPause(handwritingPauseSeconds))

@@ -214,6 +214,7 @@ fun KeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
+            .screenReaderLift(text, onClick, onLongClick)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -1150,6 +1151,8 @@ fun IconKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
+            .screenReaderLift(contentDescription ?: "按钮", onClick,
+                if (contentDescription == "删除") onClick else onLongClick)
             .pointerInput(hasLongClick) {
                 detectTapGestures(
                     onPress = {
