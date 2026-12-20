@@ -27,7 +27,6 @@ internal object SettingsDuplicateAllow {
         "SpeechToTextSettingsScreen.kt OnlineTextCorrectionSection" to "读屏版语音设置精简隐藏在线文本校正/API 密钥，实现保留",
         "SpeechToTextSettingsScreen.kt OnlineSpeechApiSection" to "读屏版语音设置精简隐藏在线语音/API 密钥，实现保留",
         "SpeechCorrectionSettings.kt SpeechCorrectionSettings" to "读屏版语音设置精简隐藏纠错设置，实现保留",
-        "OfflineModelCard.kt SpeechNumberSettings" to "读屏版语音设置精简隐藏数字设置，实现保留",
     )
 
     /** 工具栏按钮共用一个图标：图标 → 理由。 */

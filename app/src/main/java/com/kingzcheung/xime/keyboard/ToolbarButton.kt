@@ -52,7 +52,7 @@ enum class ToolbarButton(
     // 读屏版：工具栏一键清空输入框已打文字（走删除键上滑清空同一条路，可下滑撤回）。
     CLEAR_ALL("clear_all", "清除全部文字", Icons.TwoTone.DeleteSweep),
     // 读屏版：粘贴短信验证码（自动获取的验证码点一下上屏；无验证码时朗读无验证码）。
-    SMS_CODE("sms_code", "粘贴验证码", Icons.TwoTone.Paid),
+    SMS_CODE("sms_code", "粘贴验证码", Icons.TwoTone.Sms),
     VOICE("voice", "语音", Icons.TwoTone.Mic),
     // 以下原为菜单专属；工具栏与菜单共用一组入口，可放在任一处或不使用。
     SETTINGS("settings", "设置", Icons.TwoTone.Settings),

@@ -135,6 +135,17 @@ android {
                 "**/InlineQuickActionRenderTest*", "**/KeyboardBottomEdgeRenderTest*",
                 "**/SettingsStylePreviewTest*", "**/MenuSettingsLinksTest*",
                 "**/SettingsSearchCoverageTest*", "**/SettingsSearchTest*",
+                // 第四版删日语/西语等语言、五笔/九键等方案、字幕、展开菜单后，断言旧功能的测试不再跑。
+                "**/CandidateBarFeedbackTest*", "**/CandidateModeMatrixTest*",
+                "**/CaptionPluginTest*", "**/DayNightMenuButtonTest*",
+                "**/DeviceModelDefaultsTest*", "**/ImportedDoublePinyinLayoutTest*",
+                "**/InputModesTest*", "**/JapaneseSettingsVisibilityTest*",
+                "**/JapaneseZipformerDecodingTest*", "**/LanguagePreferencesTest*",
+                "**/LanguageRowsTest*", "**/LayoutPanelSlideInTest*",
+                "**/OfflineAsrStartupTest*", "**/QwjrtkLayoutTest*",
+                "**/RemovedSchemaRestoreTest*", "**/RimeFileImportTest*",
+                "**/SchemaForLayoutTest*", "**/SchemePanelMatchesSettingsTest*",
+                "**/SpeechLanguagesTest*",
             )
         }
     }
