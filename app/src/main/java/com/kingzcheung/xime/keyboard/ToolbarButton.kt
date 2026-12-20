@@ -7,6 +7,7 @@ import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.twotone.KeyboardAlt
 import androidx.compose.material.icons.twotone.LastPage
 import androidx.compose.material.icons.twotone.Paid
+import androidx.compose.material.icons.twotone.Dialpad
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DocumentScanner
