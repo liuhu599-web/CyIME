@@ -819,6 +819,10 @@ fun SwipeableKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
+            // 读屏模式：字母/数字/符号等滑动键摸到朗读、抬手生效（26 键字母走这个组件，
+            // 第一版只给了 KeyButton，字母键因此仍要双击）。长按不接：字母长按是菜单/角标，
+            // 读屏下摸住不放只朗读，抬手出字。
+            .screenReaderLift(text, onClick)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1242,6 +1246,8 @@ fun SwipeableIconKeyButton(
     gapLight: GapLightKind = if (deleteKey) GapLightKind.PULL else GapLightKind.PRESS,
     /** 单次长按，例如合并回车换行。onLongClick 仍用于连删等连续动作。 */
     onLongPressOnce: (() -> Unit)? = null,
+    /** 读屏朗读名；为空时删除键念「删除」，其余念滑动提示或「按钮」。 */
+    contentDescription: String? = null,
 ) {
     // Gesture coroutines survive recomposition; route to the current editor/input callbacks.
     val currentOnClick by rememberUpdatedState(onClick)
@@ -1323,6 +1329,12 @@ fun SwipeableIconKeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             .semantics { onClick { currentOnClick(); true } }
+            // 读屏模式：删除等图标键摸到朗读、抬手生效；删除键摸住约 600ms 后快速连删。
+            .screenReaderLift(
+                contentDescription ?: if (deleteKey) "删除" else swipeText ?: "按钮",
+                onClick,
+                if (deleteKey) onClick else onLongClick,
+            )
             .pointerInput(Unit) {
                 detectRepeatingKeyGestures {
                     RepeatingKeyActions(

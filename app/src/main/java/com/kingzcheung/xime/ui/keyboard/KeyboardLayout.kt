@@ -2117,6 +2117,17 @@ internal fun ShiftCapsKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .testTag("shift-key")
+            // 读屏模式：Shift 摸到朗读当前大小写状态、抬手切换（分词/长音键面时抬手出对应内容）。
+            .screenReaderLift(
+                if (splitLabel) composingSplitLabel else tapLabel ?: ShiftKeyIcons.description(shiftMode),
+                {
+                    when {
+                        tapKey != null -> onKeyPress(tapKey)
+                        splitLabel -> if (splitRedundant?.invoke() != true) onKeyPress(SYLLABLE_SEPARATOR)
+                        else -> onKeyPress(shiftTapAction(currentTapLocks, false))
+                    }
+                },
+            )
             .onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }
             .pointerInput(viewModel, targets) {
                 var lastTap = Long.MIN_VALUE
