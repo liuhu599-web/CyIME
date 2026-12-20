@@ -1738,7 +1738,7 @@ fun CandidateItem(
                 }
             })
             .then(if (LocalScreenReaderTyping.current) Modifier else Modifier.semantics { selected = isSelected })
-            .screenReaderLift(CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text), onClick)
+            .screenReaderLift(CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text), onClick, minDwellMs = 200L)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             .then(if (interactive) Modifier.combinedClickable(

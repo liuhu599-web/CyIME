@@ -297,19 +297,7 @@ fun SettingsMainContent(
 
             item {
                 SettingsSection(title = stringResource(R.string.section_look), searchKey = "外观", content = {
-                    SettingsItem(
-                        icon = Icons.TwoTone.Palette,
-                        title = stringResource(R.string.item_theme_title), searchKey = "主题与外观",
-                        subtitle = stringResource(R.string.item_theme_summary),
-                        status = entryStatus.themeName,
-                        onClick = onNavigateToTheme,
-                        showArrow = true
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                    // 读屏版：主题全删、只跟随系统，设置里不再放主题入口。
                     SettingsItem(
                         icon = Icons.TwoTone.TableChart,
                         title = stringResource(R.string.item_candidates_title), searchKey = "候选词",
@@ -377,18 +365,7 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
-                    SettingsItem(
-                        icon = Icons.TwoTone.Draw,
-                        title = stringResource(R.string.item_handwriting_title), searchKey = "手写",
-                        subtitle = stringResource(R.string.item_handwriting_summary),
-                        onClick = { onNavigateToRoute(SettingsRoutes.Handwriting) },
-                        showArrow = true
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                    // 读屏版：手写已删，设置里不再放手写入口。
                     TypingStatsSmartRow { onNavigateToRoute(SettingsRoutes.TypingStats) }
                 })
             }

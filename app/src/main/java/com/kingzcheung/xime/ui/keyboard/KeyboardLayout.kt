@@ -2127,6 +2127,7 @@ internal fun ShiftCapsKeyButton(
                         else -> onKeyPress(shiftTapAction(currentTapLocks, false))
                     }
                 },
+                minDwellMs = 80L,
             )
             .onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }
             .pointerInput(viewModel, targets) {

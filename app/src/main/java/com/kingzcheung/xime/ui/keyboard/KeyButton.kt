@@ -214,7 +214,7 @@ fun KeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .screenReaderLift(text, onClick, onLongClick)
+            .screenReaderLift(text, onClick, onLongClick, minDwellMs = 80L)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -822,7 +822,7 @@ fun SwipeableKeyButton(
             // 读屏模式：字母/数字/符号等滑动键摸到朗读、抬手生效（26 键字母走这个组件，
             // 第一版只给了 KeyButton，字母键因此仍要双击）。长按不接：字母长按是菜单/角标，
             // 读屏下摸住不放只朗读，抬手出字。
-            .screenReaderLift(text, onClick)
+            .screenReaderLift(text, onClick, minDwellMs = 80L)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1156,7 +1156,7 @@ fun IconKeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             .screenReaderLift(contentDescription ?: "按钮", onClick,
-                if (contentDescription == "删除") onClick else onLongClick)
+                if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L)
             .pointerInput(hasLongClick) {
                 detectTapGestures(
                     onPress = {
@@ -1334,6 +1334,7 @@ fun SwipeableIconKeyButton(
                 contentDescription ?: if (deleteKey) "删除" else swipeText ?: "按钮",
                 onClick,
                 if (deleteKey) onClick else onLongClick,
+                minDwellMs = 80L,
             )
             .pointerInput(Unit) {
                 detectRepeatingKeyGestures {

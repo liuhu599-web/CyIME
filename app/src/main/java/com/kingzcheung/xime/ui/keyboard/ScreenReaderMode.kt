@@ -72,7 +72,13 @@ private object SrLift {
  * 非读屏模式原样返回，不影响明眼人触摸。
  */
 @Composable
-fun Modifier.screenReaderLift(label: String, action: () -> Unit, longPressAction: (() -> Unit)? = null): Modifier {
+fun Modifier.screenReaderLift(
+    label: String,
+    action: () -> Unit,
+    longPressAction: (() -> Unit)? = null,
+    /** 防误触：手指须在本控件上停留满此时长，抬手才生效；快速滑过不触发，滑到别的控件重新计时。 */
+    minDwellMs: Long = 0L,
+): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
@@ -86,12 +92,14 @@ fun Modifier.screenReaderLift(label: String, action: () -> Unit, longPressAction
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
+                var enteredAt = 0L
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
                         PointerEventType.Enter -> {
                             SrLift.entered()
                             longFired = false
+                            enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             val long = currentLong.value
                             if (long != null) {
                                 hoverJob?.cancel()
@@ -108,7 +116,11 @@ fun Modifier.screenReaderLift(label: String, action: () -> Unit, longPressAction
                         PointerEventType.Exit -> {
                             hoverJob?.cancel()
                             hoverJob = null
-                            if (!longFired) SrLift.exited { currentAction.value() }
+                            val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                            // 停留不够久就抬手/滑走：当作误触滑过，不生效。
+                            if (!longFired && exitedAt - enteredAt >= minDwellMs) {
+                                SrLift.exited { currentAction.value() }
+                            }
                             longFired = false
                         }
                         else -> Unit
@@ -137,11 +149,19 @@ object CharExplain {
         return map
     }
 
-    /** 单字返回组词解释，词组原样返回，表里没有的单字只念字本身。 */
+    /**
+     * 单字返回组词解释，词组原样返回，表里没有的单字只念字本身。
+     * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
+     * 否则长度不为 1 会跳过解释、只念字本身。
+     */
     fun explain(context: Context, text: String): String {
-        if (text.length != 1) return text
-        return load(context)[text] ?: text
+        val bare = text.trim().removePrefixNumberLabel()
+        if (bare.length != 1) return bare
+        return load(context)[bare] ?: bare
     }
+
+    private fun String.removePrefixNumberLabel(): String =
+        if (length >= 3 && this[0].isDigit() && this[1] == ' ') substring(2) else this
 }
 
 /**
