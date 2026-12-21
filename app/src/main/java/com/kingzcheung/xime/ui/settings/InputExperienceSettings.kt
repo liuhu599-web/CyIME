@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -617,6 +619,46 @@ internal fun InputExperienceSettings(
                         java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
                         speakerStatus = speakerFocusStatus(context)
                     }) { Text("删除声纹") }
+                }
+
+                // 自学习词库导出/导入：一行一个词的文本文件，用久了可以给别人用，别人导入同样生效。
+                var lexiconStatus by remember { mutableStateOf("") }
+                val lexiconExport = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+                    if (uri != null) {
+                        val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use {
+                                it.write(com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words)
+                                    .toByteArray(Charsets.UTF_8))
+                            }
+                        }.onSuccess { lexiconStatus = "自学习词库已导出，共 ${words.size} 个词" }
+                            .onFailure { lexiconStatus = "导出失败：${it.message}" }
+                    }
+                }
+                val lexiconImport = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        runCatching {
+                            val text = context.contentResolver.openInputStream(uri)?.use {
+                                it.readBytes().toString(Charsets.UTF_8)
+                            }.orEmpty()
+                            val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
+                            com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
+                        }.onSuccess { lexiconStatus = "自学习词库已导入 $it 个词，语音和拼音候选都会参考" }
+                            .onFailure { lexiconStatus = "导入失败：${it.message}" }
+                    }
+                }
+                Column(Modifier.settingsSearchAnchor("自学习词库导出导入", bleed = 16.dp, bleedVertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("自学习词库", style = MaterialTheme.typography.titleSmall)
+                    Text("语音改错学到的词都在这里，一行一个词的文本文件，可以导出给别人，别人导入同样能用。$lexiconStatus",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { lexiconExport.launch("CyIME读屏版-自学习词库.txt") }) { Text("导出自学习词库") }
+                        Button(onClick = { lexiconImport.launch(arrayOf("text/plain", "*/*")) }) { Text("导入自学习词库") }
+                    }
                 }
             }
             }
