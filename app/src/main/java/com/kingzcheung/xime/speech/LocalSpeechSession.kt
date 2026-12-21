@@ -135,6 +135,8 @@ internal class LocalSpeechSession(
      * 还停着就照旧马上改，停下来核对名字的人能看到改好的字。
      */
     private val holdLateCorrections: Boolean = false,
+    /** 说话人专注：返回 true 表示这段明显是旁人，整段丢弃不进文字。null = 不过滤。 */
+    private val speakerIsOther: ((FloatArray) -> Boolean)? = null,
 ) : ResidentSession {
     // SenseVoice alone (no streaming or rolling preview, e.g. the 完整版 without Paraformer) keeps punctuation and gets
     // the same end-of-input re-read; its segments stay at the engine's 6 s so text still appears while speaking.
@@ -281,6 +283,11 @@ internal class LocalSpeechSession(
         if (wholeSentenceActive && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
         onRegion(id, samples.size, boundary)
         previewAudio.clear()
+        // 说话人专注：明显是旁人的整段丢弃，已预览出的文字一并清掉，不进最终文字。
+        if (speakerIsOther?.invoke(samples) == true) {
+            publish(id, "", boundary, confirmed = true)
+            return
+        }
         val preview = if (engine.isStreaming) engine.finishStream() else ""
         if (wholeSentenceActive && engine.isStreaming) previewEnds.add(sessionSamples to preview)
         if (engine.isStreaming) publish(id, preview, boundary, confirmed = !engine.hasRefinement)

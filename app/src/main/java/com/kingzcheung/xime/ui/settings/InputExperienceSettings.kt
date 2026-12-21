@@ -581,6 +581,43 @@ internal fun InputExperienceSettings(
                     }
                     Switch(checked = selfLearning, onCheckedChange = null)
                 }
+
+                // 说话人专注（声纹识别）：开关默认关；下载声纹模型（约 27MB）并录本人声纹后，
+                // 语音输入把明显是旁人的整段滤掉。阈值保守，宁可漏进旁人一句不滤掉本人。
+                var speakerFocus by remember { mutableStateOf(SettingsPreferences.isSpeakerFocusEnabled(context)) }
+                var speakerStatus by remember { mutableStateOf(speakerFocusStatus(context)) }
+                Row(Modifier.settingsSearchAnchor("说话人专注声纹识别", bleed = 16.dp, bleedVertical = 6.dp)
+                    .fillMaxWidth()
+                    .toggleable(value = speakerFocus, role = Role.Switch) {
+                        speakerFocus = it
+                        SettingsPreferences.setSpeakerFocusEnabled(context, it)
+                        speakerStatus = speakerFocusStatus(context)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("说话人专注（声纹识别）", style = MaterialTheme.typography.titleSmall)
+                        Text("只认本人的声音，旁人说话不进文字；默认关，录好声纹后生效。$speakerStatus",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = speakerFocus, onCheckedChange = null)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        com.kingzcheung.xime.model.ModelManager.getModel(
+                            com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)?.let {
+                            com.kingzcheung.xime.model.ModelManager.downloadModelInBackground(context, it)
+                        }
+                        speakerStatus = "声纹模型下载中，约 27MB，下载完再录声纹"
+                    }) { Text("下载声纹模型") }
+                    Button(onClick = {
+                        speakerStatus = "录音中，请正常说话约 6 秒，例如念一段话"
+                        recordSelfVoiceprint(context) { msg -> speakerStatus = msg }
+                    }) { Text("录本人声纹") }
+                    Button(onClick = {
+                        java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
+                        speakerStatus = speakerFocusStatus(context)
+                    }) { Text("删除声纹") }
+                }
             }
             }
         }
@@ -637,3 +674,82 @@ private fun stylusFieldStatus(context: android.content.Context): String {
     return if (on) "" else "（系统设置里「在文本框中书写」现在是关的，要在系统里打开）"
 }
 
+
+
+/** 说话人专注现状一句话：模型下没下、声纹录没录，读屏直接念。 */
+internal fun speakerFocusStatus(context: android.content.Context): String {
+    val model = java.io.File(
+        com.kingzcheung.xime.model.ModelStorage.getModelDir(context, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
+        com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+    val print = java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32")
+    return when {
+        !model.isFile -> "声纹模型还没下载，先点下载声纹模型。"
+        !print.isFile -> "声纹模型已下载，还没录本人声纹，点录本人声纹说话约 6 秒。"
+        else -> "声纹模型和本人声纹都已就绪，开关打开后生效。"
+    }
+}
+
+/** 录 6 秒本人声音算声纹存 self.f32（与识别服务同一格式）；结果经主线程回调成一句话。 */
+internal fun recordSelfVoiceprint(context: android.content.Context, onStatus: (String) -> Unit) {
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun report(msg: String) = main.post { onStatus(msg) }
+    Thread {
+        try {
+            val model = java.io.File(
+                com.kingzcheung.xime.model.ModelStorage.getModelDir(context, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
+                com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+            if (!model.isFile) { report("声纹模型还没下载，先点下载声纹模型，下载完再录。"); return@Thread }
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                report("还没有麦克风权限，先用一次语音输入授权后再录声纹。"); return@Thread
+            }
+            val rate = 16000
+            val minBuf = android.media.AudioRecord.getMinBufferSize(rate,
+                android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            val recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate,
+                android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, rate * 2))
+            if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                recorder.release(); report("麦克风打不开，录声纹失败。"); return@Thread
+            }
+            val total = rate * 6
+            val samples = FloatArray(total)
+            var filled = 0
+            recorder.startRecording()
+            val buf = ShortArray(1600)
+            while (filled < total) {
+                val n = recorder.read(buf, 0, minOf(buf.size, total - filled))
+                if (n <= 0) break
+                for (i in 0 until n) samples[filled + i] = buf[i] / 32768f
+                filled += n
+            }
+            recorder.stop(); recorder.release()
+            if (filled < rate * 3) { report("录到的声音太短，录声纹失败，请重试。"); return@Thread }
+            val audio = samples.copyOf(filled)
+            var energy = 0.0
+            for (v in audio) energy += v * v
+            if (kotlin.math.sqrt(energy / audio.size) < 0.005) {
+                report("没听到说话声，录声纹失败，请靠近手机正常说话重试。"); return@Thread
+            }
+            val extractor = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor(
+                config = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig(model = model.absolutePath, numThreads = 1))
+            try {
+                val stream = extractor.createStream()
+                val embedding = try {
+                    stream.acceptWaveform(audio, rate); stream.inputFinished()
+                    if (extractor.isReady(stream)) extractor.compute(stream) else null
+                } finally { stream.release() }
+                if (embedding == null || embedding.isEmpty()) { report("声纹计算失败，请重试。"); return@Thread }
+                val dir = java.io.File(context.filesDir, "speaker").apply { mkdirs() }
+                val buffer = java.nio.ByteBuffer.allocate(embedding.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                embedding.forEach(buffer::putFloat)
+                val temp = java.io.File(dir, "self.f32.tmp")
+                temp.writeBytes(buffer.array())
+                temp.renameTo(java.io.File(dir, "self.f32"))
+                report("本人声纹已录好。打开说话人专注开关后，语音输入只认本人的声音。")
+            } finally { extractor.release() }
+        } catch (e: Exception) {
+            report("录声纹失败：${e.message}")
+        }
+    }.apply { isDaemon = true }.start()
+}

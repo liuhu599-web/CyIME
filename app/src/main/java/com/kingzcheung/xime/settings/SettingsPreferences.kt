@@ -5,6 +5,11 @@ import android.content.SharedPreferences
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 
 object SettingsPreferences {
+    /** 说话人专注（声纹识别）：默认关；打开并录了本人声纹、声纹模型已下载后，语音输入滤掉明显是旁人的整段。 */
+    fun isSpeakerFocusEnabled(context: Context): Boolean = getPrefs(context).getBoolean("sr_speaker_focus", false)
+    fun setSpeakerFocusEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean("sr_speaker_focus", enabled).apply()
+    }
     fun isSmsCodeEnabled(context: Context): Boolean = getPrefs(context).getBoolean("sms_code_enabled", false)
     fun setSmsCodeEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("sms_code_enabled", enabled).apply()

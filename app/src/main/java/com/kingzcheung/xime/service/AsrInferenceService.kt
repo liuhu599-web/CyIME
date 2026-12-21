@@ -190,6 +190,18 @@ class AsrInferenceService : Service() {
                         "finalizer" to (selection.finalizerDir?.name ?: ""),
                     )).also { recorders[callback.asBinder()] = it } else null
                 val selectedAt = SystemClock.elapsedRealtime()
+                val speakerFilter: ((FloatArray) -> Boolean)? = run {
+                    if (!com.kingzcheung.xime.settings.SettingsPreferences.isSpeakerFocusEnabled(this@AsrInferenceService)) return@run null
+                    val self = readSelfPrint() ?: return@run null
+                    val modelFile = java.io.File(
+                        com.kingzcheung.xime.model.ModelStorage.getModelDir(this@AsrInferenceService, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
+                        com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+                    if (!modelFile.isFile) return@run null
+                    runCatching { loadSpeakerModel(modelFile.absolutePath) }.getOrNull() ?: return@run null
+                    ({ samples: FloatArray ->
+                        com.kingzcheung.xime.speech.SpeakerFocus.isOther(self, embed(samples), samples.size)
+                    })
+                }
                 val firstText = java.util.concurrent.atomic.AtomicBoolean(false)
                 val ready = sessions.start(selection.key,
                     createEngine = {
@@ -211,7 +223,10 @@ class AsrInferenceService : Service() {
                             if (generation.get() == token) try { callback.onError(message) } catch (_: Exception) { }
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
-                        wholeSentence = wholeSentence,
+                        // 说话人专注开着时不用整段重识别：整段音频里混着旁人，重识别会把旁人话带回来；
+                        // 改按停顿分段逐段过滤定稿。
+                        wholeSentence = wholeSentence && speakerFilter == null,
+                        speakerIsOther = speakerFilter,
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,
                         // 极速版：接着说话时不回头改上一段，结束时一起改。
