@@ -3435,6 +3435,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             },
             suffix = if (autoSpace) " " else "")
         if (!accepted) return false
+        // 自学习语音纠错：联想选词改错字同样进自学习词库（第十一版补，以前只有拼音候选选词学）。
+        picked?.let { VoiceSelfLearn.learnFromCandidate(service, it) }
         if (!state.isDeletionRecovery) associationWordAt(state, index)?.let(com.kingzcheung.xime.stats.TypingStats::onAssociationPicked)
         // 直接上屏的语言记住从候选里选的词（不是打的原样字母，也不学拆开的两个词），下次排前面（DirectWordLearning）。
         // 无痕模式、密码框不学。

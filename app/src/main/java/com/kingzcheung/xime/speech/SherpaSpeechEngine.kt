@@ -12,8 +12,10 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     private val appContext: Context = context.applicationContext ?: context
     private val filesDir: File = context.filesDir
     private val noBackupDir: File = context.noBackupFilesDir
-    /** X-ASR 用束搜索带用户词（[VoiceWords]）时的热词串；加载 X-ASR 时定下，空串 = 贪心、无热词（与以前相同）。 */
+    /** X-ASR 用束搜索带用户词（[VoiceWords]）时的热词串；空串 = 贪心、无热词（与以前相同）。
+     *  第十一版：每次定稿前刷新，自学习新词不用重载模型就生效。 */
     private var xasrHotwords = ""
+    private var xasrBpeEnabled = false
     /**
      * 中文 SenseVoice、有用户词（[VoiceWords]）时：SenseVoice 改由 onnxruntime 直接跑（[SenseVoiceCtc]），听写定稿时给用户词
      * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不再加载 sherpa-onnx 的 SenseVoice，内存不翻倍。没有用户词时与以前完全相同。
@@ -177,6 +179,20 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     }
     override fun refinePunctuated(samples: FloatArray): String {
         if (japanese) return refine(samples)
+        // 第十一版自学习修复：热词以前在加载 X-ASR 时定死，之后改错字学的新词
+        // 进不了定稿热词，要等模型重载才生效，看起来像没学。定稿前刷新热词串
+        // （每句 createStream 带新串即可）；当初没词走贪心、现在有词了才重建识别器切束搜索。
+        selection.finalizerDir?.let { dir ->
+            if (finalizer != null && selection.recognitionLanguage == "zh") {
+                val words = VoiceWords.forFiles(filesDir)
+                val fresh = if (words.isEmpty()) "" else VoiceWords.transducerHotwords(words)
+                if (fresh.isNotEmpty() && !xasrBpeEnabled) {
+                    finalizer?.release(); finalizer = createXasr(dir)
+                } else if (xasrBpeEnabled) {
+                    xasrHotwords = fresh
+                }
+            }
+        }
         val xasr = selection.finalizerDir?.let { dir -> finalizer ?: createXasr(dir).also { finalizer = it } }
         if (xasr == null && ctcSenseVoice) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
         val recognizer = xasr ?: refiner()
@@ -267,6 +283,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
         val vocab = if (words.isEmpty()) null else File(dir, "bpe.model").takeIf { it.isFile }?.let { BpeVocab.fileFor(it, noBackupDir) }
         xasrHotwords = if (vocab != null) VoiceWords.transducerHotwords(words) else ""
+        xasrBpeEnabled = vocab != null
         return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
             transducer = OfflineTransducerModelConfig(requireFile(dir, "encoder-epoch-99-avg-1.int8.onnx"),
                 requireFile(dir, "decoder-epoch-99-avg-1.onnx"), requireFile(dir, "joiner-epoch-99-avg-1.int8.onnx")),

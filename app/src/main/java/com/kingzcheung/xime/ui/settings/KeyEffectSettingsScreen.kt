@@ -95,13 +95,6 @@ fun KeyEffectSettingsContent(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        // 按键音色：和音量一样是按键音的从属行，按键音关掉时一起隐藏；写入即时生效（FeedbackManager 监听这个键）。
-                        KeySoundStyleSetting()
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
                         Column(
                             modifier = Modifier.settingsSearchAnchor("音量大小").padding(16.dp)
                         ) {
@@ -129,12 +122,6 @@ fun KeyEffectSettingsContent(
                                 steps = 19
                             )
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        KeySoundCapturableSetting()
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp),
                             thickness = 0.5.dp,
@@ -189,70 +176,9 @@ fun KeyEffectSettingsContent(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        Row(
-                            modifier = Modifier.settingsSearchAnchor("按键抬起振动")
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "按键抬起振动",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "手指抬起时也振动一下",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = uiState.hapticOnKeyUp,
-                                onCheckedChange = { viewModel.setHapticOnKeyUp(it) }
-                            )
-                        }
-                    }
-
-                    if (uiState.hapticMode == "enabled") {
-                        // 12-07：原来四条滑条（点按/长按 × 时长 ms/振幅 0–255），要懂马达参数才会调，多数机器上又只有一种起作用。
-                        // 合成两条强度滑条：每档同时定好时长和振幅，机器认哪个用哪个；拖到哪档就按那档振一下（见 VibrationStrength）。
-                        val view = androidx.compose.ui.platform.LocalView.current
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        val feedback = androidx.compose.runtime.remember {
-                            com.kingzcheung.xime.service.FeedbackManager(context.applicationContext).also { it.initialize() }
-                        }
-                        androidx.compose.runtime.DisposableEffect(feedback) { onDispose { feedback.release() } }
-                        @Composable
-                        fun StrengthRow(title: String, detail: String, longPress: Boolean, duration: Int, amplitude: Int,
-                            tag: String, save: (Int, Int) -> Unit) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 16.dp),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            val level = com.kingzcheung.xime.settings.VibrationStrength.levelOf(duration, amplitude, uiState.hapticPrimitives)
-                            SettingsChoiceRow(title, detail) {
-                                SettingsStepSlider(com.kingzcheung.xime.settings.VibrationStrength.LEVELS.toList(), level,
-                                    label = com.kingzcheung.xime.settings.VibrationStrength::label, default = 0, tag = tag,
-                                    onChange = { next ->
-                                        if (next != level) {
-                                            val (d, a) = com.kingzcheung.xime.settings.VibrationStrength.values(next,
-                                                uiState.hapticPrimitives, uiState.hasAmplitudeControl)
-                                            save(d, a)
-                                            // 每换一档振一下，手上感觉到就是键盘里的样子。
-                                            view.post { feedback.hapticFeedback(view, longPress = longPress) }
-                                        }
-                                    },
-                                    onCommit = {})
-                            }
-                        }
-                        // 第十版收成一个进度栏：摸键、抬手、长按共用同一档强弱。
-                        StrengthRow("振动强弱", "摸键、抬手和长按的振动强弱，一个进度栏调", false, uiState.pressDuration, uiState.pressAmplitude,
-                            "vibration-press-strength") { d, a ->
-                            viewModel.setPressDuration(d); viewModel.setPressAmplitude(a)
-                            viewModel.setLongPressDuration(d); viewModel.setLongPressAmplitude(a)
-                        }
+                        // 第十一版：振动强弱改强中弱三档单选，选中立刻试震；
+                        // 读屏摸键/抬手震动读这一档（第十版进度栏只管普通触摸、读屏写死，调了没变化）。
+                        SrVibrationLevelSetting()
                     }
                 })
             }
@@ -448,64 +374,30 @@ private fun KeyGapLightEventToggle(title: String, description: String, checked: 
     }
 }
 
-/**
- * 录屏时包含按键音：按键音的从属行，按键音关掉时一起隐藏；默认关。
- * 键名与 FeedbackManager.KEY_SOUND_CAPTURABLE 相同，FeedbackManager 监听这个键即时切换。
- */
+/** 振动强弱三档（第十一版）：弱/中/强单选，选中立刻按那档试震一下。 */
 @Composable
-private fun KeySoundCapturableSetting() {
+private fun SrVibrationLevelSetting() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
-    var capturable by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(prefs.getBoolean("key_sound_capturable", false))
+    var level by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(
+            com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationLevel(context))
     }
-    val onChange: (Boolean) -> Unit = {
-        capturable = it
-        prefs.edit().putBoolean("key_sound_capturable", it).apply()
-    }
-    Row(Modifier.settingsSearchAnchor("录屏时包含按键音").fillMaxWidth().toggleable(value = capturable, role = Role.Switch, onValueChange = onChange).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("录屏时包含按键音", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text("录屏时能录到按键音",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = capturable, onCheckedChange = null)
-    }
-}
-
-/** 按键音色二选一，沿用原有的 default / mahjong 存储值。 */
-@Composable
-private fun KeySoundStyleSetting() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
-    val key = com.kingzcheung.xime.service.FeedbackManager.KEY_SOUND_STYLE
-    // 以前选过已删的「清脆」（crisp）按默认显示，和 FeedbackManager 的处理一致。
-    var style by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(com.kingzcheung.xime.service.FeedbackManager.resolveKeySoundStyle(
-            prefs.getString(key, null), hardware = false))
-    }
-    Column(modifier = Modifier.settingsSearchAnchor("按键音色").padding(16.dp)) {
-        Text(text = "按键音色", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        Text(text = "选好立即生效", style = MaterialTheme.typography.bodySmall,
+    Column(modifier = Modifier.settingsSearchAnchor("振动强弱震动强度").padding(16.dp)) {
+        Text(text = "振动强弱", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(text = "摸键轻震、抬手重震，选哪档震哪档，选中立刻试震",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.height(8.dp))
-        val rowHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
-            // 标题按两行算：「Rain75 紫薇轴」在窄屏要换行才放得下。
-            HAPTIC_CARD_TEXT_HEIGHT.toDp() + MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 2
-        } + 4.dp + 32.dp + 6.dp + 4.dp
-        Row(modifier = Modifier.fillMaxWidth().height(maxOf(104.dp, rowHeight)),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Triple("mahjong", "Rain75 紫薇轴", "▣" to "默认 · 线性轴"), Triple("default", "经典音色", "♪" to "屏幕键盘原音")).forEach { (value, label, art) ->
-                IllustratedChoiceCard(label, style == value, onClick = {
-                    style = value
-                    prefs.edit().putString(key, value).apply()
-                }, modifier = Modifier.weight(1f), tag = "key-sound-style:$value", titleMaxLines = 2) {
-                    val primary = MaterialTheme.colorScheme.primary
-                    Text(art.first, fontSize = 20.sp, lineHeight = 24.sp, color = primary)
-                    Spacer(Modifier.height(4.dp))
-                    Text(art.second, fontSize = 12.sp, lineHeight = 16.sp, color = primary, maxLines = 1)
-                }
+        listOf(0 to "弱", 1 to "中", 2 to "强").forEach { (value, label) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = level == value, role = Role.RadioButton) {
+                    level = value
+                    com.kingzcheung.xime.settings.SettingsPreferences.setSrVibrationLevel(context, value)
+                    com.kingzcheung.xime.ui.keyboard.srVibrationPreview(context, value)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.RadioButton(selected = level == value, onClick = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(label)
             }
         }
     }

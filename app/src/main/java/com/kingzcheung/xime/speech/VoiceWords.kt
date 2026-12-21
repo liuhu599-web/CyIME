@@ -34,18 +34,22 @@ internal object VoiceWords {
      * [user]：用户词，重要的在前。[cell]：细胞词库的词，重要的在前。[model] 为 null 时不按常见程度筛。
      * 同一个词只留一次（用户词优先）。
      */
-    fun select(user: Sequence<String>, cell: Sequence<String>, model: WordLanguageModel?): List<Word> {
+    fun select(user: Sequence<String>, cell: Sequence<String>, model: WordLanguageModel?,
+        priority: Sequence<String> = emptySequence()): List<Word> {
         val seen = HashSet<String>()
         fun common(w: String): Boolean {
             val m = model ?: return false
             val id = m.id(w)
             return id >= 0 && m.unigram(id) > COMMON
         }
-        fun take(words: Sequence<String>, limit: Int, isUser: Boolean): List<Word> =
-            words.map { it.trim() }.filter { eligible(it) && it !in seen && !common(it) }
+        fun take(words: Sequence<String>, limit: Int, isUser: Boolean, skipCommon: Boolean = true): List<Word> =
+            words.map { it.trim() }.filter { eligible(it) && it !in seen && !(skipCommon && common(it)) }
                 .onEach { seen.add(it) }.take(limit).map { Word(it, isUser) }.toList()
-        val own = take(user, MAX_USER, true)
-        return own + take(cell, MAX_CELL, false)
+        // 语音纠错学到的词（第十一版）：用户亲手改对的词不按常见程度筛，
+        // 以前和普通用户词一起被 common 过滤掉，学了也进不了热词。
+        val corrected = take(priority, MAX_USER, true, skipCommon = false)
+        val own = take(user, MAX_USER - corrected.size, true)
+        return corrected + own + take(cell, MAX_CELL, false)
     }
 
     /** sherpa-onnx 离线 transducer 的热词串（modelingUnit = "bpe"）：每行一个词，字之间空格，行尾 `:分数`。 */
@@ -99,11 +103,14 @@ internal object VoiceWords {
     /** 当前的词（按文件修改时间缓存）。读不到就是空表，识别照旧。 */
     fun forFiles(filesDir: File): List<Word> = runCatching {
         val userFile = File(filesDir, USER_FILE)
+        // 语音纠错词库（第十一版）：单独读作优先词，缓存键带上它，学了新词立刻失效重读。
+        val correctionsFile = File(filesDir, "voice/corrections.txt")
         val store = com.kingzcheung.xime.settings.CellDictionaryStore(File(filesDir, "cell-dictionaries"))
         val cellFiles = store.read().applied.sorted().map { store.dictionaryFile(it) }.filter { it.isFile }
         val lm = File(filesDir, "rime/t9_ngram.lm")
-        val key = (listOf(userFile, lm) + cellFiles).joinToString("|") { "${it.name}:${it.isFile}:${it.length()}:${it.lastModified()}" }
+        val key = (listOf(userFile, correctionsFile, lm) + cellFiles).joinToString("|") { "${it.name}:${it.isFile}:${it.length()}:${it.lastModified()}" }
         cached?.let { if (it.first == key) return@runCatching it.second }
+        val corrections = if (correctionsFile.isFile) correctionsFile.readLines(Charsets.UTF_8) else emptyList()
         val user = if (userFile.isFile) userFile.readLines(Charsets.UTF_8).map { it.substringBefore('\t') } else emptyList()
         // 细胞词库各自按权重排好后轮流取，一本大词库（如方舟 5000 多条）不会把别的挤掉。
         val perDict = cellFiles.map { f -> f.useLines(Charsets.UTF_8) { cellWords(it) } }
@@ -112,6 +119,6 @@ internal object VoiceWords {
             for (i in 0 until longest) for (d in perDict) if (i < d.size) yield(d[i])
         }
         val model = if (lm.isFile) runCatching { WordNgram.open(lm) }.getOrNull() else null
-        select(user.asSequence(), cell, model).also { cached = key to it }
+        select(user.asSequence(), cell, model, corrections.asSequence()).also { cached = key to it }
     }.getOrDefault(emptyList())
 }

@@ -1080,6 +1080,12 @@ object SettingsPreferences {
         getPrefs(context).edit().putInt("sr_sound_scheme", scheme.coerceIn(0, 3)).apply()
     }
 
+    /** 读屏摸键振动强弱（第十一版）：0 弱、1 中（默认，约第十版手感）、2 强。 */
+    fun getSrVibrationLevel(context: Context): Int = getPrefs(context).getInt("sr_vibration_level", 1).coerceIn(0, 2)
+    fun setSrVibrationLevel(context: Context, level: Int) {
+        getPrefs(context).edit().putInt("sr_vibration_level", level.coerceIn(0, 2)).apply()
+    }
+
     fun getSoundVolume(context: Context): Int {
         return getPrefs(context).getInt(KEY_SOUND_VOLUME, 20)
     }

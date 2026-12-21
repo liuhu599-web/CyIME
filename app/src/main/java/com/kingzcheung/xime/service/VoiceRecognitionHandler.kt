@@ -782,6 +782,10 @@ class VoiceRecognitionHandler(
     
     // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
     private fun commitFinal(ic: InputConnection, finalText: String, partial: String) {
+        // 自学习语音纠错（第十一版修）：在真正上屏处记下语音文字。
+        // 以前只在 receiveFinal 记，松手先提交预览/超时兜底时最终结果被抑制或不来，
+        // 记录缺失，用户改字选词就不算纠错、学不进去。
+        if (!IncognitoState.active) VoiceSelfLearn.recordVoiceCommit(finalText)
         com.kingzcheung.xime.stats.TypingStats.onCommit(finalText, isPaste = false,
             source = com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE)
         ic.finishComposingText()

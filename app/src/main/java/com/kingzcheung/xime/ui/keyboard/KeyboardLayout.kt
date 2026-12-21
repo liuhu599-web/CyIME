@@ -1216,8 +1216,11 @@ fun KeyboardLayout(
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
                     // 读屏模式回车键做大好触摸（右下角，照讯飞）：从空格匀 0.6 份给回车。
                     val srEnterExtra = if (LocalScreenReaderTyping.current) 0.6f else 0f
+                    // 分词键（第十一版照天坦）：读屏模式中文状态底行中英切换旁加「分词」键，
+                    // 拼音手动分词，从空格匀 0.9 份。
+                    val srSplitWeight = if (LocalScreenReaderTyping.current && !isAsciiMode && !zhuyin) 0.9f else 0f
                     val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
-                        (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra
+                        (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra - srSplitWeight
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1553,6 +1556,10 @@ fun KeyboardLayout(
 
                         // 中/英切换 + 回车（硬编码 + 配置驱动）
                         if (isVoiceMode && !isVoiceSticky) {
+                            if (srSplitWeight > 0f) DummyKeyButton(
+                                backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
+                                modifier = Modifier.weight(srSplitWeight)
+                            )
                             DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.language)
@@ -1562,6 +1569,24 @@ fun KeyboardLayout(
                                 modifier = Modifier.weight(bottom.enter + srEnterExtra)
                             )
                         } else {
+                            // 分词键（第十一版）：中英切换左边，摸到念「分词」，抬手插入分词符。
+                            if (srSplitWeight > 0f) {
+                                SwipeableKeyButton(
+                                    layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
+                                    text = "分词",
+                                    spokenLabel = "分词",
+                                    onClick = { onKeyPress("word_separator") },
+                                    backgroundColor = specialKeyBackgroundColor,
+                                    textColor = specialKeyTextColor,
+                                    modifier = Modifier.weight(srSplitWeight).testTag("qwerty-split-key"),
+                                    onPress = { onKeyPressDown?.invoke("word_separator") },
+                                    onRelease = { onKeyRelease?.invoke("word_separator") },
+                                    onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
+                                    shadowEnabled = shadowEnabled,
+                                    shadowElevation = shadowElevation,
+                                    shadowShapeRadius = shadowShapeRadius,
+                                )
+                            }
                             // earth — 从配置读取
                             val k4KeyGesture = KeysConfigHelper.getKeyGesture("earth", isAsciiMode)
                             val k4TapAction = k4KeyGesture?.tap?.action

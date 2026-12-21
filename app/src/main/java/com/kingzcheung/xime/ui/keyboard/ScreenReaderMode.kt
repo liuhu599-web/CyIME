@@ -126,28 +126,61 @@ private object SrLift {
  * 关闭不震，跟随系统时系统触觉关着也不震，启用时直接驱动马达（不被系统触觉开关吞掉）。
  */
 private fun srVibrate(view: android.view.View, light: Boolean) {
-    runCatching {
-        val context = view.context
-        val mode = com.kingzcheung.xime.settings.SettingsPreferences.getHapticMode(context)
-        if (mode == "disabled") return
-        if (mode != "enabled") {
-            val systemOn = android.provider.Settings.System.getInt(
+    val context = view.context
+    val mode = com.kingzcheung.xime.settings.SettingsPreferences.getHapticMode(context)
+    if (mode == "disabled") return
+    if (mode != "enabled") {
+        val systemOn = runCatching {
+            android.provider.Settings.System.getInt(
                 context.contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
-            if (!systemOn) return
-        }
+        }.getOrDefault(true)
+        if (!systemOn) return
+    }
+    srVibrateLevel(context, com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationLevel(context), light, view)
+}
+
+/**
+ * 按强中弱档位震一下（第十一版）：线性马达原语优先（摸键 TICK、抬手 CLICK，
+ * scale 分档），不支持原语自动退回普通震动时长/振幅分档。
+ * [preview] 为设置页选中档位试震：不看触觉模式，选了就震给用户感受。
+ */
+fun srVibrationPreview(context: Context, level: Int) = srVibrateLevel(context, level, light = false, view = null)
+
+private fun srVibrateLevel(context: Context, level: Int, light: Boolean, view: android.view.View?) {
+    runCatching {
         val vibrator = if (com.kingzcheung.xime.platform.AndroidPlatform.vibratorManager) {
             (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
         }
-        if (vibrator?.hasVibrator() == true) {
-            vibrator.vibrate(android.os.VibrationEffect.createOneShot(
-                if (light) 20L else 40L, if (light) 210 else 255))
-        } else {
-            view.performHapticFeedback(
+        if (vibrator?.hasVibrator() != true) {
+            view?.performHapticFeedback(
                 if (light) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE
                 else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            return
         }
+        // 弱/中/强：摸键 scale 0.4/0.65/0.9，抬手 0.55/0.8/1.0（中档约第十版手感）。
+        val scale = when (level.coerceIn(0, 2)) {
+            0 -> if (light) 0.4f else 0.55f
+            2 -> if (light) 0.9f else 1.0f
+            else -> if (light) 0.65f else 0.8f
+        }
+        val primitive = if (light) android.os.VibrationEffect.Composition.PRIMITIVE_TICK
+            else android.os.VibrationEffect.Composition.PRIMITIVE_CLICK
+        if (com.kingzcheung.xime.platform.AndroidPlatform.hapticQuery &&
+            vibrator.areAllPrimitivesSupported(primitive)) {
+            vibrator.vibrate(android.os.VibrationEffect.startComposition()
+                .addPrimitive(primitive, scale).compose())
+            return
+        }
+        // 不支持线性马达原语：普通震动，弱 12/25ms、中 18/35ms、强 25/45ms（摸键/抬手）。
+        val duration = when (level.coerceIn(0, 2)) {
+            0 -> if (light) 12L else 25L
+            2 -> if (light) 25L else 45L
+            else -> if (light) 18L else 35L
+        }
+        val amplitude = (scale * 255).toInt().coerceIn(1, 255)
+        vibrator.vibrate(android.os.VibrationEffect.createOneShot(duration, amplitude))
     }
 }
 
