@@ -28,10 +28,10 @@ class PhysicalSizeRangeTest {
     }
 
     @Test fun defaultPortraitAndLandscapeHeightsDoNotMove() {
-        // 竖屏默认 = 长边 35%，横屏默认 = 长边 25%，都按 244dp 下限的范围夹（同 SettingsPreferences/KeyboardHeightProfiles.defaultFixed）。
+        // 竖屏默认 = 长边 38%（第八版照天坦），横屏默认 = 长边 25%，都按 244dp 下限的范围夹（同 SettingsPreferences/KeyboardHeightProfiles.defaultFixed）。
         val cases = mapOf(
             // 长边 to (竖屏默认, 横屏默认)；横屏 screenHeightDp 用短边减状态栏约 24dp。
-            823 to (288 to 244), 915 to (320 to 244), 960 to (336 to 244), 640 to (244 to 244), 1493 to (522 to 373),
+            823 to (312 to 244), 915 to (347 to 244), 960 to (364 to 244), 640 to (244 to 244), 1493 to (567 to 373),
         )
         for ((long, expected) in cases) {
             val portrait = (long * SettingsPreferences.DEFAULT_KEYBOARD_HEIGHT_PERCENT / 100)

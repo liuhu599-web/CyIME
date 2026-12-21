@@ -55,7 +55,8 @@ class LayoutGestureMenuItemsTest {
     }
 
     @Test fun arrangeableTogglesInDefaultMenuBeforeArrange() {
-        assertTrue(ToolbarButton.LAYOUT_GESTURES.all { it in ToolbarButton.CUSTOMIZABLE && it in ToolbarButton.TOGGLES })
+        // 第八版自定义工具栏池只放读屏版有的，布局手势开关不在池里，但仍是开关类。
+        assertTrue(ToolbarButton.LAYOUT_GESTURES.all { it in ToolbarButton.TOGGLES })
         val menu = QuickActionLayout.defaultMenu(emptyList())
         assertEquals(ToolbarButton.ARRANGE.id, menu.last())
         assertEquals(ToolbarButton.LAYOUT_GESTURES.map { it.id }, menu.dropLast(1).takeLast(5))
