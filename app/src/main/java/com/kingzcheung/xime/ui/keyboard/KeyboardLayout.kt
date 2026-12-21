@@ -1240,10 +1240,18 @@ fun KeyboardLayout(
                     ) {
                         // 有候选时逗号选第 2 个、句号选第 3 个（第八版照天坦），摸到念候选解释；
                         // 没候选或候选不够时照旧上屏标点。只在读屏模式启用。
+                        // 第十版：上屏后联想候选阶段同样选词（联想不在组合状态，
+                        // 第八版只认组合候选，联想时按逗号句号没效果，12-21 实测）。
                         val srTyping = LocalScreenReaderTyping.current
                         val selectIndex = when (key.primary) { "，", "," -> 1; "。", "." -> 2; else -> -1 }
-                        val selectCandidate = if (srTyping && selectIndex >= 0)
-                            candidateState?.value?.takeIf { it.isComposing }?.candidates?.getOrNull(selectIndex) else null
+                        val candState = candidateState?.value
+                        val selectAssociation = srTyping && selectIndex >= 0 && candState != null &&
+                            !candState.isComposing && candState.associationCandidates.getOrNull(selectIndex) != null
+                        val selectCandidate = if (srTyping && selectIndex >= 0) when {
+                            candState?.isComposing == true -> candState.candidates.getOrNull(selectIndex)
+                            selectAssociation -> candState?.associationCandidates?.getOrNull(selectIndex)
+                            else -> null
+                        } else null
                         val punctContext = LocalContext.current
                         CompositionLocalProvider(LocalKeyboardPunctuation provides null) {
                         SwipeableKeyButton(
@@ -1256,8 +1264,12 @@ fun KeyboardLayout(
                                 "选第${selectIndex + 1}个候选，" + CharExplain.explain(punctContext, it)
                             },
                             onClick = {
-                                if (selectCandidate != null) callbacks.onCandidateSelect(selectIndex)
-                                else commitPunctuation(key.primary)
+                                when {
+                                    selectCandidate == null -> commitPunctuation(key.primary)
+                                    selectAssociation -> callbacks.onAssociationSelect?.invoke(selectIndex)
+                                        ?: commitPunctuation(key.primary)
+                                    else -> callbacks.onCandidateSelect(selectIndex)
+                                }
                             },
                             backgroundColor = keyBackgroundColor,
                             textColor = keyTextColor,
