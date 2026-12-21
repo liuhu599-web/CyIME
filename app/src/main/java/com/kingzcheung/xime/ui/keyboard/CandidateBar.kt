@@ -320,6 +320,9 @@ fun CandidateBar(
         (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty(),
         (state as? CandidateBarState.ChineseCandidates)?.candidates?.firstOrNull(),
     )
+    AnnounceFirstAssociation(
+        (state as? CandidateBarState.AssociationOnly)?.candidates.orEmpty(),
+    )
 
     // Toolbar and keys share the selected keyboard palette, including in previews.
     val iconButtonContainer = protectedVisuals.glassControlBackground ?: androidx.compose.ui.graphics.lerp(

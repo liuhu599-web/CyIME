@@ -444,6 +444,24 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?) {
 }
 
 /**
+ * 空格上屏第一个候选后，自动朗读新排第一的联想候选（第十四版补充）：
+ * 不用摸候选栏就知道再按空格会上屏什么，连续联想空格上屏时每换一批念新的第一。
+ * 只念中文联想词，邮箱后缀等不念；同一批联想不重复念。
+ */
+@Composable
+fun AnnounceFirstAssociation(associationCandidates: List<String>) {
+    if (!LocalScreenReaderTyping.current) return
+    val view = LocalView.current
+    val context = LocalContext.current
+    LaunchedEffect(associationCandidates) {
+        val first = associationCandidates.firstOrNull()
+        if (!first.isNullOrEmpty() && first.any { it in '㐀'..'鿿' }) {
+            view.announceForAccessibility(CharExplain.explain(context, first))
+        }
+    }
+}
+
+/**
  * 读屏模式空格键：摸到朗读「空格」，抬手点按上屏第一候选；
  * 按住达到 [holdMs]（默认约 1 秒）时震动 + 音效提示开始录音（不要语音提示），
  * 继续按住说话，抬手松开结束识别并上屏。
