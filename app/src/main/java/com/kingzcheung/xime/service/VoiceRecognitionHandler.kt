@@ -312,6 +312,7 @@ class VoiceRecognitionHandler(
     private var toolbarSentencePrefix: String? = null
     private var lastPartialText = ""
     private var lastAmplitudeUpdate = 0L
+    private var lastSpectrumUpdate = 0L
     private var smoothedAmplitude = 0f
     private var smoothedSpectrum = FloatArray(16)
     // 抬起时已提交当前识别文本后，置真以忽略随后可能迟到的重复最终结果
@@ -1016,15 +1017,20 @@ class VoiceRecognitionHandler(
             if (com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(message)) 10_000 else 5000)
     }
 
+    // 耗电（第十五版检查）：音量/频谱只是键盘上的动画，每块音频都刷界面状态会让
+    // 整个键盘跟着重绘。节流到约 8~10 次/秒，动画看不出差别，识别本身不受影响。
     private fun handleAmplitudeUpdate(amplitude: Float) {
         val now = System.currentTimeMillis()
-        if (now - lastAmplitudeUpdate < 80) return
+        if (now - lastAmplitudeUpdate < 120) return
         lastAmplitudeUpdate = now
         smoothedAmplitude = smoothedAmplitude * 0.45f + amplitude * 0.55f
         onAmplitudeChanged(smoothedAmplitude)
     }
 
     private fun handleSpectrumUpdate(spectrum: FloatArray) {
+        val now = System.currentTimeMillis()
+        if (now - lastSpectrumUpdate < 100) return
+        lastSpectrumUpdate = now
         val smoothed = smoothedSpectrum
         for (i in spectrum.indices) {
             smoothed[i] = smoothed[i] * 0.5f + spectrum[i] * 0.5f

@@ -77,6 +77,18 @@ class NoisySecondPassTest {
         assertEquals("", s.finish())
     }
 
+    @Test fun `lost head and tail come back from the preview`() {
+        // 第十五版：自动模式定稿吞头/吞尾，字数还在 65% 以上也要补回。
+        assertEquals("今天下午三点开会。", restoreLostEnds("今天下午三点开会", "下午三点开会。"))
+        assertEquals("今天下午三点开会别迟到。", restoreLostEnds("今天下午三点开会别迟到", "今天下午三点开会。"))
+        assertEquals("今天下午三点开会别迟到", restoreLostEnds("今天下午三点开会别迟到", "下午三点开会"))
+        // 中间改错字照旧听第二遍，不把预览的错字塞回去。
+        assertEquals("今天下午三点开会。", restoreLostEnds("今天下午三点开回", "今天下午三点开会。"))
+        // 口吃叠字、语气词是故意删的，不补。
+        assertEquals("我想吃饭了", restoreLostEnds("我想吃饭了吧吧吧", "我想吃饭了"))
+        assertEquals("今天开会", restoreLostEnds("嗯今天开会", "今天开会"))
+    }
+
     @Test fun `noticeably truncated second pass is kept at 65 percent threshold without blocking ITN`() {
         assertTrue(secondPassLostText("今天下午三点在公园门口开会", "今天下午三点"))
         assertFalse(secondPassLostText("百分之九十九", "99%"))

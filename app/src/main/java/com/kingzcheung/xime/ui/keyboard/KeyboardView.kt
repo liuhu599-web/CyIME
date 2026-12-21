@@ -574,7 +574,13 @@ fun KeyboardView(
             }
         },
         LocalSrComposingActive provides {
-            candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() || it.pendingEnglishText.isNotEmpty() }
+            // 第十五版：长按删除两段的第一段不只拼音没上屏，候选栏有候选/联想也算——
+            // 先清候选就停下朗读已清空，松开再按才删编辑框文字。
+            candidateState.value.let {
+                it.isComposing || it.inputText.isNotEmpty() || it.pendingEnglishText.isNotEmpty() ||
+                    it.associationCandidates.isNotEmpty() ||
+                    (it.candidates.isNotEmpty() && !it.isShowingRecentClipboard)
+            }
         },
         LocalDeleteDrag provides callbacks.startDeleteDrag.takeUnless {
             (page is KeyboardPage.Main && page.type == MainType.HANDWRITING) || !inputPreferences.swipeDistanceDelete },

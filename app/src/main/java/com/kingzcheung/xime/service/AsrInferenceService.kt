@@ -212,7 +212,11 @@ class AsrInferenceService : Service() {
                                 else -> listOf(samples)
                             }
                             val embeddings = windows.mapNotNull { embed(it) }
-                            focus.isOtherMedian(self, embeddings, samples.size)
+                            val other = focus.isOtherMedian(self, embeddings, samples.size)
+                            // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
+                            android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
+                                "median=${focus.medianSimilarity(self, embeddings)} other=$other")
+                            other
                         }
                     })
                 }

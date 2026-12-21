@@ -3652,7 +3652,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 「退格不删建议条」打开时条不算挡退格的候选（#929）；关着（默认）时和以前一样，退格先收起条。
         val keepBar = com.kingzcheung.xime.clipboard.clipboardBarKeepsOnDelete(service)
         val strip = if (keepBar) clipboardStripOnly(candState) else CandidateState()
-        val target = deletionTarget(
+        // 读屏打字模式（第十五版用户定）：候选栏有候选/联想时删除键先清除候选，
+        // 不删编辑框文字——不受「退格直接删字」设置影响，删字后同音候选、数字短语也算候选。
+        // 没候选才删编辑框；拼音没上屏时照旧逐字删拼音（长按两段逻辑在键盘层）。
+        val srTyping = SettingsPreferences.getPrefsPublic(service)
+            .getBoolean("screen_reader_typing", true) &&
+            (service.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
+                as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true
+        val srCandidatesVisible = srTyping && !candState.isComposing && candState.inputText.isEmpty() &&
+            candState.pendingEnglishText.isEmpty() &&
+            (candState.associationCandidates.isNotEmpty() ||
+                (candState.candidates.isNotEmpty() && !candState.isShowingRecentClipboard))
+        val target = if (srCandidatesVisible) DeletionTarget.CANDIDATES else deletionTarget(
             engineComposing = service.rimeEngine.compositionActiveForDeletion(),
             uiComposing = candState.isComposing || candState.inputText.isNotEmpty() || candState.preeditText.isNotEmpty(),
             partialSegments = service.t9PartialSegments.isNotEmpty(),
@@ -3792,6 +3803,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     candidates = emptyList(),
                     candidateComments = emptyList(),
                     associationCandidates = emptyList(),
+                    deletionRecovery = emptyList(),
+                    digitPhrases = emptyList(),
+                    digitPhraseText = "",
                     isShowingRecentClipboard = false
                 )
                 // 候选展开页：联想/剪贴板候选清空后无内容，收起

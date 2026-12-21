@@ -113,6 +113,69 @@ internal fun secondPassLostText(shown: String, second: String): Boolean {
     return before >= 4 && after * 20 < before * 13
 }
 
+/**
+ * 第十五版（用户实测自动 Paraformer→X-ASR：有时前面字没了、有时后面字没了）：
+ * 第二遍只少了头或尾几个字时，字数还在 65% 以上，[secondPassLostText] 拦不住，
+ * 已显示的预览头尾就被定稿吞掉。这里按最长公共子序列对齐两串，只补第二遍
+ * 确实缺失的头（第二遍从对齐处才开始）和尾（第二遍到对齐处就结束），
+ * 中间分歧照旧以第二遍为准（改错字、消口吃不受影响）。绝不删已显示的字。
+ */
+internal fun restoreLostEnds(shown: String, second: String): String {
+    if (shown.isBlank() || second.isBlank() || shown == second) return second
+    val shownUnits = shown.indices.filter { shown[it].isLetterOrDigit() }
+    val secondUnits = second.indices.filter { second[it].isLetterOrDigit() }
+    if (shownUnits.isEmpty() || secondUnits.isEmpty()) return second
+    if (shownUnits.size > 2000 || secondUnits.size > 2000) return second
+    val n = shownUnits.size
+    val m = secondUnits.size
+    // LCS 长度表（行 = 已显示，列 = 第二遍），回溯出对齐配对。
+    val dp = Array(n + 1) { IntArray(m + 1) }
+    for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+        dp[i][j] = if (shown[shownUnits[i]] == second[secondUnits[j]]) dp[i + 1][j + 1] + 1
+            else maxOf(dp[i + 1][j], dp[i][j + 1])
+    }
+    if (dp[0][0] == 0) return second
+    var i = 0
+    var j = 0
+    var firstShown = -1
+    var firstSecond = -1
+    var lastShown = -1
+    var lastSecond = -1
+    while (i < n && j < m) {
+        when {
+            shown[shownUnits[i]] == second[secondUnits[j]] -> {
+                if (firstShown < 0) { firstShown = i; firstSecond = j }
+                lastShown = i; lastSecond = j; i++; j++
+            }
+            dp[i + 1][j] >= dp[i][j + 1] -> i++
+            else -> j++
+        }
+    }
+    // 口吃叠字、语气词是第二遍故意删的，不算吞字，不补。
+    fun worthRestoring(segment: String): Boolean {
+        val units = segment.filter { it.isLetterOrDigit() }
+        return units.isNotEmpty() && units.toSet().size > 1 || units.length == 1 && units[0] !in "嗯啊呃额"
+    }
+    var result = second
+    // 头被吞：第二遍第一个字就对上已显示的中间，前面那截补回来。
+    if (firstSecond == 0 && firstShown > 0) {
+        val head = shown.substring(0, shownUnits[firstShown]).trim()
+        if (worthRestoring(head)) result = head + result
+    }
+    // 尾被吞：第二遍最后一个字对上已显示的中间，后面那截补回来；
+    // 第二遍句末标点先摘下，补完尾巴再放回去（shown 尾巴自带标点时用它的）。
+    if (lastSecond == m - 1 && lastShown < n - 1) {
+        val tail = shown.substring(shownUnits[lastShown] + 1).trim()
+        if (worthRestoring(tail)) {
+            val marks = "，。？！、；：,.?!;:"
+            val trailing = result.takeLastWhile { it in marks }
+            val body = result.dropLast(trailing.length)
+            result = body + tail + if (tail.last() in marks) "" else trailing
+        }
+    }
+    return result
+}
+
 /** Second-pass result before text cleanup: [event] is the model's <|…|> label or empty. */
 internal class RichTranscript(val text: String, val language: String = "", val event: String = "",
     /** Token pieces and their start times in seconds from the start of the refined audio (may be empty). */
@@ -319,7 +382,9 @@ internal class LocalSpeechSession(
                             engine.refineAgainst(samples, preview, wholeSentenceActive) else null
                         val refined = fused ?: if (wholeSentenceActive) engine.refinePunctuated(samples) else engine.refine(samples)
                         val second = keepChinese(preview, refined, engine.lockedChinese)
-                        val text = if (engine.isStreaming && secondPassLostText(preview, second)) preview else second
+                        val text = if (!engine.isStreaming) second
+                            else if (secondPassLostText(preview, second)) preview
+                            else restoreLostEnds(preview, second)
                         check(System.nanoTime() < deadline) { "离线识别超时" }
                         synchronized(outputLock) {
                             pending.remove(id)
@@ -402,7 +467,8 @@ internal class LocalSpeechSession(
         if (abandoned.get() || System.nanoTime() > budgetEnd) return skip("over-budget(${sessionSamples / 16000}s audio)")
         // 每块已和首遍逐处融合过（[LocalSpeechEngine.refineAgainst]）；交给 X-ASR 的块按调度表直接用它的结果。
         val shown = synchronized(outputLock) { transcript.text() }
-        val merged = whole.text()
+        // 整段重识别把头/尾几个字吞掉时从已显示文字补回（第十五版），中间以整段为准。
+        val merged = restoreLostEnds(shown, whole.text())
         // 整段重识别的字数不到已显示的一半（噪音里常见）：保留按停顿定稿和预览的文字。
         if (secondPassLostText(shown, merged)) return skip("lost-text")
         if (merged.isEmpty()) return skip("empty")
