@@ -612,8 +612,9 @@ internal fun InputExperienceSettings(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 var speakerDownloading by remember { mutableStateOf(false) }
-                val speakerModelReady = speakerFocusStatus(context).contains("已下载") ||
-                    speakerFocusStatus(context).contains("都已就绪")
+                val speakerModelReady = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context) ||
+                    speakerFocusStatus(context).contains("已下载") ||
+                    speakerFocusStatus(context).contains("已内置")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = !speakerModelReady && !speakerDownloading, onClick = {
                         val model = com.kingzcheung.xime.model.ModelManager.getModel(
@@ -643,7 +644,7 @@ internal fun InputExperienceSettings(
                                 })
                         }
                     }) { Text(when {
-                        speakerModelReady -> "声纹模型已下载"
+                        speakerModelReady -> "声纹模型已内置"
                         speakerDownloading -> "声纹模型下载中"
                         else -> "下载声纹模型"
                     }) }
@@ -782,10 +783,11 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
         com.kingzcheung.xime.model.ModelStorage.getModelDir(context, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
         com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
     val print = java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32")
+    val bundled = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context)
     return when {
-        !model.isFile -> "声纹模型还没下载，先点下载声纹模型。"
-        !print.isFile -> "声纹模型已下载，还没录本人声纹，点录本人声纹说话约 6 秒。"
-        else -> "声纹模型和本人声纹都已就绪，开关打开后生效。"
+        !model.isFile && !bundled -> "声纹模型还没下载，先点下载声纹模型。"
+        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，点录本人声纹照提示读一段话。"
+        else -> "声纹模型已内置、本人声纹已录好，开关打开后生效。"
     }
 }
 
@@ -798,6 +800,10 @@ internal fun recordSelfVoiceprint(context: android.content.Context, onStatus: (S
             val model = java.io.File(
                 com.kingzcheung.xime.model.ModelStorage.getModelDir(context, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
                 com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+            if (!model.isFile) {
+                report("声纹模型已内置，正在准备，请稍等")
+                com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(context)
+            }
             if (!model.isFile) { report("声纹模型还没下载，先点下载声纹模型，下载完再录。"); return@Thread }
             if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {

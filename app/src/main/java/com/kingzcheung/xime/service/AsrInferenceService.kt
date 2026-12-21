@@ -193,10 +193,8 @@ class AsrInferenceService : Service() {
                 val speakerFilter: ((FloatArray) -> Boolean)? = run {
                     if (!com.kingzcheung.xime.settings.SettingsPreferences.isSpeakerFocusEnabled(this@AsrInferenceService)) return@run null
                     val self = readSelfPrint() ?: return@run null
-                    val modelFile = java.io.File(
-                        com.kingzcheung.xime.model.ModelStorage.getModelDir(this@AsrInferenceService, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL),
-                        com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
-                    if (!modelFile.isFile) return@run null
+                    val modelFile = com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(this@AsrInferenceService)
+                        ?: return@run null
                     runCatching { loadSpeakerModel(modelFile.absolutePath) }.getOrNull() ?: return@run null
                     ({ samples: FloatArray ->
                         com.kingzcheung.xime.speech.SpeakerFocus.isOther(self, embed(samples), samples.size)

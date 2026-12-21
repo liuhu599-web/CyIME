@@ -28,3 +28,28 @@ internal object SpeakerFocus {
         return cosine(selfPrint, embedding) < OTHER_THRESHOLD
     }
 }
+
+/** 声纹模型第九版起打进安装包（assets/speaker，约 27MB，免下载）：首次用时解压到模型目录。 */
+object BundledSpeakerModel {
+    const val ASSET = "speaker/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
+
+    fun isBundled(context: android.content.Context): Boolean = runCatching {
+        context.assets.open(ASSET).use { it.read() >= 0 }
+    }.getOrDefault(false)
+
+    /** 模型文件就绪返回它：已在模型目录直接用；没有就从安装包解压。都没有返回 null。 */
+    fun ensure(context: android.content.Context): java.io.File? {
+        val dir = com.kingzcheung.xime.model.ModelStorage.getModelDir(
+            context, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)
+        val file = java.io.File(dir, com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL_FILE)
+        if (file.isFile && file.length() > 0) return file
+        return runCatching {
+            dir.mkdirs()
+            val temp = java.io.File(dir, file.name + ".tmp")
+            context.assets.open(ASSET).use { input -> temp.outputStream().use { input.copyTo(it) } }
+            check(temp.length() > 0)
+            if (!temp.renameTo(file)) { temp.copyTo(file, overwrite = true); temp.delete() }
+            file
+        }.getOrNull()
+    }
+}
