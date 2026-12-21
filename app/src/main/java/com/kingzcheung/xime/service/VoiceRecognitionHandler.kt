@@ -926,6 +926,9 @@ class VoiceRecognitionHandler(
         }.filter(String::isNotEmpty).joinToString(" ")
             .let { formatVoiceScript(it, SettingsPreferences.isSttPauseSpace(context), traditional) }
             .let { corrections?.apply(it) ?: it }
+            // 自学习错词→正词（第十四版）：用户亲手改对过的词直接替换，不靠热词加分碰运气；
+            // 与手动语音纠错开关无关，学过就生效。无痕模式不学也不用。
+            .let { if (IncognitoState.active) it else VoiceSelfLearn.learnedCorrections(context).apply(it) }
     }
 
     private fun voiceMarks() = VoiceMarks(comma = SettingsPreferences.isSttPunctuationComma(context),

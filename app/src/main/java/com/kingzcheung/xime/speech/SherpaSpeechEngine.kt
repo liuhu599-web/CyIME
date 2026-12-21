@@ -16,6 +16,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
      *  第十一版：每次定稿前刷新，自学习新词不用重载模型就生效。 */
     private var xasrHotwords = ""
     private var xasrBpeEnabled = false
+    private var lastHotwordLog = ""
     /**
      * 中文 SenseVoice、有用户词（[VoiceWords]）时：SenseVoice 改由 onnxruntime 直接跑（[SenseVoiceCtc]），听写定稿时给用户词
      * 加分（[CtcHotwordSearch]），字幕照旧贪心；这时不再加载 sherpa-onnx 的 SenseVoice，内存不翻倍。没有用户词时与以前完全相同。
@@ -194,6 +195,12 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
             }
         }
         val xasr = selection.finalizerDir?.let { dir -> finalizer ?: createXasr(dir).also { finalizer = it } }
+        // 热词注入证据（只记数量）：定稿到底带没带热词、带多少，查日志可验。
+        val hotwordLog = "xasr=${xasr != null} bpe=$xasrBpeEnabled hotwords=${if (xasrHotwords.isEmpty()) 0 else xasrHotwords.count { it == '\n' } + 1}"
+        if (hotwordLog != lastHotwordLog) {
+            lastHotwordLog = hotwordLog
+            android.util.Log.i("CyIME-AsrTiming", "finalize $hotwordLog")
+        }
         if (xasr == null && ctcSenseVoice) return decodeCtc(samples, words = true).let { cleanSenseVoiceText(it.text, it.language, keepMarks = true) }
         val recognizer = xasr ?: refiner()
         val s = if (xasr != null && xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()

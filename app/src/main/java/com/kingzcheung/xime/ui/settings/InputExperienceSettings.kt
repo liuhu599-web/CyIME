@@ -598,12 +598,13 @@ internal fun InputExperienceSettings(
                     ActivityResultContracts.CreateDocument("text/plain")) { uri ->
                     if (uri != null) {
                         val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
+                        val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
                         runCatching {
                             context.contentResolver.openOutputStream(uri)?.use {
-                                it.write(com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words)
+                                it.write(com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs)
                                     .toByteArray(Charsets.UTF_8))
                             }
-                        }.onSuccess { lexiconStatus = "自学习词库已导出，共 ${words.size} 个词" }
+                        }.onSuccess { lexiconStatus = "自学习词库已导出，共 ${words.size} 个词、${pairs.size} 对错词正词" }
                             .onFailure { lexiconStatus = "导出失败：${it.message}" }
                     }
                 }
@@ -615,6 +616,8 @@ internal fun InputExperienceSettings(
                                 it.readBytes().toString(Charsets.UTF_8)
                             }.orEmpty()
                             val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
+                            com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
+                                .forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
                             com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
                         }.onSuccess { lexiconStatus = "自学习词库已导入 $it 个词，语音和拼音候选都会参考" }
                             .onFailure { lexiconStatus = "导入失败：${it.message}" }

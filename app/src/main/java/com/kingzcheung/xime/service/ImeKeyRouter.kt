@@ -2520,7 +2520,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             }
                         }
                     } else if (!state.isAsciiMode &&
-                        hardwareEvent == null && SettingsPreferences.isSpaceCommitAssociationEnabled(service) &&
+                        hardwareEvent == null &&
+                        // 读屏模式联想第一空格必上屏（第十四版）：「空格上屏联想候选」默认关，
+                        // 以前联想词排第一按空格只出空格/只朗读，连续联想空格上屏走不通。
+                        (SettingsPreferences.isSpaceCommitAssociationEnabled(service) ||
+                            SettingsPreferences.isScreenReaderTyping(service)) &&
                         candState.associationCandidates.isNotEmpty() && !candState.isDeletionRecovery &&
                         // 英文下一词只能点选：空格还是空格（空格的意思不改，他 11-30、12-07）。
                         englishNextWordList != candState.associationCandidates &&
@@ -3563,16 +3567,19 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         auxCode.consumeDelete { result -> if (result != null) sendTransformedResult(result) }
 
     /** Each tap keeps its FIFO position; a hold allows only one outstanding repeat. */
-    /** 语音改字自学习：学到词朗读提示，用户能当场验证（第十三版）。 */
+    /** 语音改字自学习：学到词只记日志不朗读（第十四版用户定，朗读没必要）。 */
     private fun learnVoiceCorrection(word: String) {
-        VoiceSelfLearn.learnFromCandidate(service, word)?.let {
-            service.voiceRecognitionHandler.showVoiceNotice("已学习「$it」，下次语音识别会优先认这个词")
-        }
+        VoiceSelfLearn.learnFromCandidate(service, word)
     }
 
     internal fun handleDeleteKey() {
-        // 删已上屏文字（不在拼音组合中）是改错字信号，记给自学习。
-        if (!service.candidateState.value.isComposing) VoiceSelfLearn.noteDeletion()
+        // 删已上屏文字（不在拼音组合中）是改错字信号，记给自学习，并记下删掉的字推断错词。
+        if (!service.candidateState.value.isComposing) {
+            val ic = service.currentInputConnection
+            val deleted = if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false))
+                runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty() else ""
+            VoiceSelfLearn.noteDeletion(deleted)
+        }
         forgetUndo.dismiss()
         // Keep this physical action at its original position, including D-D-A and D-A-D.
         val hold = com.kingzcheung.xime.keyboard.RepeatInput.current.get()

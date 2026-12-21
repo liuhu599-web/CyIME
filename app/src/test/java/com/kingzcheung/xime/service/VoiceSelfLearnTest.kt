@@ -20,4 +20,17 @@ class VoiceSelfLearnTest {
         assertFalse(VoiceSelfLearn.shouldLearn("拿", "推拉", 1000, 2000))
     @Test fun wordInVoiceTextLearnedAfterDeletion() =
         assertTrue(VoiceSelfLearn.shouldLearn("识别", "语音识别错了", 1000, 2000, deletedAfterVoice = true))
+    @Test fun pairFromDeletedWrongWord() {
+        assertEquals("推拉" to "推拿", VoiceSelfLearn.pairFor("推拉", "推拿", "我想去推拉店"))
+        assertEquals("拉" to "拿", VoiceSelfLearn.pairFor("拉", "拿", "我想去推拉店"))
+        // 删了整句再选词对不上，不猜。
+        assertEquals(null, VoiceSelfLearn.pairFor("我想去推拉店", "推拿", "我想去推拉店"))
+        assertEquals(null, VoiceSelfLearn.pairFor("推拿", "推拿", "我想去推拿店"))
+        assertEquals(null, VoiceSelfLearn.pairFor("天坦", "推拿", "我想去推拉店"))
+    }
+    @Test fun exportImportPairsRoundTrip() {
+        val text = VoiceSelfLearn.exportText(listOf("推拿"), listOf("推拉" to "推拿"))
+        assertEquals(listOf("推拉" to "推拿"), VoiceSelfLearn.parseImportPairs(text))
+        assertEquals(listOf("推拿"), VoiceSelfLearn.parseImport(text))
+    }
 }
