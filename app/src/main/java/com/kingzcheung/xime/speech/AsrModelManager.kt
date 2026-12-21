@@ -143,15 +143,25 @@ class AsrModelManager(private val context: Context) {
     fun wholeSentenceFinalizer(selection: Selection, finalizer: String): Selection {
         if (finalizer != SpeechModelCatalog.XASR) return selection
         if (!SpeechModelSelection.xasrFinalizes(selection.mode, selection.recognitionLanguage == "zh", wholeSentenceOn = true)) return selection
-        return if (isXasrReady()) selection.copy(finalizerDir = ModelStorage.getModelDir(context, SpeechModelCatalog.XASR)) else selection
+        return xasrDir()?.let { selection.copy(finalizerDir = it) } ?: selection
     }
 
-    /** Every X-ASR file is on disk; the settings page shows the same check the :asr service uses. */
-    fun isXasrReady(): Boolean {
-        val info = getAsrModels().firstOrNull { it.id == SpeechModelCatalog.XASR } ?: return false
+    /** Every X-ASR file is on disk; the settings page shows the same check the :asr service uses.
+     *  第九版：压缩包解压后文件在子目录里，只查顶层会误报未下载（用户下过却显示未下载、
+     *  定稿模型不用、准确度差）。按 findModelFile 同样向下找，实际目录给引擎。 */
+    fun xasrDir(): File? {
+        val info = getAsrModels().firstOrNull { it.id == SpeechModelCatalog.XASR } ?: return null
         val dir = ModelStorage.getModelDir(context, SpeechModelCatalog.XASR)
-        return info.files.isNotEmpty() && info.files.all { File(dir, it).let { f -> f.isFile && f.length() > 0 } }
+        if (info.files.isEmpty() || !dir.isDirectory) return null
+        val found = info.files.map { name ->
+            File(dir, name).takeIf { it.isFile && it.length() > 0 }
+                ?: dir.walkTopDown().firstOrNull { it.isFile && it.name == name && it.length() > 0 }
+                ?: return null
+        }
+        return found.first().parentFile
     }
+
+    fun isXasrReady(): Boolean = xasrDir() != null
 
     /** Qwen3-ASR 0.6B INT8 长录音深度精修模型是否已完整就绪。 */
     fun isQwen3Ready(): Boolean {
