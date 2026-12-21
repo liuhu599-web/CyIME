@@ -19,7 +19,7 @@ import com.kingzcheung.xime.ui.keyboard.rememberInlineQuickActionEditing
 
 internal fun keyboardPanelTitle(panel: KeyboardPanelLaunch.Panel) = when (panel) {
     KeyboardPanelLaunch.Panel.RESIZE -> "键盘尺寸与位置"
-    KeyboardPanelLaunch.Panel.ARRANGE -> "工具栏与菜单排列"
+    KeyboardPanelLaunch.Panel.ARRANGE -> "自定义工具栏"
 }
 
 @Composable
@@ -47,7 +47,7 @@ internal fun KeyboardPanelSettingsContent(panel: KeyboardPanelLaunch.Panel, onBa
         Text(
             when (panel) {
                 KeyboardPanelLaunch.Panel.RESIZE -> "点「调整尺寸」后拖动边框，调好点「确认」。"
-                KeyboardPanelLaunch.Panel.ARRANGE -> "点「编辑排列」后拖动按钮，点勾号保存。按钮少又想靠边时，拖几个「空位」占住其他格。"
+                KeyboardPanelLaunch.Panel.ARRANGE -> "点「编辑排列」打开自定义工具栏：每行后面有上移、下移、移出、加入按钮，读屏逐个聚焦双击就能操作，最多选 6 个，收起键盘固定最右。改完点勾号保存。"
             },
             modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -35,6 +35,16 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.kingzcheung.xime.keyboard.QuickActionLayout
 import com.kingzcheung.xime.keyboard.ToolbarBlanks
 import com.kingzcheung.xime.keyboard.ToolbarButton
@@ -83,19 +93,24 @@ fun ToolbarCustomizeView(
     val order = dragOrder.order
     val menuEnd = order.indexOf(QuickActionLayout.BOTTOM_DIVIDER).takeIf { it >= 0 } ?: order.indexOf(QuickActionLayout.UNUSED_DIVIDER)
     val menuCount = (menuEnd - order.indexOf(QuickActionLayout.MENU_DIVIDER) - 1).coerceAtLeast(0)
+    // 第十版操作反馈：每步结果写进实时区域，读屏自动朗读，不再点了没反应不知道成没成。
+    var status by remember { mutableStateOf("") }
     val rowColor = lerp(keyBgColor, keyTextColor, .04f)
 
     Column(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
         // 和剪贴板一样：按住标题栏往上拉把面板拉高，多露出几行；列表在最上面时往下拉收回。
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().height(50.dp).padding(horizontal = 12.dp)
             .testTag("quick-actions-header"), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (bottomRowEnabled) "工具栏、菜单与底部按钮排序" else "工具栏与菜单排序", color = keyTextColor, fontSize = 16.sp,
+            Text("自定义工具栏", color = keyTextColor, fontSize = 16.sp,
                 modifier = Modifier.weight(1f))
             Box(Modifier.size(32.dp).clip(CircleShape).background(lerp(keyBgColor, accentColor, .25f))
                 .clickable(onClick = onDismiss).testTag("quick-actions-done"), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, contentDescription = "完成", tint = keyTextColor, modifier = Modifier.size(22.dp))
             }
         }
+        if (status.isNotEmpty()) Text(status, color = accentColor, fontSize = 14.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite })
         LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("quick-actions-list")
             .clipboardPanelCollapseGesture(dragOrder.dragging == null) { !dragOrder.list.canScrollBackward },
             state = dragOrder.list,
@@ -147,16 +162,23 @@ fun ToolbarCustomizeView(
                                     list.removeAt(at); list.add(to, id)
                                     onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
                                         QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                                    status = "${item.label}已${if (delta < 0) "上移" else "下移"}"
+                                } else {
+                                    status = "${item.label}已经到头了，不能再${if (delta < 0) "上移" else "下移"}"
                                 }
                             }
                             fun moveToToolbar() {
                                 val list = order.toMutableList()
                                 val toolbarCount = list.indexOf(QuickActionLayout.MENU_DIVIDER)
-                                if (toolbarCount >= ToolbarButton.MAX_TOOLBAR_BUTTONS) return
+                                if (toolbarCount >= ToolbarButton.MAX_TOOLBAR_BUTTONS) {
+                                    status = "工具栏已满 ${ToolbarButton.MAX_TOOLBAR_BUTTONS} 个，先移出一个再加入"
+                                    return
+                                }
                                 list.remove(id)
                                 list.add(list.indexOf(QuickActionLayout.MENU_DIVIDER), id)
                                 onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
                                     QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                                status = "${item.label}已加入工具栏"
                             }
                             fun moveOut() {
                                 val list = order.toMutableList()
@@ -165,23 +187,26 @@ fun ToolbarCustomizeView(
                                 if (unusedAt >= 0) list.add(unusedAt + 1, id) else list.add(id)
                                 onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(
                                     QuickActionLayout.fromEditorOrder(list), saved, hidden))
+                                status = "${item.label}已移出工具栏"
                             }
-                            listOf("上移" to { move(-1) }, "下移" to { move(1) }).forEach { (label, act) ->
-                                Text(label, color = accentColor, fontSize = 13.sp,
+                            // 读屏按钮：大触摸区、带按钮名和角色，逐个聚焦双击生效。
+                            @androidx.compose.runtime.Composable
+                            fun OpButton(label: String, tag: String, act: () -> Unit) {
+                                Text(label, color = accentColor, fontSize = 15.sp,
                                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable { act() }.padding(horizontal = 6.dp, vertical = 8.dp)
-                                        .testTag("quick-action-move:$id:$label"))
+                                        .background(lerp(rowColor, accentColor, .15f))
+                                        .semantics { contentDescription = "$label${item.label}"; role = Role.Button }
+                                        .clickable { act() }.padding(horizontal = 10.dp, vertical = 12.dp)
+                                        .testTag(tag))
                             }
+                            OpButton("上移", "quick-action-move:$id:上移") { move(-1) }
+                            Spacer(Modifier.width(6.dp))
+                            OpButton("下移", "quick-action-move:$id:下移") { move(1) }
+                            Spacer(Modifier.width(6.dp))
                             if (section == "toolbar") {
-                                Text("移出", color = accentColor, fontSize = 13.sp,
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable { moveOut() }.padding(horizontal = 6.dp, vertical = 8.dp)
-                                        .testTag("quick-action-out:$id"))
+                                OpButton("移出", "quick-action-out:$id") { moveOut() }
                             } else {
-                                Text("加入工具栏", color = accentColor, fontSize = 13.sp,
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable { moveToToolbar() }.padding(horizontal = 6.dp, vertical = 8.dp)
-                                        .testTag("quick-action-in:$id"))
+                                OpButton("加入", "quick-action-in:$id") { moveToToolbar() }
                             }
                         }
                     }

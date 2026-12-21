@@ -127,7 +127,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
     val glidePath = "$layouts › 滑行输入"
     val gestures = "$input › 按键与手势"
     val keyEditor = "$layouts › $KEY_EDITOR_TITLE"
-    val hardware = "$input › 物理键盘"
     val theme = "$look › 主题与外观"
     val candidates = "$look › 候选词"
     val effect = "$look › 按键效果"
@@ -156,7 +155,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("键盘布局", input, layoutIndex, "布局 26键 九键 14键 布局与显示 自定义布局 按键符号 分体"),
         page("按键与手势", input, gesturePage, "手势 角标 光标 空格 长按 上滑 下滑 滑动"),
         page("按键技巧", gestures, layoutPage("key_tips"), "技巧 说明 教程 帮助 Shift Ctrl 大写 锁定 快捷键 复制 粘贴 隐藏 功能 拖动 九键 数字键"),
-        page("物理键盘", input, SettingsRoutes.HardwareKeyboard, "实体键盘 蓝牙键盘 外接键盘 硬键盘 语言切换快捷键 候选跟随 浮条 浮窗"),
         page("候选词", look, candidatePage, "候选 候选栏 字号 候选注释 每页候选数"),
         page("按键效果", look, SettingsRoutes.KeyEffect, "按键音 声音 音效 振动 震动 反馈 发光 动画 炫光"),
         page("词库", smart, SettingsRoutes.Dictionary, "我的短语 导入的词库 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理 导入词库"),
@@ -318,34 +316,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 只在长按空格选了语音时显示；不显示时亮「光标与空格」那一组。
         SettingsSearchEntry("上滑取消", gestures, gesturePage, "空格 按住说话 语音 上滑 松手取消 取消语音 不上屏", section = "光标与空格"),
         // 输入 › 物理键盘
-        SettingsSearchEntry("Ctrl + 空格", hardware, SettingsRoutes.HardwareKeyboard, "ctrl 空格 语言切换 快捷键 循环切换"),
-        SettingsSearchEntry("单独轻按 Shift", hardware, SettingsRoutes.HardwareKeyboard, "shift 中英切换 快捷键 语言切换"),
-        SettingsSearchEntry("工具快捷键", hardware, SettingsRoutes.HardwareKeyboard, "快捷键 ctrl alt 标点 剪贴板 语音 alt+v alt+h sym 符号键 关闭快捷键 快捷键冲突"),
-        SettingsSearchEntry("Ctrl / Alt 组合键", hardware, SettingsRoutes.HardwareKeyboard, "ctrl alt 组合键 快捷键 交给应用 冲突 关闭快捷键 alt+v alt+h ctrl+回车", section = "工具快捷键"),
-        SettingsSearchEntry("候选翻页", hardware, SettingsRoutes.HardwareKeyboard, "翻页 上一页 下一页 减号 等号 中括号 逗号 句号"),
-        SettingsSearchEntry("方向键", hardware, SettingsRoutes.HardwareKeyboard, "方向键 左右键 上下键 左键 右键 选词 换候选 切换候选 改拼音 拼音光标 移动光标 左右选不了候选 实体键盘 物理键盘", section = "候选翻页"),
-        SettingsSearchEntry("减号和等号", hardware, SettingsRoutes.HardwareKeyboard, "翻页 减号 等号 - = 上一页 下一页", section = "候选翻页"),
-        SettingsSearchEntry("中括号", hardware, SettingsRoutes.HardwareKeyboard, "翻页 中括号 方括号 [ ] 上一页 下一页", section = "候选翻页"),
-        SettingsSearchEntry("逗号和句号", hardware, SettingsRoutes.HardwareKeyboard, "翻页 逗号 句号 , . < > 上一页 下一页", section = "候选翻页"),
-        SettingsSearchEntry("候选窗口位置", hardware, SettingsRoutes.HardwareKeyboard, "候选 候选窗 候选框 跟随光标 跟随 光标 固定底部 自由浮窗 固定顶部 最下面 浮窗 浮条 位置 dex 三星", section = "候选窗口"),
-        SettingsSearchEntry("底部候选", hardware, SettingsRoutes.HardwareKeyboard, "三星 通栏 三星式通栏 底边使用三星式通栏 底部 底边 候选栏 整宽 编号 固定底部", section = "候选窗口位置"),
-        SettingsSearchEntry("在候选窗显示联想词", hardware, SettingsRoutes.HardwareKeyboard, "联想 推荐词 候选 位置 浮窗 工具条 跳 换位置 便携键盘 蓝牙键盘", section = "候选窗口"),
-        SettingsSearchEntry("自动避开输入区域", hardware, SettingsRoutes.HardwareKeyboard, "避让 遮挡 输入框 浮窗 浮条", section = "候选窗口"),
-        SettingsSearchEntry("显示屏幕键盘", hardware, SettingsRoutes.HardwareKeyboard, "虚拟键盘 屏幕键盘 软键盘 弹出键盘 展开键盘 物理键盘 实体键盘 蓝牙键盘 外接键盘 正常键盘 原来的键盘"),
-        SettingsSearchEntry("显示工具栏", hardware, SettingsRoutes.HardwareKeyboard, "显示工具条 悬浮工具栏 浮窗 浮条 隐藏工具栏"),
-        SettingsSearchEntry("工具栏位置", hardware, SettingsRoutes.HardwareKeyboard, "固定 顶部 底部 左侧 右侧 上下左右 乱飘 乱跑 挡住输入框 遮挡 浮窗 浮条 工具条 位置 注音"),
-        SettingsSearchEntry("靠边停靠", hardware, SettingsRoutes.HardwareKeyboard, "停靠 吸附 边缘 竖条 浮窗 浮条"),
-        SettingsSearchEntry("锁定工具栏位置", hardware, SettingsRoutes.HardwareKeyboard, "锁定 固定 不能拖 拖不动 误拖 浮窗 浮条 工具条 位置"),
-        SettingsSearchEntry("工具栏按钮", hardware, SettingsRoutes.HardwareKeyboard, "浮窗 浮条 工具条 按钮 自定义 展开 收起 标点 自定义符号 表情 剪贴板 语音 手写 公式 latex 手写笔 设置"),
-        SettingsSearchEntry("展开工具栏", hardware, SettingsRoutes.HardwareKeyboard, "展开 收起 折叠 变短 紧凑 短胶囊 浮窗 浮条 工具栏 工具条 ⋯", section = "工具栏按钮"),
-        SettingsSearchEntry("中英文标点", hardware, SettingsRoutes.HardwareKeyboard, "标点 全角 半角 中文标点 英文标点 °， ., 句号 逗号 工具栏 浮窗 按钮", section = "工具栏按钮"),
-        SettingsSearchEntry("设置按钮", hardware, SettingsRoutes.HardwareKeyboard, "设置 齿轮 快捷入口 工具栏 浮窗 按钮", section = "工具栏按钮"),
-        SettingsSearchEntry("自定义符号", hardware, SettingsRoutes.HardwareKeyboard, "自定义 符号 快捷符号 标点 括号 引号 顿号 浮窗 浮条 工具栏 显示符号", section = "工具栏按钮"),
-        SettingsSearchEntry("收起时保留自定义符号", hardware, SettingsRoutes.HardwareKeyboard, "收起 折叠 常驻 保留 自定义符号 快捷符号 浮窗 工具栏", section = "工具栏按钮"),
-        SettingsSearchEntry("鼠标侧键", hardware, SettingsRoutes.HardwareKeyboard, "鼠标 侧键 后退键 前进键 返回 退格 删除 上屏 空格 滚轮 右键 长按 外接鼠标 蓝牙鼠标 otg"),
-        SettingsSearchEntry("手柄操作", hardware, SettingsRoutes.HardwareKeyboard, "手柄 游戏手柄 xbox 摇杆 十字键 方向键 遥控器 电视 车机 gamepad controller 焦点"),
-        SettingsSearchEntry("游戏直通", hardware, SettingsRoutes.HardwareKeyboard, "游戏 打游戏 玩游戏 wasd 按键被吞 收不到 不弹键盘 蓝牙键盘 otg 外接键盘 实体键盘"),
-        SettingsSearchEntry("按应用直通", hardware, SettingsRoutes.HardwareKeyboard, "直通 应用 远程桌面 投屏 模拟器 方向键 按键被吞 实体键盘"),
         // 外观 › 主题与外观
         SettingsSearchEntry("显示模式", theme, SettingsRoutes.Theme, "深色 浅色 跟随系统 夜间 暗色 黑色 白色 明暗 日间 深色模式 浅色模式 暗黑模式 夜间模式 dark mode light mode"),
         // 12-07：「液态玻璃」开关并进「玻璃效果」三选一（不透明 / 玻璃 / 液态玻璃）。
@@ -631,7 +601,6 @@ private val SearchSynonyms: List<List<String>> = listOf(
     listOf("省电", "耗电", "电量", "续航"),
     listOf("卡顿", "掉帧", "不流畅", "性能"),
     listOf("电脑", "windows", "pc"),
-    listOf("物理键盘", "实体键盘", "外接键盘", "蓝牙键盘", "硬键盘"),
     listOf("恢复", "还原"),
     listOf("图标", "icon"),
     listOf("分词", "隔音符", "分隔符", "撇号"),

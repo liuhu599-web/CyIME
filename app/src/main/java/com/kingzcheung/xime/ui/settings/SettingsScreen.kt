@@ -109,7 +109,6 @@ fun SettingsScreen(
         composable(SettingsRoutes.Main) {
             androidx.compose.runtime.CompositionLocalProvider(LocalSettingsSearchAnchors provides false) {
                 SettingsMainContent(
-                    onNavigateToHardwareKeyboard = { navController.navigate(SettingsRoutes.HardwareKeyboard) },
                     onNavigateToLanguages = { navController.navigate("languages") },
                     onNavigateToSchema = { navController.navigate(SettingsRoutes.Schema) },
                     onNavigateToMarket = { navController.navigate(SettingsRoutes.Market) },
@@ -130,7 +129,7 @@ fun SettingsScreen(
             }
         }
         composable(SettingsRoutes.TypingStats) { TypingStatsScreen { navController.popBackStack() } }
-        composable(SettingsRoutes.HardwareKeyboard) { HardwareKeyboardSettingsContent { navController.popBackStack() } }
+        // 第十版：实体键盘相关内容全部去掉，设置页和搜索都不再出现。
         composable("languages") {
             LanguageSettingsContent(onBack = { navController.popBackStack() },
                 onOpenSchemaResources = { navController.navigate(SettingsRoutes.Schema) },

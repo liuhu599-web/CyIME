@@ -243,7 +243,7 @@ private fun LayoutDisplayPage(
                         onClick = { openPage("bottom_gap") }, showArrow = true)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingsItem(Icons.TwoTone.Reorder, keyboardPanelTitle(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE),
-                        "工具栏和菜单里放什么、怎么排",
+                        "工具栏放哪些按钮、怎么排，最多 6 个",
                         onClick = { onOpenLayout(SettingsRoutes.ToolbarArrange) }, showArrow = true)
                 })
             }
