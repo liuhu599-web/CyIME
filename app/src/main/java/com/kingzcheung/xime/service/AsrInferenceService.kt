@@ -223,9 +223,10 @@ class AsrInferenceService : Service() {
                             if (generation.get() == token) try { callback.onError(message) } catch (_: Exception) { }
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
-                        // 说话人专注开着时不用整段重识别：整段音频里混着旁人，重识别会把旁人话带回来；
-                        // 改按停顿分段逐段过滤定稿。
-                        wholeSentence = wholeSentence && speakerFilter == null,
+                        // 第九版：说话人专注不再关整句定稿。第八版关掉后用户选的定稿模型
+                        // （X-ASR/SenseVoice）不起作用（12-21 实测）。选哪个模型用哪个优先；
+                        // 声纹过滤只作用于没预览的组合，见 LocalSpeechSession。
+                        wholeSentence = wholeSentence,
                         speakerIsOther = speakerFilter,
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,

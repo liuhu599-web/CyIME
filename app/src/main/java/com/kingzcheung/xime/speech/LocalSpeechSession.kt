@@ -283,8 +283,11 @@ internal class LocalSpeechSession(
         if (wholeSentenceActive && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
         onRegion(id, samples.size, boundary)
         previewAudio.clear()
-        // 说话人专注：明显是旁人的整段丢弃，已预览出的文字一并清掉，不进最终文字。
-        if (speakerIsOther?.invoke(samples) == true) {
+        // 说话人专注：明显是旁人的整段丢弃。但边说边出字的预览已经写进编辑框，
+        // 第八版在这里 publish("") 会把用户刚说的话整段清掉（本人被误判时尤其要命，
+        // 12-21 实测松手删字）。铁律：绝不删除已显示的文字——有预览的组合只保留不滤，
+        // 没预览（停顿后出字）的组合才整段丢弃，那时文字还没进编辑框。
+        if (!engine.isStreaming && !engine.hasRollingPreview && speakerIsOther?.invoke(samples) == true) {
             publish(id, "", boundary, confirmed = true)
             return
         }

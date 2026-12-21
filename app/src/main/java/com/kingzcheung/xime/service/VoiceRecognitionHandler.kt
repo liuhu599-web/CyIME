@@ -493,8 +493,10 @@ class VoiceRecognitionHandler(
             val ic = getInputConnection()
             if (ic != null && canSafelyCommitPreview(ic)) {
                 val cleanText = normalizeResult(pending.original, pending.parts, isFinal = true)
-                if (cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
+                if (cleanText.isEmpty() && lastPartialText.isEmpty()) {
                     ic.setComposingText("", 1)
+                    ic.finishComposingText()
+                } else if (cleanText.isEmpty()) {
                     ic.finishComposingText()
                 } else if (
                     cleanText.isNotEmpty() &&
@@ -736,9 +738,8 @@ class VoiceRecognitionHandler(
             } else if (cleanText.isEmpty() && lastPartialText.isNotEmpty() && !SettingsPreferences.isSttUseLocal(context)) {
                 getInputConnection()?.let { updateToolbarText(it, lastPartialText) }
             }
-            if (cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
-                getInputConnection()?.let { toolbarText.update(it, "") }
-            }
+            // 第九版铁律：最终结果为空绝不清除已显示的文字（第八版声纹误判/定稿为空时
+            // 松手把编辑框文字清掉）。已上屏的预览保留，宁可留字不删字。
             toolbarText.reset()
             toolbarSentencePrefix = null
             lastPartialText = ""
@@ -749,8 +750,11 @@ class VoiceRecognitionHandler(
             return
         }
         val ic = getInputConnection()
-        if (ic != null && cleanText.isEmpty() && SettingsPreferences.isSttUseLocal(context)) {
+        if (ic != null && cleanText.isEmpty() && lastPartialText.isEmpty()) {
+            // 没识别到任何字才清组合区；已有预览文字时保留定格，绝不删字（第九版）。
             ic.setComposingText("", 1); ic.finishComposingText()
+        } else if (ic != null && cleanText.isEmpty() && lastPartialText.isNotEmpty()) {
+            ic.finishComposingText()
         }
         // 最终结果为空或引擎回了错误文字：明确提示，不静默吞掉。
         if (wasFinishing && cleanText.isEmpty() && lastPartialText.isEmpty()) {
@@ -789,11 +793,15 @@ class VoiceRecognitionHandler(
                 Log.d(TAG, "commitFinal: remainder empty, only finished composing")
             }
         } else {
-            // 最终结果与部分结果不一致：删除已上屏的部分，再提交完整结果
-            if (partial.isNotEmpty()) {
-                ic.deleteSurroundingText(partial.length, 0)
+            // 最终结果与部分结果不一致：先核对光标前确实是已上屏的预览，核对上才删了重写；
+            // 核对不上（宿主没收组合区、光标被动过）绝不盲删——盲删会删掉编辑框原有文字。
+            // 宁可保留预览，也不误删（第九版）。
+            val before = if (partial.isNotEmpty())
+                ic.getTextBeforeCursor(partial.length, 0)?.toString() else null
+            if (partial.isEmpty() || before == partial) {
+                if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
+                ic.commitText(finalText, 1)
             }
-            ic.commitText(finalText, 1)
         }
     }
     

@@ -156,18 +156,49 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
  * 用户自用。摸到键 view_entered、抬手生效 key_pressed、长按/手势 gesture、
  * 语音结束 complete。开关与音量跟键盘触摸音效同一设置，不另设开关。
  */
-enum class SrSound(val resId: Int) {
-    VIEW_ENTERED(com.kingzcheung.xime.R.raw.sr_view_entered),
-    KEY_PRESSED(com.kingzcheung.xime.R.raw.sr_key_pressed),
-    GESTURE(com.kingzcheung.xime.R.raw.sr_gesture),
-    COMPLETE(com.kingzcheung.xime.R.raw.sr_complete),
-    DOUBLE_TAP(com.kingzcheung.xime.R.raw.sr_double_tap),
-    SCROLL(com.kingzcheung.xime.R.raw.sr_scroll_tone),
+enum class SrSound {
+    VIEW_ENTERED, KEY_PRESSED, GESTURE, COMPLETE, DOUBLE_TAP, SCROLL;
+
+    /** 套装：0 原版默认音效，1/2/3 天坦三套（文件取自天坦 8.2.8，用户自用）。 */
+    fun resId(scheme: Int): Int {
+        return when (scheme) {
+            0 -> when (this) {
+                VIEW_ENTERED, SCROLL -> com.kingzcheung.xime.R.raw.kb_key_standard
+                KEY_PRESSED, DOUBLE_TAP -> com.kingzcheung.xime.R.raw.kb_key_space
+                GESTURE -> com.kingzcheung.xime.R.raw.kb_key_enter
+                COMPLETE -> com.kingzcheung.xime.R.raw.kb_voice_end
+            }
+            2 -> when (this) {
+                VIEW_ENTERED -> com.kingzcheung.xime.R.raw.sr2_view_entered
+                KEY_PRESSED -> com.kingzcheung.xime.R.raw.sr2_key_pressed
+                GESTURE -> com.kingzcheung.xime.R.raw.sr2_gesture
+                COMPLETE -> com.kingzcheung.xime.R.raw.sr2_complete
+                DOUBLE_TAP -> com.kingzcheung.xime.R.raw.sr2_double_tap
+                SCROLL -> com.kingzcheung.xime.R.raw.sr2_scroll_tone
+            }
+            3 -> when (this) {
+                VIEW_ENTERED -> com.kingzcheung.xime.R.raw.sr3_view_entered
+                KEY_PRESSED -> com.kingzcheung.xime.R.raw.sr3_key_pressed
+                GESTURE -> com.kingzcheung.xime.R.raw.sr3_gesture
+                COMPLETE -> com.kingzcheung.xime.R.raw.sr3_complete
+                DOUBLE_TAP -> com.kingzcheung.xime.R.raw.sr3_double_tap
+                SCROLL -> com.kingzcheung.xime.R.raw.sr3_scroll_tone
+            }
+            else -> when (this) {
+                VIEW_ENTERED -> com.kingzcheung.xime.R.raw.sr_view_entered
+                KEY_PRESSED -> com.kingzcheung.xime.R.raw.sr_key_pressed
+                GESTURE -> com.kingzcheung.xime.R.raw.sr_gesture
+                COMPLETE -> com.kingzcheung.xime.R.raw.sr_complete
+                DOUBLE_TAP -> com.kingzcheung.xime.R.raw.sr_double_tap
+                SCROLL -> com.kingzcheung.xime.R.raw.sr_scroll_tone
+            }
+        }
+    }
 }
 
 private object SrSounds {
     @Volatile private var pool: android.media.SoundPool? = null
-    private val ids = mutableMapOf<SrSound, Int>()
+    private val ids = mutableMapOf<Pair<Int, SrSound>, Int>()
     fun play(context: Context, sound: SrSound) {
         if (!com.kingzcheung.xime.settings.SettingsPreferences.isSoundEnabled(context)) return
         runCatching {
@@ -180,7 +211,9 @@ private object SrSounds {
             }
             val volume = com.kingzcheung.xime.settings.SettingsPreferences.getSoundVolume(context)
                 .coerceIn(0, 100) / 100f
-            val id = ids[sound] ?: p.load(context, sound.resId, 1).also { ids[sound] = it }
+            val scheme = com.kingzcheung.xime.settings.SettingsPreferences.getSrSoundScheme(context)
+            val key = scheme to sound
+            val id = ids[key] ?: p.load(context, sound.resId(scheme), 1).also { ids[key] = it }
             // 首次 load 异步未就绪时 play 返回 0，下次就绪后正常；不阻塞打字。
             p.play(id, volume, volume, 1, 0, 1f)
         }
@@ -188,6 +221,16 @@ private object SrSounds {
 }
 
 fun playSrSound(context: Context, sound: SrSound) = SrSounds.play(context, sound)
+
+/** 设置页试听某套音效：先存为当前套装再连播摸键、抬手、完成三个音。 */
+fun previewSrSoundScheme(context: Context, scheme: Int) {
+    com.kingzcheung.xime.settings.SettingsPreferences.setSrSoundScheme(context, scheme)
+    playSrSound(context, SrSound.VIEW_ENTERED)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+        { playSrSound(context, SrSound.KEY_PRESSED) }, 350)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+        { playSrSound(context, SrSound.COMPLETE) }, 700)
+}
 
 /**
  * 读屏模式下给控件加「摸到朗读、抬手生效」：

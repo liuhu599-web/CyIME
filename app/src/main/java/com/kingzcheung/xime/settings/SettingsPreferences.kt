@@ -1074,6 +1074,12 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply()
     }
     
+    /** 读屏提示音套装（第九版）：0 原版默认，1/2/3 天坦三套；默认 1（第八版用的那套）。 */
+    fun getSrSoundScheme(context: Context): Int = getPrefs(context).getInt("sr_sound_scheme", 1).coerceIn(0, 3)
+    fun setSrSoundScheme(context: Context, scheme: Int) {
+        getPrefs(context).edit().putInt("sr_sound_scheme", scheme.coerceIn(0, 3)).apply()
+    }
+
     fun getSoundVolume(context: Context): Int {
         return getPrefs(context).getInt(KEY_SOUND_VOLUME, 20)
     }

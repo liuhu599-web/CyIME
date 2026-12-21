@@ -357,7 +357,12 @@ class AsrModelManager(private val context: Context) {
         require(language in InputLanguage.speech) {
             if (language == InputLanguage.UNSPECIFIED) "当前方案未标注语言，请在「已安装的方案」里给它选语言" else "暂时没有${language.displayName}语音识别"
         }
-        plannedMode(language)?.let { return it }
+        // 第九版：用户自己选过的模型优先于调度表自动安排（选哪个用哪个）。
+        // 第八版及以前 plannedMode 排在前面，保存的选择被调度表覆盖、选了不起作用。
+        // 手动组合（manualDictation）仍是最高优先，它在 plannedMode 里先判。
+        manualDictation(language)?.let { id ->
+            manualMode(id)?.takeIf { SpeechLanguages.supports(it, language) }?.let { return it }
+        }
         preferences.getString("selected_model_${language.id}", null)?.let { stored ->
             val mode = SpeechModelSelection.withoutRetiredCorrector(stored)
             if (mode != stored) {
@@ -366,6 +371,7 @@ class AsrModelManager(private val context: Context) {
             }
             return mode
         }
+        plannedMode(language)?.let { return it }
         val legacy = getSelectedModelId()
         if (language == InputLanguage.JAPANESE) {
             // 走到这里 = 调度表没给出方案（一个日语能用的模型都没下载）：提示下载轻量版（下载默认，体积小）。

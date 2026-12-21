@@ -26,6 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.kingzcheung.xime.ui.keyboard.CursorGestureMode
 import com.kingzcheung.xime.ui.keyboard.cursorDistanceMillimeters
 import com.kingzcheung.xime.ui.keyboard.normalizeCursorSwipeLines
@@ -603,22 +606,77 @@ internal fun InputExperienceSettings(
                     }
                     Switch(checked = speakerFocus, onCheckedChange = null)
                 }
+                // 第九版全程提示：状态行是实时区域，下载/录制每一步读屏自动朗读；
+                // 已下载按钮变「声纹模型已下载」置灰，点了不再没反应。
+                Text(speakerStatus, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                var speakerDownloading by remember { mutableStateOf(false) }
+                val speakerModelReady = speakerFocusStatus(context).contains("已下载") ||
+                    speakerFocusStatus(context).contains("都已就绪")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        com.kingzcheung.xime.model.ModelManager.getModel(
-                            com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)?.let {
-                            com.kingzcheung.xime.model.ModelManager.downloadModelInBackground(context, it)
+                    Button(enabled = !speakerModelReady && !speakerDownloading, onClick = {
+                        val model = com.kingzcheung.xime.model.ModelManager.getModel(
+                            com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)
+                        if (model == null) {
+                            speakerStatus = "声纹模型目录里找不到，下载不了，请告诉助手"
+                        } else {
+                            speakerDownloading = true
+                            speakerStatus = "开始下载声纹模型，约 27MB，请稍等"
+                            com.kingzcheung.xime.model.ModelManager.downloadModelInBackground(context, model,
+                                onProgress = { state ->
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        when (state) {
+                                            is com.kingzcheung.xime.model.ModelDownloadState.Downloading ->
+                                                speakerStatus = "声纹模型下载中 ${(state.progress * 100).toInt()}%"
+                                            is com.kingzcheung.xime.model.ModelDownloadState.Complete -> {
+                                                speakerDownloading = false
+                                                speakerStatus = "声纹模型下载完成。现在点录本人声纹，照提示读一段话"
+                                            }
+                                            is com.kingzcheung.xime.model.ModelDownloadState.Error -> {
+                                                speakerDownloading = false
+                                                speakerStatus = "声纹模型下载失败：${state.message}。检查网络后重试"
+                                            }
+                                            else -> Unit
+                                        }
+                                    }
+                                })
                         }
-                        speakerStatus = "声纹模型下载中，约 27MB，下载完再录声纹"
-                    }) { Text("下载声纹模型") }
+                    }) { Text(when {
+                        speakerModelReady -> "声纹模型已下载"
+                        speakerDownloading -> "声纹模型下载中"
+                        else -> "下载声纹模型"
+                    }) }
                     Button(onClick = {
-                        speakerStatus = "录音中，请正常说话约 6 秒，例如念一段话"
+                        speakerStatus = "准备录声纹：点完后请用平时说话的声音读这段话，读满 10 秒最准：" +
+                            "“我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。”" +
+                            "安静一点的地方录，离手机二三十厘米"
                         recordSelfVoiceprint(context) { msg -> speakerStatus = msg }
                     }) { Text("录本人声纹") }
                     Button(onClick = {
                         java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
-                        speakerStatus = speakerFocusStatus(context)
+                        speakerStatus = "本人声纹已删除。" + speakerFocusStatus(context)
                     }) { Text("删除声纹") }
+                }
+
+                // 提示音套装（第九版）：原版默认 + 天坦三套，选中即试听。
+                var srScheme by remember { mutableStateOf(SettingsPreferences.getSrSoundScheme(context)) }
+                Column(Modifier.settingsSearchAnchor("提示音套装音效", bleed = 16.dp, bleedVertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("提示音套装", style = MaterialTheme.typography.titleSmall)
+                    Text("摸键、抬手、语音结束的提示音选哪一套，选中会试听三个音",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf(0 to "原版默认音效", 1 to "天坦音效一", 2 to "天坦音效二", 3 to "天坦音效三")
+                        .forEach { (value, label) ->
+                            Row(Modifier.selectable(selected = srScheme == value, role = Role.RadioButton) {
+                                srScheme = value
+                                com.kingzcheung.xime.ui.keyboard.previewSrSoundScheme(context, value)
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = srScheme == value, onClick = null)
+                                Text(label)
+                            }
+                        }
                 }
 
                 // 自学习词库导出/导入：一行一个词的文本文件，用久了可以给别人用，别人导入同样生效。
@@ -731,7 +789,7 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
     }
 }
 
-/** 录 6 秒本人声音算声纹存 self.f32（与识别服务同一格式）；结果经主线程回调成一句话。 */
+/** 录 10 秒本人声音算声纹存 self.f32（读满 10 秒最准）；每秒报剩余，录完报质量。 */
 internal fun recordSelfVoiceprint(context: android.content.Context, onStatus: (String) -> Unit) {
     val main = android.os.Handler(android.os.Looper.getMainLooper())
     fun report(msg: String) = main.post { onStatus(msg) }
@@ -754,19 +812,27 @@ internal fun recordSelfVoiceprint(context: android.content.Context, onStatus: (S
             if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED) {
                 recorder.release(); report("麦克风打不开，录声纹失败。"); return@Thread
             }
-            val total = rate * 6
+            val total = rate * 10
             val samples = FloatArray(total)
             var filled = 0
+            report("开始录声纹，请读：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。还剩 10 秒")
             recorder.startRecording()
             val buf = ShortArray(1600)
+            var lastSecond = 10
             while (filled < total) {
                 val n = recorder.read(buf, 0, minOf(buf.size, total - filled))
                 if (n <= 0) break
                 for (i in 0 until n) samples[filled + i] = buf[i] / 32768f
                 filled += n
+                val remaining = 10 - filled / rate
+                if (remaining in 1..9 && remaining != lastSecond) {
+                    lastSecond = remaining
+                    report("录声纹中，还剩 $remaining 秒，继续正常说话")
+                }
             }
+            report("录完了，正在计算声纹，请稍等")
             recorder.stop(); recorder.release()
-            if (filled < rate * 3) { report("录到的声音太短，录声纹失败，请重试。"); return@Thread }
+            if (filled < rate * 5) { report("录到的声音太短，不到 5 秒，录声纹失败，请读满 10 秒重试。"); return@Thread }
             val audio = samples.copyOf(filled)
             var energy = 0.0
             for (v in audio) energy += v * v
@@ -788,7 +854,13 @@ internal fun recordSelfVoiceprint(context: android.content.Context, onStatus: (S
                 val temp = java.io.File(dir, "self.f32.tmp")
                 temp.writeBytes(buffer.array())
                 temp.renameTo(java.io.File(dir, "self.f32"))
-                report("本人声纹已录好。打开说话人专注开关后，语音输入只认本人的声音。")
+                val rms = kotlin.math.sqrt(energy / audio.size)
+                val quality = when {
+                    filled >= rate * 9 && rms >= 0.02 -> "质量很好"
+                    rms >= 0.01 -> "质量可以"
+                    else -> "声音偏小，建议靠近手机重录一次更准"
+                }
+                report("本人声纹已录好，录了 ${filled / rate} 秒，$quality。打开说话人专注开关后，语音输入只认本人的声音。")
             } finally { extractor.release() }
         } catch (e: Exception) {
             report("录声纹失败：${e.message}")
