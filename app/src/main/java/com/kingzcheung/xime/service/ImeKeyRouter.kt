@@ -3939,6 +3939,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             ?: if (index < snapshot.candidates.size) {
                 snapshot.candidates[index]
             } else null
+        // 自学习语音纠错：语音上屏后不久选的词（多半是改错字）进自学习词库，语音热词优先参考。
+        selectedCandidate?.let { VoiceSelfLearn.learnFromCandidate(service, it) }
 
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment

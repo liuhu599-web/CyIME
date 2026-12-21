@@ -45,7 +45,7 @@ internal object VoiceUserWords {
         } finally { raw.delete() }
         // 用户词库暂时读不到（引擎在部署）时不覆盖已有文件，下次再试。
         if (learned == null && File(context.filesDir, VoiceWords.USER_FILE).isFile) return
-        val words = (own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
+        val words = (VoiceSelfLearn.corrections(context) + own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
         val file = File(context.filesDir, VoiceWords.USER_FILE)
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")

@@ -613,6 +613,8 @@ class VoiceRecognitionHandler(
 
     private fun receiveFinal(text: String, parts: List<SpeechSegment>?) {
         if (!acceptsInputSession() || sessionAbandoned) return
+        // 自学习语音纠错：记下语音上屏文字，用户随后改字选的正确词进自学习词库。
+        if (!IncognitoState.active) VoiceSelfLearn.recordVoiceCommit(text)
         if (pendingCorrection != null) return
 
         val corrector = sessionCorrector
