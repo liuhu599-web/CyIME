@@ -18,4 +18,6 @@ class VoiceSelfLearnTest {
     }
     @Test fun singleCharNotLearned() =
         assertFalse(VoiceSelfLearn.shouldLearn("拿", "推拉", 1000, 2000))
+    @Test fun wordInVoiceTextLearnedAfterDeletion() =
+        assertTrue(VoiceSelfLearn.shouldLearn("识别", "语音识别错了", 1000, 2000, deletedAfterVoice = true))
 }

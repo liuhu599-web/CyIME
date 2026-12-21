@@ -3436,7 +3436,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             suffix = if (autoSpace) " " else "")
         if (!accepted) return false
         // 自学习语音纠错：联想选词改错字同样进自学习词库（第十一版补，以前只有拼音候选选词学）。
-        picked?.let { VoiceSelfLearn.learnFromCandidate(service, it) }
+        picked?.let { learnVoiceCorrection(it) }
         if (!state.isDeletionRecovery) associationWordAt(state, index)?.let(com.kingzcheung.xime.stats.TypingStats::onAssociationPicked)
         // 直接上屏的语言记住从候选里选的词（不是打的原样字母，也不学拆开的两个词），下次排前面（DirectWordLearning）。
         // 无痕模式、密码框不学。
@@ -3563,7 +3563,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         auxCode.consumeDelete { result -> if (result != null) sendTransformedResult(result) }
 
     /** Each tap keeps its FIFO position; a hold allows only one outstanding repeat. */
+    /** 语音改字自学习：学到词朗读提示，用户能当场验证（第十三版）。 */
+    private fun learnVoiceCorrection(word: String) {
+        VoiceSelfLearn.learnFromCandidate(service, word)?.let {
+            service.voiceRecognitionHandler.showVoiceNotice("已学习「$it」，下次语音识别会优先认这个词")
+        }
+    }
+
     internal fun handleDeleteKey() {
+        // 删已上屏文字（不在拼音组合中）是改错字信号，记给自学习。
+        if (!service.candidateState.value.isComposing) VoiceSelfLearn.noteDeletion()
         forgetUndo.dismiss()
         // Keep this physical action at its original position, including D-D-A and D-A-D.
         val hold = com.kingzcheung.xime.keyboard.RepeatInput.current.get()
@@ -3908,6 +3917,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val isT9 = isT9Schema(service.uiState.value.currentSchemaId)
         val glideInput = pendingAction?.glideInput
         if (glideInput != null && isT9) {
+            learnVoiceCorrection(pendingAction.commitText)
             commitT9GlideAlternative(glideInput, pendingAction.commitText)
             return
         }
@@ -3919,13 +3929,15 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.rimeEngine.getCandidates().isNotEmpty()
             if (engineHasComposition) {
                 if (pendingAction.panelCommit) {
+                    learnVoiceCorrection(pendingAction.commitText)
                     commitPanelCandidate(pendingAction.commitText, isT9)
                     return
                 }
-                if (pendingAction.isPrivate) commitPrivateText(pendingAction.commitText, isT9Schema(service.uiState.value.currentSchemaId))
+                if (pendingAction.isPrivate) { learnVoiceCorrection(pendingAction.commitText); commitPrivateText(pendingAction.commitText, isT9Schema(service.uiState.value.currentSchemaId)) }
                 else {
                     // 英文单词方案的改正词（ImeSessionController.scheduleWordsFixes）也跟「选词后自动加空格」、出下一词。
                     val text = pendingAction.commitText
+                    learnVoiceCorrection(text)
                     val autoSpace = !isT9 && wordsAutoSpaceAfter(text)
                     commitSelectedText(if (autoSpace) "$text " else text)
                     if (autoSpace) {
@@ -3942,7 +3954,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 snapshot.candidates[index]
             } else null
         // 自学习语音纠错：语音上屏后不久选的词（多半是改错字）进自学习词库，语音热词优先参考。
-        selectedCandidate?.let { VoiceSelfLearn.learnFromCandidate(service, it) }
+        selectedCandidate?.let { learnVoiceCorrection(it) }
 
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment

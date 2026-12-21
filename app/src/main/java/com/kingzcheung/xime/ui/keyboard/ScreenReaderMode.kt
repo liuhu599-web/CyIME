@@ -508,8 +508,8 @@ fun Modifier.screenReaderSpace(
                             job?.cancel()
                             job = SrLift.scope.launch {
                                 delay(holdMs.toLong())
-                                // 候选栏有字（含联想词）时长按空格不启动语音（第十二版用户定）：
-                                // 不管按多久都不录，松手也不上屏，候选保留；轻点照旧上屏第一个。
+                                // 候选栏有字（含联想词）时长按空格不启动语音；
+                                // 第十三版用户定：不管按多久，抬手上屏第一个候选。
                                 if (currentCandidate.value()) {
                                     longBlocked = true
                                     return@launch
@@ -532,7 +532,8 @@ fun Modifier.screenReaderSpace(
                                 // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
                                 // 录音就一直不停、必须收起键盘（12-21 实测）。
                                 end.value()
-                            } else if (!longBlocked) {
+                            } else {
+                                // 候选有字长按后抬手同样上屏（longBlocked 只拦语音不拦上屏）。
                                 SrLift.exited { srVibrate(view, light = false); tap.value() }
                             }
                             longBlocked = false
