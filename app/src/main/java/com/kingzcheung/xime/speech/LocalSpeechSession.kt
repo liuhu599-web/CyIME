@@ -195,6 +195,8 @@ internal class LocalSpeechSession(
     private val previewEnds = mutableListOf<Pair<Int, String>>()
     /** VAD 至少打开过一段。一段都没有时多半没说话：SenseVoice 在近乎静音上会编出「我。」。 */
     @Volatile private var heardSpeech = false
+    /** 声纹滤掉的旁人段数；大于 0 时整句重识别会把旁人话带回来，跳过整句、保留按段定稿。 */
+    @Volatile private var filteredOtherSegments = 0
     /** VAD 没开段时的后备：整次输入够响才整段重识别（[SpeechLift]，平板上的短句 VAD 会漏）。 */
     private val lift = SpeechLift()
     // The re-read runs on the finishing thread after both workers stop: a successor must wait for
@@ -283,28 +285,35 @@ internal class LocalSpeechSession(
         if (wholeSentenceActive && boundary == SpeechBoundary.PAUSE) sessionPauses.add(sessionSamples)
         onRegion(id, samples.size, boundary)
         previewAudio.clear()
-        // 说话人专注：明显是旁人的整段丢弃。但边说边出字的预览已经写进编辑框，
-        // 第八版在这里 publish("") 会把用户刚说的话整段清掉（本人被误判时尤其要命，
-        // 12-21 实测松手删字）。铁律：绝不删除已显示的文字——有预览的组合只保留不滤，
-        // 没预览（停顿后出字）的组合才整段丢弃，那时文字还没进编辑框。
-        if (!engine.isStreaming && !engine.hasRollingPreview && speakerIsOther?.invoke(samples) == true) {
-            publish(id, "", boundary, confirmed = true)
-            return
-        }
+        // 说话人专注（第十版真过滤）：判定移到定稿线程按段做（见下 refinement 块），
+        // 旁人段最终文字为空、只撤这一段的预览，本人段和编辑框原有文字不动。
+        // 第九版为绝不删字把有预览组合的过滤关了，旁人全进（12-21 实测没效果）；
+        // 本人误判靠按住录声纹+多窗口中位数+阈值 0.38 压低，不再靠关过滤。
         val preview = if (engine.isStreaming) engine.finishStream() else ""
         if (wholeSentenceActive && engine.isStreaming) previewEnds.add(sessionSamples to preview)
         if (engine.isStreaming) publish(id, preview, boundary, confirmed = !engine.hasRefinement)
         // 整句定稿: the end-of-input re-read covers the last sentence, so the stop region is not decoded twice
         // (saves up to one 30 s decode of waiting). If the re-read is cancelled or over budget, its preview stays.
         // Without a streaming preview there is nothing to keep, so the stop region is still decoded.
-        if (wholeSentenceActive && engine.isStreaming && boundary == SpeechBoundary.STOP && !sessionOverflow) return
-        if (engine.hasRefinement || !engine.isStreaming) {
+        if (wholeSentenceActive && engine.isStreaming && boundary == SpeechBoundary.STOP && !sessionOverflow
+            && speakerIsOther == null) return
+        if (engine.hasRefinement || !engine.isStreaming || speakerIsOther != null) {
             synchronized(outputLock) { pending.add(id) }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(decodeTimeoutMs)
             try {
                 refinement.execute {
                     if (abandoned.get()) return@execute
                     try {
+                        // 声纹判定在定稿线程做，不堵录音线程；旁人段不进最终文字。
+                        if (speakerIsOther?.invoke(samples) == true) {
+                            filteredOtherSegments++
+                            synchronized(outputLock) {
+                                pending.remove(id)
+                                held.remove(id)
+                                publish(id, "", boundary, confirmed = true)
+                            }
+                            return@execute
+                        }
                         check(System.nanoTime() < deadline) { "离线识别积压" }
                         val fused = if (engine.isStreaming && engine.lockedChinese && preview.isNotBlank())
                             engine.refineAgainst(samples, preview, wholeSentenceActive) else null
@@ -370,6 +379,7 @@ internal class LocalSpeechSession(
         fun skip(reason: String): String? { wholeOutcome = "$reason after ${(System.nanoTime() - startedAt) / 1_000_000} ms"; return null }
         // VAD 一段都没开：整次够响（像说了一句短话）才整段重识别，否则当作没说话。
         val loudWithoutVad = !heardSpeech && lift.liftDb() >= SPEECH_LIFT_DB
+        if (filteredOtherSegments > 0) return skip("speaker-filtered($filteredOtherSegments)")
         if (abandoned.get() || sessionOverflow || sessionSamples == 0 || !heardSpeech && !loudWithoutVad)
             return skip(if (sessionOverflow) "overflow" else if (!heardSpeech) "no-speech" else "nothing")
         val pcm = FloatArray(sessionSamples)

@@ -8,10 +8,14 @@ import kotlin.math.sqrt
  * 太短的段、算不出声纹的段一律保留——宁可漏进旁人一句，不要把本人滤掉。
  */
 internal object SpeakerFocus {
-    /** 余弦相似度低于此值判定为旁人。同人通常 0.5 以上，不同人通常 0.3 以下，取 0.30 保守线。 */
-    const val OTHER_THRESHOLD = 0.30f
-    /** 短于 0.8 秒的段声纹不可靠，直接保留。 */
-    const val MIN_SAMPLES = 12800
+    /**
+     * 余弦相似度低于此值判定为旁人（第十版调准）。CAM++ 同人通常 0.55 以上、
+     * 不同人通常 0.35 以下；第九版 0.30 太松，旁人整段放行（12-21 实测没效果）。
+     * 取 0.38 并配合多窗口中位数判定；录声纹改按住录、只取有声帧后本人相似度更稳。
+     */
+    const val OTHER_THRESHOLD = 0.38f
+    /** 短于 1 秒的段声纹不可靠，直接保留。 */
+    const val MIN_SAMPLES = 16000
 
     fun cosine(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return 1f
@@ -26,6 +30,23 @@ internal object SpeakerFocus {
         if (selfPrint == null || embedding == null) return false
         if (sampleCount < MIN_SAMPLES) return false
         return cosine(selfPrint, embedding) < OTHER_THRESHOLD
+    }
+
+    /**
+     * 多窗口判定：整段切成最多 3 个窗口分别算相似度，取中位数与阈值比。
+     * 一段里混进咳嗽、旁人插一句时，单窗口会被拉偏；中位数更稳。
+     * 窗口不足 2 个时退回整段判定。返回中位相似度，算不出返回 null。
+     */
+    fun medianSimilarity(selfPrint: FloatArray?, embeddings: List<FloatArray>): Float? {
+        if (selfPrint == null || embeddings.isEmpty()) return null
+        val sims = embeddings.map { cosine(selfPrint, it) }.sorted()
+        return sims[sims.size / 2]
+    }
+
+    fun isOtherMedian(selfPrint: FloatArray?, embeddings: List<FloatArray>, sampleCount: Int): Boolean {
+        if (sampleCount < MIN_SAMPLES) return false
+        val median = medianSimilarity(selfPrint, embeddings) ?: return false
+        return median < OTHER_THRESHOLD
     }
 }
 

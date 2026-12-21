@@ -8,7 +8,12 @@ class SpeakerFocusTest {
     private val self = floatArrayOf(1f, 0f, 0f)
     @Test fun sameVoiceKept() = assertFalse(SpeakerFocus.isOther(self, floatArrayOf(0.9f, 0.1f, 0f), 32000))
     @Test fun otherVoiceDropped() = assertTrue(SpeakerFocus.isOther(self, floatArrayOf(0f, 1f, 0f), 32000))
-    @Test fun borderlineKept() = assertFalse(SpeakerFocus.isOther(self, floatArrayOf(0.35f, 0.94f, 0f), 32000))
+    @Test fun borderlineKept() = assertFalse(SpeakerFocus.isOther(self, floatArrayOf(0.45f, 0.89f, 0f), 32000))
+    @Test fun belowThresholdDropped() = assertTrue(SpeakerFocus.isOther(self, floatArrayOf(0.35f, 0.94f, 0f), 32000))
+    @Test fun medianOtherDropped() = assertTrue(SpeakerFocus.isOtherMedian(self,
+        listOf(floatArrayOf(0f, 1f, 0f), floatArrayOf(0.1f, 0.99f, 0f), floatArrayOf(0.9f, 0.1f, 0f)), 48000))
+    @Test fun medianSelfKept() = assertFalse(SpeakerFocus.isOtherMedian(self,
+        listOf(floatArrayOf(0.9f, 0.1f, 0f), floatArrayOf(0.8f, 0.2f, 0f), floatArrayOf(0f, 1f, 0f)), 48000))
     @Test fun shortSegmentKept() = assertFalse(SpeakerFocus.isOther(self, floatArrayOf(0f, 1f, 0f), 8000))
     @Test fun missingPrintKept() {
         assertFalse(SpeakerFocus.isOther(null, floatArrayOf(0f, 1f, 0f), 32000))

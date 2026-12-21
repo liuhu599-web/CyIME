@@ -135,6 +135,13 @@ fun KeyEffectSettingsContent(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                         KeySoundCapturableSetting()
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        // 提示音套装（第十版挪到按键效果页）：原版默认 + 天坦三套，选中试听。
+                        SrSoundSchemeSetting()
                     }
                 })
             }
@@ -240,23 +247,16 @@ fun KeyEffectSettingsContent(
                                     onCommit = {})
                             }
                         }
-                        StrengthRow("点按振动", "打字时每个键的振动", false, uiState.pressDuration, uiState.pressAmplitude,
+                        // 第十版收成一个进度栏：摸键、抬手、长按共用同一档强弱。
+                        StrengthRow("振动强弱", "摸键、抬手和长按的振动强弱，一个进度栏调", false, uiState.pressDuration, uiState.pressAmplitude,
                             "vibration-press-strength") { d, a ->
                             viewModel.setPressDuration(d); viewModel.setPressAmplitude(a)
-                        }
-                        StrengthRow("长按振动", "长按出符号、连删时的振动", true, uiState.longPressDuration, uiState.longPressAmplitude,
-                            "vibration-long-press-strength") { d, a ->
                             viewModel.setLongPressDuration(d); viewModel.setLongPressAmplitude(a)
                         }
                     }
                 })
             }
-            item {
-                KeyVisualEffectSettings(
-                    uiState, viewModel::setFaceLight, viewModel::setKeyAnimationEnabled,
-                    viewModel::setGapLightEnabled, viewModel::setGapLight,
-                )
-            }
+            // 第十版按键效果页整理：键面光效、键帽回弹等动效入口删掉，页面只留音效与震动。
         }
     }
 }
@@ -508,5 +508,34 @@ private fun KeySoundStyleSetting() {
                 }
             }
         }
+    }
+}
+
+/** 提示音套装：原版默认 + 天坦三套，选中即试听三个音（第十版从按键与手势挪到按键效果页）。 */
+@Composable
+private fun SrSoundSchemeSetting() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var scheme by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(
+            com.kingzcheung.xime.settings.SettingsPreferences.getSrSoundScheme(context))
+    }
+    Column(modifier = Modifier.settingsSearchAnchor("提示音套装音效").padding(16.dp)) {
+        Text(text = "提示音套装", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(text = "摸键、抬手、语音结束的提示音选哪一套，选中会试听三个音",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(8.dp))
+        listOf(0 to "原版默认音效", 1 to "天坦音效一", 2 to "天坦音效二", 3 to "天坦音效三")
+            .forEach { (value, label) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(value = scheme == value, role = Role.RadioButton) {
+                        scheme = value
+                        com.kingzcheung.xime.ui.keyboard.previewSrSoundScheme(context, value)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(selected = scheme == value, onClick = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(label)
+                }
+            }
     }
 }

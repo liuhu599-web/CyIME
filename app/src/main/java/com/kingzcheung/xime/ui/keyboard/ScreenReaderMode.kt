@@ -121,7 +121,8 @@ private object SrLift {
  * 读屏摸键震动（用户 12-21：按键效果里震动开着、触摸打字没震动）。
  * 根因：普通触摸的震动在按下/抬起回调里（onKeyPressDown/onKeyRelease），
  * 读屏抬手直接执行动作、绕过那条路，从没调用震动。
- * 震动参数照天坦：摸键小档 10ms、抬手生效中档 25ms、强度默认 50%（振幅 128）；摸到键轻震一下、抬手生效再震一下；尊重「按键效果」的触觉模式：
+ * 第十版加强（第九版 10ms/128 太微弱，摸字母和候选感觉不到）：摸键 20ms 振幅 210、
+ * 抬手生效 40ms 振幅 255；滑过每个键、摸到候选都轻震，抬手生效再震一下；尊重「按键效果」的触觉模式：
  * 关闭不震，跟随系统时系统触觉关着也不震，启用时直接驱动马达（不被系统触觉开关吞掉）。
  */
 private fun srVibrate(view: android.view.View, light: Boolean) {
@@ -141,7 +142,7 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
         }
         if (vibrator?.hasVibrator() == true) {
             vibrator.vibrate(android.os.VibrationEffect.createOneShot(
-                if (light) 10L else 25L, 128))
+                if (light) 20L else 40L, if (light) 210 else 255))
         } else {
             view.performHapticFeedback(
                 if (light) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE

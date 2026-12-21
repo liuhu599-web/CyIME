@@ -197,7 +197,23 @@ class AsrInferenceService : Service() {
                         ?: return@run null
                     runCatching { loadSpeakerModel(modelFile.absolutePath) }.getOrNull() ?: return@run null
                     ({ samples: FloatArray ->
-                        com.kingzcheung.xime.speech.SpeakerFocus.isOther(self, embed(samples), samples.size)
+                        // 第十版多窗口判定：整段切最多 3 个窗口（每窗至少 1 秒）分别算声纹，
+                        // 取相似度中位数与阈值 0.38 比，混进咳嗽/插话不被单个窗口拉偏。
+                        val focus = com.kingzcheung.xime.speech.SpeakerFocus
+                        if (samples.size < focus.MIN_SAMPLES) false else {
+                            val windows = when {
+                                samples.size >= 48000 -> listOf(
+                                    samples.copyOfRange(0, 24000),
+                                    samples.copyOfRange(samples.size / 2 - 12000, samples.size / 2 + 12000),
+                                    samples.copyOfRange(samples.size - 24000, samples.size))
+                                samples.size >= 32000 -> listOf(
+                                    samples.copyOfRange(0, 20000),
+                                    samples.copyOfRange(samples.size - 20000, samples.size))
+                                else -> listOf(samples)
+                            }
+                            val embeddings = windows.mapNotNull { embed(it) }
+                            focus.isOtherMedian(self, embeddings, samples.size)
+                        }
                     })
                 }
                 val firstText = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -221,9 +237,8 @@ class AsrInferenceService : Service() {
                             if (generation.get() == token) try { callback.onError(message) } catch (_: Exception) { }
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
-                        // 第九版：说话人专注不再关整句定稿。第八版关掉后用户选的定稿模型
-                        // （X-ASR/SenseVoice）不起作用（12-21 实测）。选哪个模型用哪个优先；
-                        // 声纹过滤只作用于没预览的组合，见 LocalSpeechSession。
+                        // 说话人专注不关整句定稿（第八版关掉后定稿模型不起作用）。
+                        // 第十版声纹在定稿阶段按段过滤旁人，见 LocalSpeechSession。
                         wholeSentence = wholeSentence,
                         speakerIsOther = speakerFilter,
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
