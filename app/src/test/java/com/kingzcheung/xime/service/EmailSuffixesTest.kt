@@ -15,8 +15,9 @@ class EmailSuffixesTest {
 
     @Test
     fun atWithoutMailboxNameIsAMentionNotAnEmail() {
-        assertEquals(emptyList<String>(), EmailSuffixes.suggestions("@"))
-        assertEquals(emptyList<String>(), EmailSuffixes.suggestions("hi @"))
+        // 第八版读屏版：单独打 @ 也出后缀（用户实测要求）。
+        assertEquals(EmailSuffixes.DOMAINS, EmailSuffixes.suggestions("@"))
+        assertEquals(EmailSuffixes.DOMAINS, EmailSuffixes.suggestions("hi @"))
         assertEquals(emptyList<String>(), EmailSuffixes.suggestions("微博@"))
         assertEquals(emptyList<String>(), EmailSuffixes.suggestions("abc"))
         assertEquals(emptyList<String>(), EmailSuffixes.suggestions(null))
