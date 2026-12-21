@@ -90,6 +90,7 @@ fun SpaceKeyButton(
     val onVoiceHoldCancel by rememberUpdatedState(actions.onVoiceHoldCancel)
     val voiceOn by rememberUpdatedState(isVoiceMode)
     val holdAction = settings.effectiveSpaceHold
+    val candidateHasContent = LocalSrCandidateBarHasContent.current
     val cursorUnitPx = rememberCursorUnitPx()
     // 滑到左右两把锁上锁定（SpaceVoiceLock）：键盘外没有提供时为 null，长按说话照旧、不能锁定。
     val voiceLock = LocalSpaceVoiceLock.current
@@ -256,7 +257,12 @@ fun SpaceKeyButton(
                         delay(settings.spaceHoldDelayMs)
                         held = true
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                        when (holdAction) {
+                        // 第十三版：没开读屏普通触摸长按空格也要能语音。候选栏空时
+                        // 长按一律启动语音（不看长按空格设置的光标/连发）；候选有字
+                        // 照旧按设置走，抬手上屏由点按逻辑处理。
+                        val action = if (!candidateHasContent() && isSttEnabled && onVoiceToggle != null)
+                            SpaceHoldAction.VOICE_TOGGLE else holdAction
+                        when (action) {
                             SpaceHoldAction.CURSOR -> {
                                 cursorActive = true
                                 gapLightTrigger.cursorAt(lastX)
