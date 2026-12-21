@@ -1020,6 +1020,26 @@ fun KeyboardLayout(
                             }
                             }
 
+                                // 分词键（第十二版照天坦）：Z 旁边（大小写键与 Z 之间），中文状态显示，
+                                // 摸到念「分词」，抬手插入分词符；英文状态不显示。宽度从字母行匀 0.9 份。
+                                val srSplitKeyWeight = if (LocalScreenReaderTyping.current && !isAsciiMode && splitAt2 < 0) 0.9f else 0f
+                                if (srSplitKeyWeight > 0f) {
+                                    SwipeableKeyButton(
+                                        layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
+                                        text = "分词",
+                                        spokenLabel = "分词",
+                                        onClick = { onKeyPress("word_separator") },
+                                        backgroundColor = specialKeyBackgroundColor,
+                                        textColor = specialKeyTextColor,
+                                        modifier = Modifier.weight(srSplitKeyWeight).fillMaxHeight().testTag("qwerty-split-key"),
+                                        onPress = { onKeyPressDown?.invoke("word_separator") },
+                                        onRelease = { onKeyRelease?.invoke("word_separator") },
+                                        onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
+                                        shadowEnabled = shadowEnabled,
+                                        shadowElevation = shadowElevation,
+                                        shadowShapeRadius = shadowShapeRadius,
+                                    )
+                                }
                                 val bottomKeys = renderRows.getOrElse(2) { listOf("z", "x", "c", "v", "b", "n", "m") }
                                 val bottomLayout = LocalCustomLayout.current
                                 val bottomEvenMerged = LocalEvenMergedKeys.current
@@ -1038,7 +1058,7 @@ fun KeyboardLayout(
                                 if (segment > 0) SplitGapSpacer(2, splitGapDp)
                                 Row(
                                     modifier = Modifier
-                                        .weight(if (splitAt2 < 0) letterBottomWeight + fourteenMExtra else segmentKeys
+                                        .weight(if (splitAt2 < 0) letterBottomWeight + fourteenMExtra - srSplitKeyWeight else segmentKeys
                                             .sumOf { bottomWeight(it).toDouble() }.toFloat().coerceAtLeast(0.001f))
                                         .fillMaxHeight(),
                                 ) {
@@ -1216,11 +1236,8 @@ fun KeyboardLayout(
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
                     // 读屏模式回车键做大好触摸（右下角，照讯飞）：从空格匀 0.6 份给回车。
                     val srEnterExtra = if (LocalScreenReaderTyping.current) 0.6f else 0f
-                    // 分词键（第十一版照天坦）：读屏模式中文状态底行中英切换旁加「分词」键，
-                    // 拼音手动分词，从空格匀 0.9 份。
-                    val srSplitWeight = if (LocalScreenReaderTyping.current && !isAsciiMode && !zhuyin) 0.9f else 0f
                     val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
-                        (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra - srSplitWeight
+                        (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1556,10 +1573,6 @@ fun KeyboardLayout(
 
                         // 中/英切换 + 回车（硬编码 + 配置驱动）
                         if (isVoiceMode && !isVoiceSticky) {
-                            if (srSplitWeight > 0f) DummyKeyButton(
-                                backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(srSplitWeight)
-                            )
                             DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.language)
@@ -1569,24 +1582,6 @@ fun KeyboardLayout(
                                 modifier = Modifier.weight(bottom.enter + srEnterExtra)
                             )
                         } else {
-                            // 分词键（第十一版）：中英切换左边，摸到念「分词」，抬手插入分词符。
-                            if (srSplitWeight > 0f) {
-                                SwipeableKeyButton(
-                                    layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
-                                    text = "分词",
-                                    spokenLabel = "分词",
-                                    onClick = { onKeyPress("word_separator") },
-                                    backgroundColor = specialKeyBackgroundColor,
-                                    textColor = specialKeyTextColor,
-                                    modifier = Modifier.weight(srSplitWeight).testTag("qwerty-split-key"),
-                                    onPress = { onKeyPressDown?.invoke("word_separator") },
-                                    onRelease = { onKeyRelease?.invoke("word_separator") },
-                                    onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
-                                    shadowEnabled = shadowEnabled,
-                                    shadowElevation = shadowElevation,
-                                    shadowShapeRadius = shadowShapeRadius,
-                                )
-                            }
                             // earth — 从配置读取
                             val k4KeyGesture = KeysConfigHelper.getKeyGesture("earth", isAsciiMode)
                             val k4TapAction = k4KeyGesture?.tap?.action
@@ -2169,9 +2164,11 @@ internal fun ShiftCapsKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .testTag("shift-key")
-            // 读屏模式：Shift 摸到朗读当前大小写状态、抬手切换（分词/长音键面时抬手出对应内容）。
+            // 读屏模式：大小写键摸到按目标状态朗读（小写念「切到大写」、大写念「切到小写」，
+            // 照中英切换逻辑，第十二版用户定，不念 Shift），抬手切换。
             .screenReaderLift(
-                if (splitLabel) composingSplitLabel else tapLabel ?: ShiftKeyIcons.description(shiftMode),
+                if (splitLabel) composingSplitLabel else tapLabel ?:
+                    if (shiftMode == ShiftMode.OFF) "切到大写" else "切到小写",
                 {
                     when {
                         tapKey != null -> onKeyPress(tapKey)
@@ -2300,7 +2297,11 @@ internal fun ShiftCapsKeyButton(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp).size(12.dp)
             )
         }
-        else Icon(
+        else if (LocalScreenReaderTyping.current) {
+            // 读屏模式键面写「大小写」，不写 Shift（第十二版用户定）。
+            Text("大小写", color = colors.foreground, fontSize = 14.sp, maxLines = 1,
+                modifier = Modifier.testTag("shift-key-case"))
+        } else Icon(
             imageVector = ShiftKeyIcons.forMode(shiftMode),
             contentDescription = ShiftKeyIcons.description(shiftMode),
             tint = colors.foreground,

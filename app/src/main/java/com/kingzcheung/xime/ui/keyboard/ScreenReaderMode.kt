@@ -34,6 +34,12 @@ import kotlinx.coroutines.launch
  */
 val LocalScreenReaderTyping = staticCompositionLocalOf { false }
 
+/** 候选栏现在有没有字（含联想词）：长按空格语音的拦截条件（第十二版用户定）。 */
+val LocalSrCandidateBarHasContent = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** 拼音/英文词还没上屏：长按删除两段逻辑的第一段判定（第十二版用户定）。 */
+val LocalSrComposingActive = staticCompositionLocalOf<() -> Boolean> { { false } }
+
 /**
  * 读屏模式按键朗读名：字母/数字键只念字母/数字本身，不念角标符号；
  * 标点符号键念中文名，功能键念中文功能名。
@@ -285,18 +291,23 @@ fun Modifier.screenReaderLift(
     stablePx: Float = SR_STABLE_PX,
     /** 长按只触发一次不连发（回车长按换行）；删除键连删走默认连发。 */
     longPressOnce: Boolean = false,
+    /** 长按删除两段（第十二版）：开始长按时拼音没上屏，只删拼音，删空停下朗读「已清空」，
+     * 不继续删编辑框文字；松开再按才删编辑框。开始时没拼音则照旧连删编辑框。 */
+    twoStageDelete: Boolean = false,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
+    val composingActive = LocalSrComposingActive.current
+    val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
     return this
         .clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -322,9 +333,21 @@ fun Modifier.screenReaderLift(
                                         srVibrate(view, light = false)
                                         playSrSound(view.context, SrSound.GESTURE)
                                         long()
-                                    } else while (true) {
-                                        long()
-                                        delay(longPressRepeatMs)
+                                    } else {
+                                        // 两段删除：长按开始时有拼音没上屏，第一段只删拼音；
+                                        // 拼音删空立刻停并朗读，编辑框文字不动，松开再按才删编辑框。
+                                        var composingStage: Boolean? = null
+                                        while (true) {
+                                            if (twoStageDelete) {
+                                                if (composingStage == null) composingStage = currentComposing.value()
+                                                if (composingStage == true && !currentComposing.value()) {
+                                                    view.announceForAccessibility("已清空")
+                                                    break
+                                                }
+                                            }
+                                            long()
+                                            delay(longPressRepeatMs)
+                                        }
                                     }
                                 }
                             }
@@ -462,6 +485,8 @@ fun Modifier.screenReaderSpace(
     val tap = androidx.compose.runtime.rememberUpdatedState(onTap)
     val start = androidx.compose.runtime.rememberUpdatedState(onVoiceStart)
     val end = androidx.compose.runtime.rememberUpdatedState(onVoiceEnd)
+    val candidateHasContent = LocalSrCandidateBarHasContent.current
+    val currentCandidate = androidx.compose.runtime.rememberUpdatedState(candidateHasContent)
     return this
         .clearAndSetSemantics {
             contentDescription = "空格"
@@ -472,15 +497,23 @@ fun Modifier.screenReaderSpace(
             awaitPointerEventScope {
                 var job: Job? = null
                 var recording = false
+                var longBlocked = false
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
                         PointerEventType.Enter -> {
                             SrLift.entered()
                             recording = false
+                            longBlocked = false
                             job?.cancel()
                             job = SrLift.scope.launch {
                                 delay(holdMs.toLong())
+                                // 候选栏有字（含联想词）时长按空格不启动语音（第十二版用户定）：
+                                // 不管按多久都不录，松手也不上屏，候选保留；轻点照旧上屏第一个。
+                                if (currentCandidate.value()) {
+                                    longBlocked = true
+                                    return@launch
+                                }
                                 recording = true
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                                 playVoiceBeep(view.context, end = false)
@@ -499,9 +532,10 @@ fun Modifier.screenReaderSpace(
                                 // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
                                 // 录音就一直不停、必须收起键盘（12-21 实测）。
                                 end.value()
-                            } else {
+                            } else if (!longBlocked) {
                                 SrLift.exited { srVibrate(view, light = false); tap.value() }
                             }
+                            longBlocked = false
                         }
                         else -> Unit
                     }

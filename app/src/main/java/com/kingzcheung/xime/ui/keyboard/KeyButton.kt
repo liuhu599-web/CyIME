@@ -1165,7 +1165,8 @@ fun IconKeyButton(
                 if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L,
                 longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong(),
                 // 回车长按换行只触发一次（照天坦），删除连删才连发。
-                longPressOnce = contentDescription != "删除")
+                longPressOnce = contentDescription != "删除",
+                twoStageDelete = contentDescription == "删除")
             .pointerInput(hasLongClick) {
                 detectTapGestures(
                     onPress = {
@@ -1344,6 +1345,8 @@ fun SwipeableIconKeyButton(
                 onClick,
                 if (deleteKey) onClick else onLongClick,
                 minDwellMs = 80L,
+                longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong(),
+                twoStageDelete = deleteKey,
             )
             .pointerInput(Unit) {
                 detectRepeatingKeyGestures {

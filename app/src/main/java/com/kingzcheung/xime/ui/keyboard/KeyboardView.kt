@@ -566,6 +566,16 @@ fun KeyboardView(
             chinese = !state.isAsciiMode && state.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.CHINESE),
         LocalKeyboardInputPreferences provides inputPreferences,
         LocalScreenReaderTyping provides rememberScreenReaderTyping(inputPreferences.screenReaderTyping),
+        // 第十二版：候选栏有字（含联想词）拦长按空格语音；拼音没上屏时长按删除只删拼音。
+        LocalSrCandidateBarHasContent provides {
+            candidateState.value.let {
+                it.candidates.isNotEmpty() || it.associationCandidates.isNotEmpty() ||
+                    it.inputText.isNotEmpty() || it.digitPhrases.isNotEmpty() || it.fieldPhrases.isNotEmpty()
+            }
+        },
+        LocalSrComposingActive provides {
+            candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() || it.pendingEnglishText.isNotEmpty() }
+        },
         LocalDeleteDrag provides callbacks.startDeleteDrag.takeUnless {
             (page is KeyboardPage.Main && page.type == MainType.HANDWRITING) || !inputPreferences.swipeDistanceDelete },
         LocalDeleteHold provides callbacks.startDeleteHold,

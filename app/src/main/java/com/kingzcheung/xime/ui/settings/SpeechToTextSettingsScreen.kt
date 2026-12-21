@@ -191,6 +191,13 @@ fun SpeechToTextSettingsContent(
                 }
             }
 
+            // 声纹设置（第十二版从按键与手势挪来，用户定放语音识别菜单里）。
+            SettingsSection(title = "声纹识别") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SpeakerFocusSettings()
+                }
+            }
+
             SettingsSection(title = "语音标点") { SpeechPunctuationSettings(simple = true) }
 
             // 数字转阿拉伯数字：第三版精简时被隐藏，第四版恢复并默认开（说一千元出 1000 元）。
