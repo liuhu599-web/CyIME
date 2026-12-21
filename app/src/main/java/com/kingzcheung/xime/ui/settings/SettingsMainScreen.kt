@@ -388,18 +388,7 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
-                    SettingsItem(
-                        icon = Icons.TwoTone.Tune,
-                        title = stringResource(R.string.item_setup_guide_title), searchKey = "按设备推荐配置",
-                        subtitle = stringResource(R.string.item_setup_guide_summary),
-                        onClick = { onNavigateToRoute(SettingsRoutes.SetupGuide) },
-                        showArrow = true
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                    // 读屏版去掉「按设备推荐配置」入口（第八版用户定）：配置固定，免得误点改乱设置。
                     // 备份、性能与省电、界面语言收进「其他设置」（11-02「系统塞得太多了」）。
                     SettingsItem(
                         icon = Icons.TwoTone.MoreHoriz,
