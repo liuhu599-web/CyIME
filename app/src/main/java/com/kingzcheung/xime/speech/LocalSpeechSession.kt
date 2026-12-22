@@ -201,6 +201,8 @@ internal class LocalSpeechSession(
     private val holdLateCorrections: Boolean = false,
     /** 说话人专注：返回 true 表示这段明显是旁人，整段丢弃不进文字。null = 不过滤。 */
     private val speakerIsOther: ((FloatArray) -> Boolean)? = null,
+    /** 排查日志里记的模型名（只记名字和数字，不记文字）。 */
+    private val diagnosticModel: String = "",
 ) : ResidentSession {
     // SenseVoice alone (no streaming or rolling preview, e.g. the 完整版 without Paraformer) keeps punctuation and gets
     // the same end-of-input re-read; its segments stay at the engine's 6 s so text still appears while speaking.
@@ -354,13 +356,22 @@ internal class LocalSpeechSession(
         // 第九版为绝不删字把有预览组合的过滤关了，旁人全进（12-21 实测没效果）；
         // 本人误判靠按住录声纹+多窗口中位数+阈值 0.38 压低，不再靠关过滤。
         val preview = if (engine.isStreaming) engine.finishStream() else ""
+        com.kingzcheung.xime.util.FileLogger.diagnostic("AsrDiag",
+            "segment id=$id model=$diagnosticModel segmentMs=${samples.size * 1000L / 16000} " +
+            "boundary=$boundary previewChars=${spokenUnits(preview)} streaming=${engine.isStreaming} " +
+            "refine=${engine.hasRefinement} speakerFilter=${speakerIsOther != null}")
         if (wholeSentenceActive && engine.isStreaming) previewEnds.add(sessionSamples to preview)
         if (engine.isStreaming) publish(id, preview, boundary, confirmed = !engine.hasRefinement)
         // 整句定稿: the end-of-input re-read covers the last sentence, so the stop region is not decoded twice
         // (saves up to one 30 s decode of waiting). If the re-read is cancelled or over budget, its preview stays.
         // Without a streaming preview there is nothing to keep, so the stop region is still decoded.
         if (wholeSentenceActive && engine.isStreaming && boundary == SpeechBoundary.STOP && !sessionOverflow
-            && speakerIsOther == null) return
+            && speakerIsOther == null) {
+            com.kingzcheung.xime.util.FileLogger.diagnostic("AsrDiag",
+                "segment id=$id model=$diagnosticModel filtered=false refineSkipped=whole-stop " +
+                "previewChars=${spokenUnits(preview)}")
+            return
+        }
         if (engine.hasRefinement || !engine.isStreaming || speakerIsOther != null) {
             synchronized(outputLock) { pending.add(id) }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(decodeTimeoutMs)
@@ -371,6 +382,9 @@ internal class LocalSpeechSession(
                         // 声纹判定在定稿线程做，不堵录音线程；旁人段不进最终文字。
                         if (speakerIsOther?.invoke(samples) == true) {
                             filteredOtherSegments++
+                            com.kingzcheung.xime.util.FileLogger.diagnostic("AsrDiag",
+                                "segment id=$id model=$diagnosticModel filtered=true " +
+                                "previewChars=${spokenUnits(preview)} droppedChars=${spokenUnits(preview)}")
                             synchronized(outputLock) {
                                 pending.remove(id)
                                 held.remove(id)
@@ -386,6 +400,12 @@ internal class LocalSpeechSession(
                         val text = if (!engine.isStreaming) second
                             else if (secondPassLostText(preview, second)) preview
                             else restoreLostEnds(preview, second)
+                        com.kingzcheung.xime.util.FileLogger.diagnostic("AsrDiag",
+                            "segment id=$id model=$diagnosticModel filtered=false " +
+                            "previewChars=${spokenUnits(preview)} refinedChars=${spokenUnits(second)} " +
+                            "chosenChars=${spokenUnits(text)} " +
+                            "lostChars=${(spokenUnits(preview) - spokenUnits(text)).coerceAtLeast(0)} " +
+                            "secondLost=${engine.isStreaming && secondPassLostText(preview, second)}")
                         check(System.nanoTime() < deadline) { "离线识别超时" }
                         synchronized(outputLock) {
                             pending.remove(id)
@@ -513,6 +533,10 @@ internal class LocalSpeechSession(
         // 只记走了哪条路和耗时，不记文字。整句没用上时，最后一句留的是边说边出的预览（离线定稿没跑），平板慢时会这样。
         android.util.Log.i("CyIME-AsrTiming", "finish whole=$wholeSentenceActive outcome=$wholeOutcome " +
             "audio=${sessionSamples / 16000}s streaming=${engine.isStreaming} refine=${engine.hasRefinement}")
+        com.kingzcheung.xime.util.FileLogger.diagnostic("AsrDiag",
+            "finish model=$diagnosticModel whole=$wholeSentenceActive outcome=$wholeOutcome " +
+            "audioMs=${sessionSamples * 1000L / 16000} filteredSegments=$filteredOtherSegments " +
+            "heardSpeech=$heardSpeech")
         synchronized(outputLock) {
             if (!drained || !refined) {
                 pending.forEach { transcript.update(it, "", ended[it]) }

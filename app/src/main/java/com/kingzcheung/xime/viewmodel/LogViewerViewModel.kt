@@ -60,6 +60,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
     }
     
     fun loadLogFiles() {
+        FileLogger.flushNow() // 导出/查看前刷盘，最后一行排查日志不能漏
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMsg = null) }
             
@@ -176,6 +177,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun shareLogFile(file: File) {
+        FileLogger.flushNow()
         viewModelScope.launch {
             try {
                 val uri = FileProvider.getUriForFile(
@@ -196,6 +198,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
     }
     
     fun saveToDownloads(file: File) {
+        FileLogger.flushNow()
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {

@@ -37,8 +37,8 @@ object FileLogger {
     @Volatile
     var fileHeader: String = ""
 
-    /** 调试日志总开关：同时控制 v/d/i 级 logcat 和文件日志。
-     * 默认关闭；仅 Debug 构建可启用，警告/错误始终保留。 */
+    /** 用户「记录日志」开关：普通 v/d/i 仍只在 Debug 构建写；[diagnostic] 排查日志
+     * 在正式包也写（只许记模型/时长/相似度/字数等数字，绝不记识别文字）。默认关闭。 */
     @Volatile
     private var verboseLoggingEnabled = false
     
@@ -157,6 +157,27 @@ object FileLogger {
     fun isVerboseLoggingEnabled(): Boolean = debugVerbose() || FeedbackRecorder.capturing
 
     private fun debugVerbose(): Boolean = BuildConfig.DEBUG && verboseLoggingEnabled
+
+    /** 开关是否打开（不看构建类型）；排查日志与跨进程同步用。 */
+    fun isDiagnosticLoggingEnabled(): Boolean = verboseLoggingEnabled
+
+    /**
+     * 第二十版排查日志：用户开「记录日志」后正式包也落盘。
+     * 第十九版把声纹判定写成普通 i 级，正式包被 debugVerbose() 挡掉，导出只有设备信息。
+     * 这里单独开一条通道，但调用方只能传数字/模型名/开关状态，不能传用户文字。
+     * 每行同步刷盘，识别完立刻导出也不会漏最后一行。
+     */
+    fun diagnostic(tag: String, message: String) {
+        if (!verboseLoggingEnabled || !isInitialized) return
+        Log.i(tag, message)
+        // 直接同步写，不进队列：识别完立刻导出时，后台 flusher 还没写的批次也不能漏掉这一行。
+        try {
+            val line = "${dateFormat.format(LocalDateTime.now())} [I] $tag: $message\n"
+            synchronized(writeLock) { writer?.write(line); writer?.flush() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write diagnostic log", e)
+        }
+    }
 
     private fun verbose(level: Char, tag: String, message: String) {
         if (debugVerbose()) {

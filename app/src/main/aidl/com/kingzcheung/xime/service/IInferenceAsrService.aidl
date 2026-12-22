@@ -23,6 +23,8 @@ interface IInferenceAsrService {
     boolean startAsrForLanguage(String modelId, String languageId, IInferenceAsrCallback callback);
     /** Opt-in: save received PCM and recognition timeline to the app's own speech_tuning folder. */
     oneway void setSaveTuningAudio(boolean enabled);
+    /** 「记录日志」开关同步到 :asr 进程（设置在主进程改，跨进程 SharedPreferences 不可靠）。 */
+    oneway void setDiagnosticLogging(boolean enabled);
     /**
      * 语音内存阶梯：空闲 refinerIdleSeconds 秒后只释放第二遍（SenseVoice），
      * 空闲 engineIdleSeconds 秒后释放全部模型。0 表示永不释放这一级。

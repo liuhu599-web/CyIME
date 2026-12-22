@@ -194,6 +194,7 @@ class OfflineAsrBackend(
                 }
                 client.setKeepModelAlive(SettingsPreferences.isSttKeepEngineAlive(context))
                 client.setSaveTuningAudio(SettingsPreferences.isSttDebugRecord(context))
+                client.setDiagnosticLogging(SettingsPreferences.isVerboseLoggingEnabled(context))
                 client.setWholeSentenceFinal(wholeSentence)
                 client.setWholeSentenceFinalizer(finalizer)
                 client.startAsr(selection.mode, asrCallback, language).also { if (!it) problem = client.startProblem }

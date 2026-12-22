@@ -1028,7 +1028,7 @@ object SettingsPreferences {
 
     /** 上次完成 rime assets 同步的 versionCode（0 表示从未同步）。 */
 
-    /** 调试 verbose 日志总开关（仅 Debug 构建生效，Release 恒关闭）。 */
+    /** 「记录日志」开关：排查日志（数字）在正式包也写；普通调试日志仍仅 Debug 构建。 */
     fun isVerboseLoggingEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_VERBOSE_LOGGING, false)
     }

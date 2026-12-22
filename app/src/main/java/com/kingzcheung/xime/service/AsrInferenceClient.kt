@@ -315,6 +315,13 @@ class AsrInferenceClient(
         } catch (_: Exception) {}
     }
 
+    /** 同步「记录日志」开关到 :asr；每次会话开始前发，正式包排查日志靠它。 */
+    suspend fun setDiagnosticLogging(enabled: Boolean) {
+        try {
+            requireService().setDiagnosticLogging(enabled)
+        } catch (_: Exception) {}
+    }
+
     /** 同步「整句定稿用哪个模型」；下一次录音开始时生效。 */
     suspend fun setWholeSentenceFinalizer(modelId: String) {
         try {

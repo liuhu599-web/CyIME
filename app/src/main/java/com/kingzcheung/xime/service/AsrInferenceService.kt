@@ -216,9 +216,12 @@ class AsrInferenceService : Service() {
                             // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
                             android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
                                 "median=${focus.medianSimilarity(self, embeddings)} other=$other")
-                            // 第十九版：声纹判定进文件日志，查看/导出日志能排查识别丢字（只记数字不记文字）。
-                            FileLogger.i("SpeakerFocus", "segmentSec=${samples.size / 16000} " +
-                                "median=${focus.medianSimilarity(self, embeddings)} other=$other")
+                            // 第二十版：声纹判定走排查日志通道，正式包开开关就落盘（只记数字不记文字）。
+                            val best = embeddings.maxOfOrNull { focus.cosine(self, it) }
+                            FileLogger.diagnostic("SpeakerFocus",
+                                "model=${selection.mode} segmentMs=${samples.size * 1000L / 16000} " +
+                                "windows=${embeddings.size} median=${focus.medianSimilarity(self, embeddings)} " +
+                                "best=$best filtered=$other")
                             other
                         }
                     })
@@ -251,12 +254,18 @@ class AsrInferenceService : Service() {
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,
                         // 极速版：接着说话时不回头改上一段，结束时一起改。
-                        holdLateCorrections = true) },
+                        holdLateCorrections = true,
+                        diagnosticModel = selection.mode) },
                     owner = callback.asBinder(), isActive = { generation.get() == token })
                 val readyAt = SystemClock.elapsedRealtime()
                 val modelState = if (constructed) "loaded" else if (ready) "resident" else "superseded"
                 android.util.Log.i("CyIME-AsrTiming", "start ready=$ready model=$modelState modelMs=$modelLoadMs " +
                     "totalMs=${readyAt - startedAt} mode=${selection.mode}")
+                FileLogger.diagnostic("AsrDiag", "start ready=$ready model=${selection.mode} state=$modelState " +
+                    "speakerFocus=${speakerFilter != null} " +
+                    "selectionMs=${selectedAt - startedAt} modelMs=$modelLoadMs " +
+                    "sessionWaitMs=${readyAt - selectedAt - modelLoadMs} totalMs=${readyAt - startedAt} " +
+                    "whole=$wholeSentence xasr=${selection.finalizerDir != null} lang=${selection.recognitionLanguage}")
                 FileLogger.i("AsrInferenceService", "start ready=$ready model=$modelState " +
                     "selectionMs=${selectedAt - startedAt} modelMs=$modelLoadMs " +
                     "sessionWaitMs=${readyAt - selectedAt - modelLoadMs} totalMs=${readyAt - startedAt} " +
@@ -290,6 +299,7 @@ class AsrInferenceService : Service() {
                 lastDictation?.let { com.kingzcheung.xime.speech.OptimizedEncoder.prepareLater(this@AsrInferenceService, it) }
             } ?: ""
             recorders.remove(session)?.close("stop", text)
+            FileLogger.diagnostic("AsrDiag", "stop finalChars=${text.count { it.isLetterOrDigit() }}")
             resumeHeldCaption()
             return text
         }
@@ -313,6 +323,10 @@ class AsrInferenceService : Service() {
         }
         override fun setSaveTuningAudio(enabled: Boolean) {
             saveTuningAudio = enabled
+        }
+        override fun setDiagnosticLogging(enabled: Boolean) {
+            FileLogger.setVerboseLoggingEnabled(enabled)
+            if (enabled) FileLogger.diagnostic("AsrDiag", "diagnostic logging on")
         }
         override fun setWholeSentenceFinal(enabled: Boolean) {
             wholeSentenceFinal = enabled

@@ -219,6 +219,8 @@ fun SpeechToTextSettingsContent(
                         logEnabled = it
                         SettingsPreferences.setVerboseLoggingEnabled(context, it)
                         com.kingzcheung.xime.util.FileLogger.setVerboseLoggingEnabled(it)
+                        if (it) com.kingzcheung.xime.util.FileLogger.diagnostic(
+                            "AsrDiag", "diagnostic logging on (settings)")
                     })
                 SettingsItem(icon = Icons.TwoTone.Tune, title = "查看导出日志",
                     subtitle = "识别丢字、声纹过滤的判定记录都在这里，可导出发给助手排查",

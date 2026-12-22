@@ -3,6 +3,8 @@ package com.kingzcheung.xime.util
 import com.kingzcheung.xime.BuildConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FileLoggerTest {
@@ -22,6 +24,14 @@ class FileLoggerTest {
             }
         }
         assertEquals(0, evaluations)
+    }
+
+    @Test fun diagnosticGateFollowsToggleInAnyBuild() {
+        // 第二十版：正式包开「记录日志」排查日志也要写，门槛不能再看 BuildConfig.DEBUG。
+        FileLogger.setVerboseLoggingEnabled(true)
+        assertTrue(FileLogger.isDiagnosticLoggingEnabled())
+        FileLogger.setVerboseLoggingEnabled(false)
+        assertFalse(FileLogger.isDiagnosticLoggingEnabled())
     }
 
     @Test fun explicitEnableEvaluatesMessagesOnlyInDebugBuilds() {
