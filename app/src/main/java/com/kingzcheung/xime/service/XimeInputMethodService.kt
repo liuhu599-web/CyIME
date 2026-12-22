@@ -6843,6 +6843,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         window.window?.decorView?.requestApplyInsets()
         installImeSideInsetsHook()
         if (::keyboardContainer.isInitialized) keyboardContainer.requestLayout()
+        // 第十六版：编辑框双击展开键盘没有提示（用户实测）。读屏模式下键盘弹出主动朗读，
+        // 延迟 300ms 避开编辑框本身的朗读，听见提示就知道键盘出来了。
+        if (SettingsPreferences.isScreenReaderTyping(this) && ::keyboardContainer.isInitialized) {
+            mainHandler.postDelayed({
+                if (imeWindowShown) keyboardContainer.announceForAccessibility("键盘已展开")
+            }, 300)
+        }
         inputStallWatchdog?.start()
         HeapReclaim.onKeyboardShown()
         CpuUsageLog.onKeyboardShown(this)
