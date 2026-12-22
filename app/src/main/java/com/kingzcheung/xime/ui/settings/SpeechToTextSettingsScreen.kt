@@ -210,6 +210,16 @@ fun SpeechToTextSettingsContent(
 
             // 第十九版排查日志：识别丢字、声纹过滤判定都在日志里，可查看导出发给助手。
             SettingsSection(title = "排查日志") {
+                // 日志开关（第十九版用户定）：测试排查时开，平时关着省电不写日志。
+                var logEnabled by remember {
+                    mutableStateOf(SettingsPreferences.isVerboseLoggingEnabled(context)) }
+                SettingsToggleItem(icon = Icons.TwoTone.Tune, title = "记录日志",
+                    subtitle = "测试排查识别丢字时打开，平时关着",
+                    checked = logEnabled, onCheckedChange = {
+                        logEnabled = it
+                        SettingsPreferences.setVerboseLoggingEnabled(context, it)
+                        com.kingzcheung.xime.util.FileLogger.setVerboseLoggingEnabled(it)
+                    })
                 SettingsItem(icon = Icons.TwoTone.Tune, title = "查看导出日志",
                     subtitle = "识别丢字、声纹过滤的判定记录都在这里，可导出发给助手排查",
                     onClick = onNavigateToLogViewer)
