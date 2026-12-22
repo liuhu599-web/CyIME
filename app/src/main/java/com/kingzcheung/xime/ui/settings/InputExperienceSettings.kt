@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
@@ -661,7 +664,8 @@ internal fun SpeakerFocusSettings() {
     var speakerStatus by remember { mutableStateOf(speakerFocusStatus(context)) }
     fun updateStatus(msg: String) {
         speakerStatus = msg
-        if (msg.contains("录制已完成")) view.announceForAccessibility(msg)
+        // 第十七版：提示、失败、完成都主动朗读，只靠状态行实时区域读屏不一定念。
+        view.announceForAccessibility(msg)
     }
     Row(Modifier.settingsSearchAnchor("说话人专注声纹识别", bleed = 16.dp, bleedVertical = 6.dp)
         .fillMaxWidth()
@@ -687,8 +691,11 @@ internal fun SpeakerFocusSettings() {
     val speakerModelReady = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context) ||
         speakerFocusStatus(context).contains("已下载") ||
         speakerFocusStatus(context).contains("已内置")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = !speakerModelReady && !speakerDownloading, onClick = {
+    // 第十七版：三个按钮原来挤一行，录声纹和删除都点不中。改竖排全宽，
+    // 录声纹大按钮放底部（删除在它下面一行全宽带文字标签）。
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Button(modifier = Modifier.fillMaxWidth().height(52.dp),
+            enabled = !speakerModelReady && !speakerDownloading, onClick = {
             val model = com.kingzcheung.xime.model.ModelManager.getModel(
                 com.kingzcheung.xime.model.BuiltinModelCatalog.SPEAKER_MODEL)
             if (model == null) {
@@ -727,11 +734,24 @@ internal fun SpeakerFocusSettings() {
             VoiceprintHoldRecorder(context) { msg -> updateStatus(msg) }
         }
         Box(
-            Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
-                .semantics { contentDescription = "双击长按录本人声纹。先点一下，再按住不放，震动后读这段话，读满十秒最准：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。松手结束" }
+            Modifier.fillMaxWidth().height(84.dp)
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                .semantics {
+                    contentDescription = "双击长按录本人声纹按钮。像微信一样双击长按开始录，震动后读这段话，读满十秒最准：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。读完松手结束，满十二秒自动结束保存"
+                    role = Role.Button
+                    // 第十七版：读屏双击长按走无障碍长按动作。第十六版只有触摸
+                    // pointerInput，天坦双击长按被读屏手势吃掉、按住没反应。
+                    // 长按动作没有松手事件，录满 12 秒自动停并保存；录制中双击提前结束。
+                    onClick("录声纹提示") {
+                        if (holdRecorder.isRecording()) holdRecorder.stop()
+                        else updateStatus("双击长按录声纹按钮开始录，震动后读满十秒，松手结束")
+                        true
+                    }
+                    onLongClick("开始录声纹") { holdRecorder.start(autoStopSeconds = 12); true }
+                }
                 .pointerInput(holdRecorder) {
-                    // 第十六版防误触：双击长按才录——先点一下（只提示不录），
-                    // 1 秒内再按住才开始录，松手结束。摸到/误触一下不会把读屏声录进去。
+                    // 明眼人触摸：先点一下（只提示不录），2.5 秒内再按住才开始录，松手结束。
+                    // 第十七版手指滑出按钮不再停录（原来 Exit 就停，稍微一动就录太短没保存）。
                     var armedAt = 0L
                     var recordingHold = false
                     awaitPointerEventScope {
@@ -740,13 +760,13 @@ internal fun SpeakerFocusSettings() {
                             when (event.type) {
                                 PointerEventType.Press -> {
                                     val now = System.currentTimeMillis()
-                                    if (now - armedAt in 1..1000) {
+                                    if (now - armedAt in 1..2500) {
                                         recordingHold = true; armedAt = 0L; holdRecorder.start()
                                     }
                                 }
-                                PointerEventType.Release, PointerEventType.Exit -> {
+                                PointerEventType.Release -> {
                                     if (recordingHold) { recordingHold = false; holdRecorder.stop() }
-                                    else if (event.type == PointerEventType.Release) {
+                                    else {
                                         armedAt = System.currentTimeMillis()
                                         updateStatus("再按住录声纹按钮不放，震动后开始读，松手结束")
                                     }
@@ -755,13 +775,15 @@ internal fun SpeakerFocusSettings() {
                             }
                         }
                     }
-                }
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) { Text("双击长按录声纹", color = MaterialTheme.colorScheme.onPrimary) }
-        Button(onClick = {
+                },
+            contentAlignment = Alignment.Center
+        ) { Text("双击长按录声纹", color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.titleMedium) }
+        OutlinedButton(modifier = Modifier.fillMaxWidth().height(56.dp)
+            .semantics { contentDescription = "删除本人声纹按钮" }, onClick = {
             java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
             updateStatus("本人声纹已删除。" + speakerFocusStatus(context))
-        }) { Text("删除声纹") }
+        }) { Text("删除本人声纹") }
     }
 
 }
@@ -822,7 +844,7 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
     val bundled = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context)
     return when {
         !model.isFile && !bundled -> "声纹模型还没下载，先点下载声纹模型。"
-        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，双击长按录声纹按钮（先点一下，再按住不放），震动后读一段话，读满 10 秒最准，松手结束。"
+        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，双击长按底部录声纹大按钮，震动后读一段话，读满 10 秒最准，松手结束。"
         else -> "声纹模型已内置、本人声纹已录好，开关打开后生效。"
     }
 }
@@ -854,10 +876,12 @@ internal class VoiceprintHoldRecorder(
         }
     }
 
-    fun start() {
+    fun isRecording(): Boolean = recording
+
+    fun start(autoStopSeconds: Int = 0) {
         if (recording) return
         recording = true
-        thread = Thread { run() }.apply { isDaemon = true; start() }
+        thread = Thread { run(autoStopSeconds) }.apply { isDaemon = true; start() }
     }
 
     fun stop() {
@@ -865,7 +889,7 @@ internal class VoiceprintHoldRecorder(
         recording = false
     }
 
-    private fun run() {
+    private fun run(autoStopSeconds: Int = 0) {
         try {
             val model = com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(context)
             if (model == null || !model.isFile) {
@@ -884,7 +908,7 @@ internal class VoiceprintHoldRecorder(
             if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED) {
                 recorder.release(); recording = false; report("麦克风打不开，录声纹失败。"); return
             }
-            val maxSamples = rate * 15
+            val maxSamples = rate * if (autoStopSeconds > 0) autoStopSeconds else 15
             val samples = FloatArray(maxSamples)
             var filled = 0
             recorder.startRecording()
@@ -912,11 +936,17 @@ internal class VoiceprintHoldRecorder(
                 }
                 frameStart += 1600
             }
+            val totalSec = filled / rate
             val voicedSec = voiced.size / rate
-            if (voiced.size < rate * 5) {
-                report("录制已完成，但说话太短，有声部分不到 5 秒，声纹没保存。按住读满 10 秒最准，请重录。"); return
+            // 第十七版：录够时长必须保存。原来有声帧门槛太严，读满自动停了还报
+            // 「有声不到 5 秒」没保存。总时长够 8 秒就用丢开头后的整段音频算声纹；
+            // 有声够 3 秒也保存。只有真太短才不保存，并报清总时长和有声时长。
+            val useVoiced = voiced.size >= rate * 3
+            if (!useVoiced && filled < rate * 8) {
+                report("录制已完成，但说话太短，一共录了 $totalSec 秒、有声 $voicedSec 秒，声纹没保存。双击长按读满 10 秒最准，请重录。"); return
             }
-            val audio = FloatArray(voiced.size) { voiced[it] }
+            val audio = if (useVoiced) FloatArray(voiced.size) { voiced[it] }
+                else samples.copyOfRange(skip, filled)
             val extractor = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor(
                 config = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig(model = model.absolutePath, numThreads = 1))
             try {
@@ -942,13 +972,14 @@ internal class VoiceprintHoldRecorder(
                 val temp = java.io.File(dir, "self.f32.tmp")
                 temp.writeBytes(buffer.array())
                 temp.renameTo(java.io.File(dir, "self.f32"))
-                val rms = kotlin.math.sqrt(energy / maxOf(1, voiced.size))
+                val rms = if (useVoiced) kotlin.math.sqrt(energy / maxOf(1, voiced.size))
+                    else kotlin.math.sqrt(audio.fold(0.0) { acc, v -> acc + v * v } / maxOf(1, audio.size))
                 val quality = when {
                     voicedSec >= 9 && rms >= 0.02 -> "质量很好"
                     rms >= 0.01 -> "质量可以"
                     else -> "声音偏小，建议靠近手机重录一次更准"
                 }
-                report("录制已完成，本人声纹已保存，有声 $voicedSec 秒，$quality。打开说话人专注开关后，语音输入只认本人的声音。")
+                report("录制已完成，本人声纹已保存，一共录了 $totalSec 秒、有声 $voicedSec 秒，$quality。打开说话人专注开关后，语音输入只认本人的声音。")
             } finally { extractor.release() }
         } catch (e: Exception) {
             recording = false

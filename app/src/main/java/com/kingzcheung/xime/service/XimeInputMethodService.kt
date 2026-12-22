@@ -6822,6 +6822,30 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         else decor.post { imeSideInsetsHook.install(decor) }
     }
 
+    /** 当前键盘状态一句话，展开时直接朗读这个，不加「键盘已展开」。 */
+    private fun currentKeyboardStateLabel(): String {
+        fun label(page: com.kingzcheung.xime.keyboard.KeyboardPage): String = when (page) {
+            is com.kingzcheung.xime.keyboard.KeyboardPage.Panel -> when (page.type) {
+                com.kingzcheung.xime.keyboard.PanelType.NUMBER -> "数字键盘"
+                com.kingzcheung.xime.keyboard.PanelType.COMMON_SYMBOL -> "符号键盘"
+            }
+            is com.kingzcheung.xime.keyboard.KeyboardPage.Main -> when (page.type) {
+                com.kingzcheung.xime.keyboard.MainType.VOICE -> "语音键盘"
+                com.kingzcheung.xime.keyboard.MainType.HANDWRITING -> "手写键盘"
+                com.kingzcheung.xime.keyboard.MainType.STROKE -> "笔画键盘"
+                com.kingzcheung.xime.keyboard.MainType.FULL ->
+                    if (uiState.value.isAsciiMode) "英文键盘" else "26键拼音"
+            }
+            is com.kingzcheung.xime.keyboard.KeyboardPage.Overlay -> when (page.route) {
+                com.kingzcheung.xime.keyboard.OverlayRoute.Symbol -> "符号键盘"
+                is com.kingzcheung.xime.keyboard.OverlayRoute.Clipboard -> "剪贴板"
+                com.kingzcheung.xime.keyboard.OverlayRoute.Edit -> "编辑键盘"
+                else -> label(page.behind)
+            }
+        }
+        return label(keyboardViewModel.page.value)
+    }
+
     override fun onWindowShown() {
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onWindowShown", prepareBeforeShow = true)) {
             super.onWindowShown()
@@ -6843,11 +6867,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         window.window?.decorView?.requestApplyInsets()
         installImeSideInsetsHook()
         if (::keyboardContainer.isInitialized) keyboardContainer.requestLayout()
-        // 第十六版：编辑框双击展开键盘没有提示（用户实测）。读屏模式下键盘弹出主动朗读，
-        // 延迟 300ms 避开编辑框本身的朗读，听见提示就知道键盘出来了。
+        // 第十七版：展开不念「键盘已展开」，直接念当前状态（26键拼音/英文键盘/数字键盘等）。
+        // 延迟 300ms 避开编辑框本身的朗读，状态以延迟后实际页面为准。
         if (SettingsPreferences.isScreenReaderTyping(this) && ::keyboardContainer.isInitialized) {
             mainHandler.postDelayed({
-                if (imeWindowShown) keyboardContainer.announceForAccessibility("键盘已展开，26键拼音")
+                if (imeWindowShown) keyboardContainer.announceForAccessibility(currentKeyboardStateLabel())
             }, 300)
         }
         inputStallWatchdog?.start()
