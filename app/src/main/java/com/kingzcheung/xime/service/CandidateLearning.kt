@@ -40,7 +40,7 @@ internal object CandidateLearning {
         keys.forEach { k -> map[k to word] = (map[k to word] ?: 0) + 1 }
         write(context, map)
         com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-            "record code=$c wordLen=${word.length} count=${map[c to word]}")
+            "record code=$c word=$word wordLen=${word.length} count=${map[c to word]}")
     }
 
     /**
@@ -55,7 +55,7 @@ internal object CandidateLearning {
         }.getOrNull()
         if (!code.isNullOrEmpty()) record(context, code, word)
         else com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-            "recordAssociation noPinyin wordLen=${word.length}")
+            "recordAssociation noPinyin word=$word wordLen=${word.length}")
     }
 
     /** 读音表条目（如 tian1、xing2/hang2）拼全拼码：取第一个读音、去声调数字。 */
@@ -69,13 +69,27 @@ internal object CandidateLearning {
     }
 
     /** 这个码学到的最常用词（2 次以上）；不在当前候选页时注入第一位，见变换层。 */
+    /**
+     * 编码与学习记录是否对应（第二十一版深查）：以前单字首字母无条件匹配，
+     * 打 sb/shib（两个音节）也把学过的「是」注入第一位，朗读的还是第一个音节候选。
+     * 现在只认：编码完全相同；或单字全拼还没打完（ti 是 tian 的前缀且带元音）。
+     * 多字词只认完整编码（全拼或首字母串），不提前注入。
+     */
+    internal fun codeMatches(keyCode: String, word: String, code: String): Boolean {
+        val c = code.lowercase().filter { it in 'a'..'z' }
+        if (c.isEmpty()) return false
+        if (keyCode == c) return true
+        return word.length == 1 && c.length >= 2 && keyCode.length > c.length &&
+            keyCode.startsWith(c) && c.any { it in "aeiou" }
+    }
+
     fun topLearned(counts: Map<Pair<String, String>, Int>, code: String,
                    exclude: Set<String>): String? {
         val c = code.lowercase().filter { it in 'a'..'z' }
         if (c.isEmpty()) return null
         return counts.entries
             .filter { (key, n) -> n >= 2 && key.second !in exclude &&
-                (key.first == c || key.second.length == 1 && key.first == c.take(1)) }
+                codeMatches(key.first, key.second, c) }
             .maxWithOrNull(compareBy({ it.value }, { it.key.first.length }))
             ?.key?.second
     }
@@ -92,6 +106,18 @@ internal object CandidateLearning {
         if (once.isNotEmpty()) { rest.removeAll(once); rest.addAll(minOf(2, rest.size), once) }
         val order = top + rest
         return order.map { words[it] }
+    }
+
+    /** 删除全部候选次数（第二十一版：删除/新建自学习词库）。 */
+    fun clear(context: Context) {
+        runCatching { File(context.filesDir, FILE).delete() }
+        cache = null
+    }
+
+    /** 导入替换：先清空旧次数，再写入导入的。 */
+    fun replaceCounts(context: Context, entries: List<Triple<String, String, Int>>) {
+        clear(context)
+        if (entries.isNotEmpty()) write(context, entries.associate { (it.first to it.second) to it.third })
     }
 
     fun importCounts(context: Context, entries: List<Triple<String, String, Int>>) {
@@ -119,9 +145,9 @@ internal object CandidateLearning {
 
     fun score(counts: Map<Pair<String, String>, Int>, code: String, word: String): Int {
         val c = code.lowercase().filter { it in 'a'..'z' }
-        var s = counts[c to word] ?: 0
-        if (word.length == 1 && c.length > 1) s = maxOf(s, counts[c.take(1) to word] ?: 0)
-        return s
+        if (c.isEmpty()) return 0
+        return counts.entries.filter { it.key.second == word && codeMatches(it.key.first, word, c) }
+            .maxOfOrNull { it.value } ?: 0
     }
 
     /** 重排下标：2 次以上置顶（次数多在前），1 次提前到第 3 位。返回新顺序的原下标。 */

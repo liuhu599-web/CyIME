@@ -17,6 +17,22 @@ internal object VoiceSelfLearn {
     /** 语音上屏后多久内选的词算纠错。 */
     const val WINDOW_MS = 10 * 60 * 1000L
     private const val MAX_CORRECTIONS = 500
+    /**
+     * 高频常用单字（第二十一版防污染）：这类字做错词全局替换极危险——
+     * 学到「是→自」后每次说「是」都被换成「自」。单字对错词在表里一律不学、
+     * 不导入、已学到的也不再应用；「制→字」「闻→纹」这类少见错字照常生效。
+     */
+    private const val COMMON_SINGLE = "是自的了和在有我你他她它这那不也就都还很把被让给对从到为与及或但如果因为所以可以没有一个上中下里后前时年人大小多少好来去说看听想知道吗呢吧啊呀哦嗯么什怎哪谁几多很更最太真假新旧长短高低快慢早晚今明昨天日月年"
+    internal fun safePair(pair: Pair<String, String>): Boolean =
+        pair.first != pair.second &&
+            !(pair.first.length == 1 && pair.first[0] in COMMON_SINGLE) &&
+            !(pair.second.length == 1 && pair.second[0] in COMMON_SINGLE && pair.first.length == 1 &&
+                pair.first[0] in COMMON_SINGLE)
+    /** 互逆对（是→自 与 自→是 同时存在）是污染回路，两条都丢。 */
+    internal fun safePairs(pairs: List<Pair<String, String>>): List<Pair<String, String>> {
+        val set = pairs.toSet()
+        return pairs.filter { safePair(it) && (it.second to it.first) !in set }
+    }
 
     @Volatile private var lastVoiceText: String = ""
     @Volatile private var lastVoiceAtMs: Long = 0L
@@ -70,6 +86,7 @@ internal object VoiceSelfLearn {
         if (wrong.length !in 1..VoiceWords.MAX_CHARS || wrong.length != correct.length) return null
         if (wrong == correct || !correct.all { it in '㐀'..'鿿' }) return null
         if (wrong !in voiceText) return null
+        if (!safePair(wrong to correct)) return null
         return wrong to correct
     }
 
@@ -143,6 +160,7 @@ internal object VoiceSelfLearn {
     fun importPair(context: Context, pair: Pair<String, String>) = writePair(context, pair)
 
     private fun writePair(context: Context, pair: Pair<String, String>) {
+        if (!safePair(pair)) return
         val file = File(context.filesDir, PAIRS_FILE)
         file.parentFile?.mkdirs()
         val existing = pairs(context).filter { it.first != pair.first }
@@ -155,7 +173,8 @@ internal object VoiceSelfLearn {
 
     fun pairs(context: Context): List<Pair<String, String>> = runCatching {
         File(context.filesDir, PAIRS_FILE).takeIf { it.isFile }
-            ?.readLines(Charsets.UTF_8)?.mapNotNull { VoiceCorrections.parseLine(it) }.orEmpty()
+            ?.readLines(Charsets.UTF_8)?.mapNotNull { VoiceCorrections.parseLine(it) }
+            ?.let { safePairs(it) }.orEmpty()
     }.getOrDefault(emptyList())
 
     @Volatile private var pairsCache: Pair<String, VoiceCorrections>? = null
@@ -165,10 +184,9 @@ internal object VoiceSelfLearn {
         val file = File(context.filesDir, PAIRS_FILE)
         val key = "${file.length()}:${file.lastModified()}"
         pairsCache?.let { if (it.first == key) return it.second }
-        val rules = if (file.isFile) runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("") else ""
-        // 第十八版：单字对也生效。用户只删一个错字选对（如「制」→「字」）是明确纠错，
-        // 第十六版把单字对全滤掉等于学了不用。错字本身少见，全局替换风险可控。
-        val safe = rules
+        // 第十八版单字对生效（制→字），第二十一版加防污染：高频常用单字错词
+        // （是→自）与互逆对一律不应用，旧词库里已有也立刻失效。
+        val safe = safePairs(pairs(context)).joinToString("\n") { "${it.first}\t${it.second}" }
         return VoiceCorrections.parse(safe).also { pairsCache = key to it }
     }
 
@@ -190,7 +208,7 @@ internal object VoiceSelfLearn {
             .mapNotNull { VoiceCorrections.parseLine(it) }
             .filter { (wrong, right) -> wrong.length in 1..VoiceWords.MAX_CHARS &&
                 wrong.all { c -> c in '㐀'..'鿿' } && right.all { c -> c in '㐀'..'鿿' } }
-            .distinctBy { it.first }.take(MAX_CORRECTIONS).toList()
+            .distinctBy { it.first }.let { safePairs(it) }.take(MAX_CORRECTIONS).toList()
 
     /** 导入合并：新词在前，写回词库并置顶语音热词。返回导入词数。 */
     fun importWords(context: Context, words: List<String>): Int {
@@ -202,6 +220,21 @@ internal object VoiceSelfLearn {
         temp.writeText(merged.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
         if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
         return words.size
+    }
+
+    /** 删除全部自学习词库（词、错正对；第二十一版用户定，可删后新建重新学）。 */
+    fun clearAll(context: Context) {
+        runCatching { File(context.filesDir, CORRECTIONS_FILE).delete() }
+        runCatching { File(context.filesDir, PAIRS_FILE).delete() }
+        pairsCache = null
+        lastVoiceText = ""; deletedText = ""; pendingCorrect = ""; pendingSingle = ""
+    }
+
+    /** 导入替换：清空旧词库后只写入导入的词与对（干净词库导入不再被旧污染合并回来）。 */
+    fun replaceAll(context: Context, words: List<String>, pairs: List<Pair<String, String>>) {
+        clearAll(context)
+        if (words.isNotEmpty()) importWords(context, words)
+        safePairs(pairs).forEach { writePair(context, it) }
     }
 
     fun corrections(context: Context): List<String> = runCatching {

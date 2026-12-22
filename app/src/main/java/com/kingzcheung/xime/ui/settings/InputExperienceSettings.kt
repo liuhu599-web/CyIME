@@ -597,6 +597,19 @@ internal fun InputExperienceSettings(
 
                 // 自学习词库导出/导入：一行一个词的文本文件，用久了可以给别人用，别人导入同样生效。
                 var lexiconStatus by remember { mutableStateOf("") }
+                // 第二十一版：导入替换可选（默认替换，干净词库导入不再被旧污染合并回来）、
+                // 删除自学习词库、新建空词库重新学习。没词库时不显示删除（没可删对象）。
+                var lexiconReplace by remember { mutableStateOf(true) }
+                var lexiconConfirmDelete by remember { mutableStateOf(false) }
+                var lexiconCount by remember { mutableStateOf(
+                    com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
+                    com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
+                    com.kingzcheung.xime.service.CandidateLearning.counts(context).size) }
+                fun refreshLexiconCount() {
+                    lexiconCount = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
+                        com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
+                        com.kingzcheung.xime.service.CandidateLearning.counts(context).size
+                }
                 val lexiconExport = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("text/plain")) { uri ->
                     if (uri != null) {
@@ -621,12 +634,22 @@ internal fun InputExperienceSettings(
                                 it.readBytes().toString(Charsets.UTF_8)
                             }.orEmpty()
                             val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
-                            com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
-                                .forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
-                            com.kingzcheung.xime.service.CandidateLearning.importCounts(context,
-                                com.kingzcheung.xime.service.CandidateLearning.parseImport(text))
-                            com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
-                        }.onSuccess { lexiconStatus = "自学习词库已导入 $it 个词，语音和拼音候选都会参考" }
+                            val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
+                            val cand = com.kingzcheung.xime.service.CandidateLearning.parseImport(text)
+                            if (lexiconReplace && (words.isNotEmpty() || pairs.isNotEmpty() || cand.isNotEmpty())) {
+                                com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, words, pairs)
+                                com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, cand)
+                            } else {
+                                pairs.forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
+                                com.kingzcheung.xime.service.CandidateLearning.importCounts(context, cand)
+                                com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
+                            }
+                            words.size
+                        }.onSuccess {
+                            lexiconStatus = "自学习词库已导入 $it 个词" +
+                                if (lexiconReplace) "，已替换旧词库" else "，已合并到旧词库"
+                            refreshLexiconCount()
+                        }
                             .onFailure { lexiconStatus = "导入失败：${it.message}" }
                     }
                 }
@@ -636,10 +659,43 @@ internal fun InputExperienceSettings(
                     Text("语音改错学到的词都在这里，一行一个词的文本文件，可以导出给别人，别人导入同样能用。$lexiconStatus",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { lexiconExport.launch("CyIME读屏版-自学习词库.txt") }) { Text("导出自学习词库") }
-                        Button(onClick = { lexiconImport.launch(arrayOf("text/plain", "*/*")) }) { Text("导入自学习词库") }
+                    Row(Modifier.fillMaxWidth().toggleable(value = lexiconReplace, role = Role.Switch) {
+                        lexiconReplace = it
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("导入时替换旧词库", style = MaterialTheme.typography.titleSmall)
+                            Text("开着导入干净词库会清掉旧的污染词；关掉是合并", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = lexiconReplace, onCheckedChange = null)
                     }
+                    Button(onClick = { lexiconExport.launch("CyIME读屏版-自学习词库.txt") },
+                        modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导出自学习词库") }
+                    Button(onClick = { lexiconImport.launch(arrayOf("text/plain", "*/*")) },
+                        modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导入自学习词库") }
+                    if (lexiconCount > 0) {
+                        Button(onClick = {
+                            if (!lexiconConfirmDelete) {
+                                lexiconConfirmDelete = true
+                                lexiconStatus = "再点一次确认删除全部自学习词库"
+                            } else {
+                                com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
+                                com.kingzcheung.xime.service.CandidateLearning.clear(context)
+                                lexiconConfirmDelete = false
+                                lexiconStatus = "自学习词库已删除"
+                                refreshLexiconCount()
+                            }
+                        }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                            Text(if (lexiconConfirmDelete) "确认删除自学习词库" else "删除自学习词库")
+                        }
+                    }
+                    Button(onClick = {
+                        com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
+                        com.kingzcheung.xime.service.CandidateLearning.clear(context)
+                        lexiconConfirmDelete = false
+                        lexiconStatus = "已新建空学习词库，之后改错和选词重新学习，自己打进去的词一行一个导入也会进热词"
+                        refreshLexiconCount()
+                    }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("新建学习词库") }
                 }
             }
             }

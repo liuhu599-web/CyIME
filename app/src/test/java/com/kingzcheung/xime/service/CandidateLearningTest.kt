@@ -25,6 +25,18 @@ class CandidateLearningTest {
         assertEquals(null, CandidateLearning.topLearned(counts, "tian", setOf("天", "田")))
         assertEquals("天", CandidateLearning.topLearned(counts, "t", setOf("他")))
     }
+    @Test fun singleCharInitialDoesNotPolluteTwoSyllables() {
+        // 第二十一版用户日志：s 是学了 6 次，打 sb/shib 不许把「是」注入第一位。
+        val counts = mapOf(("s" to "是") to 6, ("shi" to "是") to 1, ("sbs" to "是不是") to 4)
+        assertEquals(null, CandidateLearning.topLearned(counts, "sb", emptySet()))
+        assertEquals(null, CandidateLearning.topLearned(counts, "shib", emptySet()))
+        assertEquals("是不是", CandidateLearning.topLearned(counts, "sbs", emptySet()))
+        assertEquals("是", CandidateLearning.topLearned(counts, "s", emptySet()))
+        assertEquals(0, CandidateLearning.score(counts, "sb", "是"))
+        // 打 shi 仍参考 shi 的次数；打 ti 参考 tian 全拼前缀。
+        val tian = mapOf(("tian" to "天") to 5, ("t" to "天") to 5)
+        assertEquals("天", CandidateLearning.topLearned(tian, "ti", emptySet()))
+    }
     @Test fun associationCountsAndReorder() {
         assertEquals("tiantan", CandidateLearning.pinyinCode(listOf("tian1", "tan3")))
         assertEquals("hang", CandidateLearning.pinyinCode(listOf("hang2/xing2")))

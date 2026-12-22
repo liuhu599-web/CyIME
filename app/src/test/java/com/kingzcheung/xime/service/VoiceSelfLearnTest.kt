@@ -37,6 +37,17 @@ class VoiceSelfLearnTest {
         assertEquals("候选制" to "候选字", VoiceSelfLearn.pairFor("候选制", "候选字", "候选制"))
         assertEquals("制" to "字", VoiceSelfLearn.pairFor("制", "字", "候选制"))
     }
+    @Test fun commonSinglePairNotLearnedOrImported() {
+        // 第二十一版：是→自 污染后每次说「是」都变「自」，高频单字对一律不学不导入。
+        assertEquals(null, VoiceSelfLearn.pairFor("是", "自", "是不是"))
+        assertEquals(null, VoiceSelfLearn.pairFor("自", "是", "自己"))
+        assertEquals("制" to "字", VoiceSelfLearn.pairFor("制", "字", "候选制"))
+        assertEquals(listOf("制" to "字"),
+            VoiceSelfLearn.parseImportPairs("是→自\n自→是\n制→字\n"))
+        // 互逆对两条都丢。
+        assertEquals(emptyList<Pair<String, String>>(),
+            VoiceSelfLearn.safePairs(listOf("推拉" to "推拿", "推拿" to "推拉")))
+    }
     @Test fun exportImportPairsRoundTrip() {
         val text = VoiceSelfLearn.exportText(listOf("推拿"), listOf("推拉" to "推拿"))
         assertEquals(listOf("推拉" to "推拿"), VoiceSelfLearn.parseImportPairs(text))

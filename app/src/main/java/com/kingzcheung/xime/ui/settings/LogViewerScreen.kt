@@ -244,9 +244,19 @@ private fun LogContentSection(
                 }
             }
         }
-        
+        // 第二十一版：分享导出做成全宽大按钮带文字，读屏一摸就知道，不靠右上角小图标。
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onShare, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text("分享导出日志")
+            }
+            Button(onClick = onSave, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text("保存日志到下载")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         HorizontalDivider()
-        
+
         if (logLines.all { it.isEmpty() }) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -341,6 +351,12 @@ private fun LogFilesList(
         } else {
             item {
                 SettingsGroupTitle("日志文件 (${logFiles.size})")
+            }
+            item {
+                Button(onClick = { onShare(logFiles.first()) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text("分享导出最新日志")
+                }
             }
             
             items(logFiles) { file ->

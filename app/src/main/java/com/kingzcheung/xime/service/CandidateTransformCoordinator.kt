@@ -144,10 +144,13 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             // 学到 2 次以上的词不在本页就注入第一位（点了直接上屏并计次）。
             val inject = if (firstPage) CandidateLearning.topLearned(
                 counts, inputText, engineCandidates.map { it.text }.toSet()) else null
+            // 第二十一版日志记候选字本身（排查开关开时）：第一候选、常选词、注入词、前五候选。
             com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
                 "reorder code=${inputText.lowercase().filter { it in 'a'..'z' }} " +
-                "candidates=${engineCandidates.size} changed=${order != engineCandidates.indices.toList()} " +
-                "inject=${inject != null}")
+                "candidates=${engineCandidates.size} first=${engineCandidates.firstOrNull()?.text} " +
+                "top=${CandidateLearning.topLearned(counts, inputText, emptySet())} " +
+                "changed=${order != engineCandidates.indices.toList()} inject=$inject " +
+                "list=${engineCandidates.take(5).joinToString("/") { it.text }}")
             when {
                 inject != null -> CandidateTransformResult(
                     listOf(com.kingzcheung.xime.rime.RimeCandidate(inject, "")) +
@@ -161,8 +164,34 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         val transformed = transformByPlugin(inputText, preedit,
             learned?.candidates ?: engineCandidates, asciiMode) ?: learned
         val state = service.uiState.value
-        return glideAlternatives.inject(withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
+        val merged = glideAlternatives.inject(withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
             inputText, engineCandidates, firstPage, state.currentSchemaId, state.inputSessionId, preedit)
+        // 第二十一版深查：日志 code=s changed=false 但第一仍不是常选字——变换之后
+        // 插件/通讯录/滑行备选还可能把别的候选顶到前面。最后再强制常选词第一位，
+        // 不在列表就注入；日志记最终第一候选字本身，下次一眼能对上。
+        if (!firstPage || inputText.isEmpty()) return merged
+        return runCatching {
+            val counts = CandidateLearning.counts(service)
+            val top = CandidateLearning.topLearned(counts, inputText, emptySet()) ?: return@runCatching merged
+            val base = merged?.candidates ?: engineCandidates
+            val baseActions = merged?.actions?.takeIf { it.size == base.size }
+                ?: base.indices.map { CandidateAction.engine(it) }
+            val idx = base.indexOfFirst { it.text == top }
+            val result = when {
+                idx == 0 -> merged
+                idx > 0 -> CandidateTransformResult(
+                    listOf(base[idx]) + base.filterIndexed { i, _ -> i != idx },
+                    listOf(baseActions[idx]) + baseActions.filterIndexed { i, _ -> i != idx })
+                else -> CandidateTransformResult(
+                    listOf(RimeCandidate(top, "")) + base,
+                    listOf(CandidateAction.plugin(top)) + baseActions)
+            }
+            com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
+                "final code=${inputText.lowercase().filter { it in 'a'..'z' }} top=$top " +
+                "first=${result?.candidates?.firstOrNull()?.text ?: engineCandidates.firstOrNull()?.text} " +
+                "list=${(result?.candidates ?: engineCandidates).take(5).joinToString("/") { it.text }}")
+            result
+        }.getOrNull() ?: merged
     }
 
     /** 中文滑行这一笔的备选，见 [GlideAlternatives]。 */
