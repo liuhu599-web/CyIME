@@ -78,11 +78,18 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
                 val logFiles = allFiles
                     .filter { it.isFile && it.name.endsWith(".log") }
                     .sortedByDescending { it.lastModified() }
-                
+                // 第二十版直达正确日志：主日志有麦克风/模型记录、-asr 日志有声纹判定，
+                // 两个文件名太像，读屏容易选错（12-22 导出只有设备信息的就是 -asr 那份）。
+                // 进来先把今日两份按时间合并成一份并直接打开，分享/保存默认就是它。
+                val merged = withContext(Dispatchers.IO) { buildMergedDiagnosticLog(logsDir) }
+                val ordered = if (merged != null)
+                    listOf(merged) + logFiles.filter { it.absolutePath != merged.absolutePath }
+                else logFiles
                 _uiState.update { it.copy(
-                    logFiles = logFiles,
+                    logFiles = ordered,
                     isLoading = false
                 )}
+                if (merged != null && _uiState.value.selectedLogFile == null) selectLogFile(merged)
             } catch (e: Exception) {
                 Log.e(TAG, "Error loading log files", e)
                 _uiState.update { it.copy(
@@ -159,6 +166,27 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
     
+    /** 今日主日志 + -asr 日志合并成一份排查日志；两份都没有返回 null。 */
+    private fun buildMergedDiagnosticLog(logsDir: File): File? {
+        val today = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")
+            .format(java.time.LocalDate.now())
+        val main = File(logsDir, "kime_$today.log")
+        val asr = File(logsDir, "kime_$today-asr.log")
+        if (!main.isFile && !asr.isFile) return null
+        val merged = File(logsDir, "kime_$today-diagnostic.log")
+        val lines = mergeLogLines(
+            if (main.isFile) main.readLines() else emptyList(),
+            if (asr.isFile) asr.readLines() else emptyList())
+        merged.writeText(lines.joinToString("\n", postfix = "\n"))
+        return merged
+    }
+
+    /** 分享/保存合并日志前重新合并，刚识别完的新行也带上。 */
+    private fun refreshIfMerged(file: File): File =
+        if (file.name.endsWith("-diagnostic.log"))
+            buildMergedDiagnosticLog(file.parentFile ?: return file) ?: file
+        else file
+
     /** 只读最后一段，从第一个完整行开始；完整文件用分享或保存。 */
     private fun readTail(file: File): Pair<String, Boolean> {
         java.io.RandomAccessFile(file, "r").use { raf ->
@@ -174,20 +202,33 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
 
     companion object {
         const val TAIL_BYTES = 512 * 1024
+
+        /** 两份日志按行首时间戳合并；无时间戳的续行跟在上一行后面。 */
+        internal fun mergeLogLines(main: List<String>, asr: List<String>): List<String> {
+            fun keyed(lines: List<String>): List<Pair<String, String>> {
+                var last = ""
+                return lines.map { line ->
+                    if (line.length >= 23 && line[4] == '-' && line[7] == '-') last = line.take(23)
+                    last to line
+                }
+            }
+            return (keyed(main) + keyed(asr)).sortedBy { it.first }.map { it.second }
+        }
     }
 
     fun shareLogFile(file: File) {
         FileLogger.flushNow()
         viewModelScope.launch {
             try {
+                val target = withContext(Dispatchers.IO) { refreshIfMerged(file) }
                 val uri = FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
-                    file
+                    target
                 )
                 _events.emit(LogViewerEvent.ShareFile(
                     uri = uri,
-                    subject = "CyIME 日志 - ${file.name}",
+                    subject = "CyIME 日志 - ${target.name}",
                     mimeType = "text/plain"
                 ))
             } catch (e: Exception) {
@@ -202,6 +243,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    val file = refreshIfMerged(file)
                     if (AndroidPlatform.mediaStoreDownloads) {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, file.name)
