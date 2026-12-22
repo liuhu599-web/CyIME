@@ -32,6 +32,9 @@ internal object VoiceSelfLearn {
     @Volatile private var pendingCorrectAtMs: Long = 0L
     /** 语音上屏后用户逐字删掉的文字（按原文顺序拼回），用来推断错词。 */
     @Volatile private var deletedText: String = ""
+    /** 删掉文字前面的一个字（第十九版）：只删「坛毒品」保留「天」时，成对要补回天，
+     *  导出才是「天坛毒品→天坦读屏」，不丢天。 */
+    @Volatile private var deletionContext: String = ""
 
     fun recordVoiceCommit(text: String, nowMs: Long = System.currentTimeMillis()) {
         if (text.isBlank()) return
@@ -43,16 +46,18 @@ internal object VoiceSelfLearn {
         pendingSingle = ""
         pendingCorrect = ""
         deletedText = ""
+        deletionContext = ""
     }
 
     /** 用户删已上屏文字时调用（删拼音组合不算）；[deleted] 是这一下删掉的字。 */
-    fun noteDeletion(deleted: String = "", nowMs: Long = System.currentTimeMillis()) {
+    fun noteDeletion(deleted: String = "", contextBefore: String = "", nowMs: Long = System.currentTimeMillis()) {
         if (nowMs - lastVoiceAtMs in 0..WINDOW_MS) {
             // 已选了一部分正确词又接着删：新一轮纠错，攒的正确词作废重来。
             if (pendingCorrect.isNotEmpty()) pendingCorrect = ""
             deletedAfterVoice = true
             // 退格从后往前删：新删的字在已删文字的前面。
             if (deleted.isNotEmpty()) deletedText = (deleted + deletedText).takeLast(50)
+            if (contextBefore.isNotEmpty()) deletionContext = contextBefore.takeLast(1)
         }
     }
 
@@ -101,19 +106,26 @@ internal object VoiceSelfLearn {
         }
         val pair = pairFor(deletedText, accumulated, lastVoiceText)
             ?: pairFor(deletedText, word, lastVoiceText)
-        val target = if (pair != null) pair.second else word
-        if (pair == null && !shouldLearn(target, lastVoiceText, lastVoiceAtMs, nowMs, deletedAfterVoice))
+        // 补回保留的前字：删「坛毒品」选「坦读屏」、前面留着「天」，
+        // 成对扩成「天坛毒品→天坦读屏」（第十九版，导出丢天根因）。
+        val expandedPair = pair?.let { (wrong, right) ->
+            val ctx = deletionContext
+            if (ctx.length == 1 && ctx[0] in '㐀'..'鿿' && (ctx + wrong) in lastVoiceText &&
+                wrong.length < VoiceWords.MAX_CHARS) (ctx + wrong) to (ctx + right) else pair
+        }
+        val target = if (expandedPair != null) expandedPair.second else word
+        if (expandedPair == null && !shouldLearn(target, lastVoiceText, lastVoiceAtMs, nowMs, deletedAfterVoice))
             return null
         val learned = runCatching {
-            if (pair != null) writePair(context, pair)
+            if (expandedPair != null) writePair(context, expandedPair)
             if (VoiceWords.eligible(target)) writeCorrections(context, target)
             true
         }.getOrDefault(false)
         if (learned) {
             com.kingzcheung.xime.util.FileLogger.i("VoiceSelfLearn",
-                "learned word len=${target.length} pair=${pair != null} " +
+                "learned word len=${target.length} pair=${expandedPair != null} " +
                     "words=${corrections(context).size} pairs=${pairs(context).size}")
-            deletedText = ""; pendingCorrect = ""; pendingSingle = ""
+            deletedText = ""; pendingCorrect = ""; pendingSingle = ""; deletionContext = ""
         }
         return if (learned) target else null
     }

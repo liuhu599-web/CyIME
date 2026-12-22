@@ -135,7 +135,16 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
     ): CandidateTransformResult? {
         if (asciiMode) return null
         if (isT9Schema(service.uiState.value.currentSchemaId)) return null
-        val transformed = transformByPlugin(inputText, preedit, engineCandidates, asciiMode)
+        // 第十九版候选学习：常用字词排前面（含首字母简拼），actions 保留引擎下标映射。
+        val learned = runCatching {
+            val order = CandidateLearning.reorderIndices(
+                CandidateLearning.counts(service), inputText, engineCandidates.map { it.text })
+            if (order == engineCandidates.indices.toList()) null
+            else CandidateTransformResult(order.map { engineCandidates[it] },
+                order.map { CandidateAction.engine(it) })
+        }.getOrNull()
+        val transformed = transformByPlugin(inputText, preedit,
+            learned?.candidates ?: engineCandidates, asciiMode) ?: learned
         val state = service.uiState.value
         return glideAlternatives.inject(withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
             inputText, engineCandidates, firstPage, state.currentSchemaId, state.inputSessionId, preedit)

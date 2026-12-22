@@ -300,6 +300,7 @@ fun SettingsScreen(
             SpeechToTextSettingsContent(
                 onBack = { navController.popBackStack() },
                 onNavigateToSetupGuide = { navController.navigate(SettingsRoutes.SetupGuide) },
+                onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
                 onNavigateToPluginSettings = { pluginId ->
                     navController.navigate("${SettingsRoutes.PluginSettings}/$pluginId")
                 },

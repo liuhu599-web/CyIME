@@ -216,6 +216,9 @@ class AsrInferenceService : Service() {
                             // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
                             android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
                                 "median=${focus.medianSimilarity(self, embeddings)} other=$other")
+                            // 第十九版：声纹判定进文件日志，查看/导出日志能排查识别丢字（只记数字不记文字）。
+                            FileLogger.i("SpeakerFocus", "segmentSec=${samples.size / 16000} " +
+                                "median=${focus.medianSimilarity(self, embeddings)} other=$other")
                             other
                         }
                     })

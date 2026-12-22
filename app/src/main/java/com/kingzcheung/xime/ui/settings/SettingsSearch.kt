@@ -337,7 +337,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("空格长按语音时长", gestures, gesturePage, "空格 长按 语音 录音 时长 震动"),
-        SettingsSearchEntry("选词记忆", gestures, gesturePage, "选词记忆 自学习 学习 记忆 调频 词频 排前面 用户词典"),
+        SettingsSearchEntry("选词记忆", gestures, gesturePage, "选词记忆 自学习 自学习词库 导出词库 导入词库 候选学习 常用字 简拼 首字母 学习 记忆 调频 词频 排前面 用户词典"),
+        SettingsSearchEntry("自学习词库", gestures, gesturePage, "自学习词库 导出自学习词库 导入自学习词库 语音学习 错词正词 候选次数 单字"),
         SettingsSearchEntry("键帽字母大小写", theme, SettingsRoutes.Theme, "大写 小写 大小写 字母 键帽 按键文字 显示 干净 简洁 中英 中文 英文 分辨 区分 搜狗 盲打 大写QWER 字母键显示大写 中文键盘字母显示大写"),
         SettingsSearchEntry("键盘上显示的字", theme, SettingsRoutes.Theme, "按键文字 键帽文字 字母 显示 键上 字"),
         SettingsSearchEntry("键上显示的角标", theme, SettingsRoutes.Theme, "角标 提示 符号 显示 上方 下方 上方角标提示 下方角标提示 干净 干净模式 简洁 隐藏", section = "角标与气泡"),
@@ -548,7 +549,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("鸣谢", about, SettingsRoutes.Credits, "致谢 感谢 鸣谢 上游 Xime 雾凇 参考 来源 作者 credits"),
         page("开源许可证", about, SettingsRoutes.Licenses, "许可 开源 license 第三方"),
         page("问题反馈", about, SettingsRoutes.Feedback, "反馈 问题 bug 报错 日志 录日志 记录日志 复现 闪退 卡死 卡顿 上传 发给作者 一直记着 github issue"),
-        page("日志查看器", about, SettingsRoutes.LogViewer, "日志 log 崩溃 错误"),
+        page("日志查看器", about, SettingsRoutes.LogViewer, "日志 log 崩溃 错误 查看日志 导出日志 识别丢字 语音识别排查 声纹排查"),
         page("存储空间", about, SettingsRoutes.StorageSpace, "存储 空间 本地存储 占用 清理 缓存 容量 内存 运行内存 RAM 释放 安装包 体积 录音 样本 手写模型"),
         // 入口在首页「智能」组最后一行（带开关，关了统计也在），标题栏右边的小字只在开着时显示。
         page("打字统计", smart, SettingsRoutes.TypingStats, "统计 字数 打字速度 码长 纠错 按错 首选率 称号 输入统计 统计备份 统计恢复 统计丢了"),

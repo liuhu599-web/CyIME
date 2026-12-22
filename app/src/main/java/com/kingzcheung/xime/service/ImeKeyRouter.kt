@@ -3580,9 +3580,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 it.associationCandidates.isEmpty() &&
                 (it.candidates.isEmpty() || it.isShowingRecentClipboard) }) {
             val ic = service.currentInputConnection
-            val deleted = if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false))
-                runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty() else ""
-            VoiceSelfLearn.noteDeletion(deleted)
+            val before2 = if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false))
+                runCatching { ic.getTextBeforeCursor(2, 0)?.toString() }.getOrNull().orEmpty() else ""
+            VoiceSelfLearn.noteDeletion(before2.takeLast(1), before2.dropLast(1))
         }
         forgetUndo.dismiss()
         // Keep this physical action at its original position, including D-D-A and D-A-D.
@@ -3980,6 +3980,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             } else null
         // 自学习语音纠错：语音上屏后不久选的词（多半是改错字）进自学习词库，语音热词优先参考。
         selectedCandidate?.let { learnVoiceCorrection(it) }
+        // 第十九版候选学习：上屏才计次（含单字、简拼首字母），语音上屏不走这里。
+        selectedCandidate?.let { CandidateLearning.record(service, snapshot.inputText, it) }
 
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment

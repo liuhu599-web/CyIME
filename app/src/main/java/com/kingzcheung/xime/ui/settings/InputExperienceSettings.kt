@@ -604,7 +604,9 @@ internal fun InputExperienceSettings(
                         val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
                         runCatching {
                             context.contentResolver.openOutputStream(uri)?.use {
-                                it.write(com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs)
+                                val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
+                                it.write((com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
+                                    cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n"))
                                     .toByteArray(Charsets.UTF_8))
                             }
                         }.onSuccess { lexiconStatus = "自学习词库已导出，共 ${words.size} 个词、${pairs.size} 对错词正词" }
@@ -621,6 +623,8 @@ internal fun InputExperienceSettings(
                             val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
                             com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
                                 .forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
+                            com.kingzcheung.xime.service.CandidateLearning.importCounts(context,
+                                com.kingzcheung.xime.service.CandidateLearning.parseImport(text))
                             com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
                         }.onSuccess { lexiconStatus = "自学习词库已导入 $it 个词，语音和拼音候选都会参考" }
                             .onFailure { lexiconStatus = "导入失败：${it.message}" }
@@ -665,9 +669,14 @@ internal fun SpeakerFocusSettings() {
     // 第十八版：没录声纹时不显示删除按钮（没可删对象就不该有删除入口）。
     var hasPrint by remember { mutableStateOf(
         java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").isFile) }
+    // 第十九版分段采样进度（像录指纹）：百分比、是否采样完成，状态行刷新时同步。
+    var samplePercent by remember { mutableStateOf(voiceprintSamplePercent(context)) }
+    var sampleDone by remember { mutableStateOf(voiceprintSampleDone(context)) }
     fun updateStatus(msg: String) {
         speakerStatus = msg
         hasPrint = java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").isFile
+        samplePercent = voiceprintSamplePercent(context)
+        sampleDone = voiceprintSampleDone(context)
         // 第十七版：提示、失败、完成都主动朗读，只靠状态行实时区域读屏不一定念。
         view.announceForAccessibility(msg)
     }
@@ -741,17 +750,17 @@ internal fun SpeakerFocusSettings() {
             Modifier.fillMaxWidth().height(84.dp)
                 .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
                 .semantics {
-                    contentDescription = "双击按住开始录制。震动后读：我平时用这个声音说话，数字一二三四五六七八九零，英文 A B C hello，今天去店里给客人推拿。读满十秒"
+                    contentDescription = "双击按住采样。震动后读这一句：" + voiceprintSentence(context) + "。已采集百分之" + samplePercent
                     role = Role.Button
                     // 第十七版：读屏双击长按走无障碍长按动作。第十六版只有触摸
                     // pointerInput，天坦双击长按被读屏手势吃掉、按住没反应。
                     // 长按动作没有松手事件，录满 12 秒自动停并保存；录制中双击提前结束。
                     onClick("录声纹提示") {
                         if (holdRecorder.isRecording()) holdRecorder.stop()
-                        else updateStatus("双击按住开始录制")
+                        else updateStatus("双击按住采样，震动后读：" + voiceprintSentence(context) + "。已采集百分之" + samplePercent)
                         true
                     }
-                    onLongClick("开始录声纹") { holdRecorder.start(autoStopSeconds = 12); true }
+                    onLongClick("开始采样") { holdRecorder.start(autoStopSeconds = 6); true }
                 }
                 .pointerInput(holdRecorder) {
                     // 第十八版：按住直接震动开始录，松手结束，不再先点一下再按住两步。
@@ -773,11 +782,16 @@ internal fun SpeakerFocusSettings() {
                     }
                 },
             contentAlignment = Alignment.Center
-        ) { Text("双击按住录声纹", color = MaterialTheme.colorScheme.onPrimary,
+        ) { Text(when {
+                sampleDone -> "采样完成"
+                samplePercent > 0 -> "继续采样，已采集 $samplePercent%"
+                else -> "双击按住开始采样"
+            }, color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.titleMedium) }
         if (hasPrint) OutlinedButton(modifier = Modifier.fillMaxWidth().height(56.dp)
             .semantics { contentDescription = "删除本人声纹按钮" }, onClick = {
             java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
+            clearVoiceprintSample(context)
             updateStatus("本人声纹已删除。" + speakerFocusStatus(context))
         }) { Text("删除本人声纹") }
     }
@@ -840,16 +854,53 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
     val bundled = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context)
     return when {
         !model.isFile && !bundled -> "声纹模型还没下载，先点下载声纹模型。"
-        !print.isFile -> "还没录本人声纹。双击按住开始录制，震动后读满十秒。"
+        !print.isFile -> "还没录本人声纹。双击按住分段采样，每段读一句话，采满百分之百自动保存。"
         else -> "声纹模型已内置、本人声纹已录好，开关打开后生效。"
     }
 }
 
+
 /**
- * 按住录声纹（第十版）：按住震动一下开始录，松手震动一下、语音提示录音完成。
- * 最多录 15 秒，读满 10 秒最准；丢掉开头 0.8 秒（防读屏朗读尾音），只取有声帧，
- * 三个窗口声纹取平均存 self.f32。录制中不更新状态行，免得读屏声音被录进去。
+ * 第十九版声纹分段采样（用户定，像录指纹）：每段读一句话约 5 秒，合格有声秒数
+ * 累计百分比，按钮没采完念「继续采样」、采满自动保存后念「采样完成」。
+ * 采满前不覆盖旧声纹；中途退出进度保留（文件在 speaker 目录）。
+ * 有声判定改自适应门槛：第十八版固定 0.008 太严，录 15 秒只有声 0~2 秒。
  */
+internal val VOICEPRINT_SENTENCES = listOf(
+    "我平时用这个声音说话，数字一二三四五",
+    "今天去店里给客人推拿，英文 hello",
+    "六七八九零，成都天气不错，A B C",
+    "明天上午十点开门，电话尾号三三",
+    "候选字排在前面，打字不用全拼音",
+    "声纹采样快完成了，再读最后一句",
+)
+internal const val VOICEPRINT_TARGET_SAMPLES = 16000 * 15
+
+internal fun voiceprintSampleDir(context: android.content.Context) =
+    java.io.File(context.filesDir, "speaker").apply { mkdirs() }
+internal fun voiceprintMeta(context: android.content.Context): Triple<Int, Int, Boolean> {
+    val f = java.io.File(voiceprintSampleDir(context), "sample_meta.txt")
+    val p = runCatching { f.readText().trim().split(" ") }.getOrDefault(emptyList())
+    return Triple(p.getOrNull(0)?.toIntOrNull() ?: 0, p.getOrNull(1)?.toIntOrNull() ?: 0,
+        p.getOrNull(2) == "1")
+}
+internal fun writeVoiceprintMeta(context: android.content.Context, voiced: Int, segments: Int, done: Boolean) {
+    java.io.File(voiceprintSampleDir(context), "sample_meta.txt")
+        .writeText("$voiced $segments ${if (done) 1 else 0}")
+}
+internal fun voiceprintSamplePercent(context: android.content.Context): Int {
+    val (voiced, _, done) = voiceprintMeta(context)
+    return if (done) 100 else (voiced * 100 / VOICEPRINT_TARGET_SAMPLES).coerceIn(0, 99)
+}
+internal fun voiceprintSampleDone(context: android.content.Context): Boolean = voiceprintMeta(context).third
+internal fun voiceprintSentence(context: android.content.Context): String =
+    VOICEPRINT_SENTENCES[voiceprintMeta(context).second % VOICEPRINT_SENTENCES.size]
+internal fun clearVoiceprintSample(context: android.content.Context) {
+    java.io.File(voiceprintSampleDir(context), "sample_audio.f32").delete()
+    writeVoiceprintMeta(context, 0, 0, false)
+}
+
+/** 按住分段采样：震动开始读一句话，松手或满 6 秒停，合格才计入百分比。 */
 internal class VoiceprintHoldRecorder(
     private val context: android.content.Context,
     private val onStatus: (String) -> Unit,
@@ -857,7 +908,6 @@ internal class VoiceprintHoldRecorder(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var recording = false
     private var thread: Thread? = null
-
     private fun report(msg: String) = main.post { onStatus(msg) }
     private fun vibrate(ms: Long) {
         runCatching {
@@ -871,44 +921,40 @@ internal class VoiceprintHoldRecorder(
             vibrator?.vibrate(android.os.VibrationEffect.createOneShot(ms, 255))
         }
     }
-
     fun isRecording(): Boolean = recording
-
-    fun start(autoStopSeconds: Int = 0) {
+    fun start(autoStopSeconds: Int = 6) {
         if (recording) return
         recording = true
-        thread = Thread { run(autoStopSeconds) }.apply { isDaemon = true; start() }
+        thread = Thread { run() }.apply { isDaemon = true; start() }
     }
+    fun stop() { if (recording) recording = false }
 
-    fun stop() {
-        if (!recording) return
-        recording = false
-    }
-
-    private fun run(autoStopSeconds: Int = 0) {
+    private fun run() {
         try {
             val model = com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(context)
             if (model == null || !model.isFile) {
-                recording = false; report("声纹模型准备失败，录声纹失败，请重试。"); return
+                recording = false; report("声纹模型准备失败，采样失败，请重试。"); return
             }
             if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                recording = false; report("还没有麦克风权限，先用一次语音输入授权后再录声纹。"); return
+                recording = false; report("还没有麦克风权限，先用一次语音输入授权后再采样。"); return
             }
+            // 已完成又开始采：新一轮，旧声纹保留到新采样采满才覆盖。
+            if (voiceprintSampleDone(context)) clearVoiceprintSample(context)
             val rate = 16000
             val minBuf = android.media.AudioRecord.getMinBufferSize(rate,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-            val recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, // 第十六版：与正式识别同一音源，声纹相似度不再系统性偏低
+            val recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuf, rate * 2))
             if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED) {
-                recorder.release(); recording = false; report("麦克风打不开，录声纹失败。"); return
+                recorder.release(); recording = false; report("麦克风打不开，采样失败。"); return
             }
-            val maxSamples = rate * if (autoStopSeconds > 0) autoStopSeconds else 15
+            val maxSamples = rate * 6
             val samples = FloatArray(maxSamples)
             var filled = 0
             recorder.startRecording()
-            vibrate(60) // 震动一下：开始录，震动后再读
+            vibrate(60)
             val buf = ShortArray(1600)
             while (recording && filled < maxSamples) {
                 val n = recorder.read(buf, 0, minOf(buf.size, maxSamples - filled))
@@ -918,31 +964,60 @@ internal class VoiceprintHoldRecorder(
             }
             recorder.stop(); recorder.release()
             recording = false
-            vibrate(60) // 松手震动一下：录完了
-            // 丢开头 0.8 秒，只取有声帧（每 0.1 秒一帧，能量过门槛才留）
-            val skip = minOf(rate * 8 / 10, filled)
+            vibrate(60)
+            // 自适应有声门槛：底噪分位数估算，门槛不高于旧固定值 0.008、不低于 0.0025。
+            val skip = minOf(rate / 2, filled)
+            val frameRms = ArrayList<Double>()
+            var fs = skip
+            while (fs + 1600 <= filled) {
+                var e = 0.0
+                for (i in fs until fs + 1600) e += samples[i] * samples[i]
+                frameRms.add(kotlin.math.sqrt(e / 1600)); fs += 1600
+            }
+            val sorted = frameRms.sorted()
+            val floor = if (sorted.isEmpty()) 0.0 else sorted[sorted.size / 5]
+            val threshold = maxOf(0.0025, minOf(0.008, floor * 2.5))
             val voiced = ArrayList<Float>()
             var energy = 0.0
-            var frameStart = skip
-            while (frameStart + 1600 <= filled) {
-                var e = 0.0
-                for (i in frameStart until frameStart + 1600) e += samples[i] * samples[i]
-                if (kotlin.math.sqrt(e / 1600) >= 0.008) {
-                    for (i in frameStart until frameStart + 1600) { voiced.add(samples[i]); energy += samples[i] * samples[i] }
+            fs = skip
+            var fi = 0
+            while (fs + 1600 <= filled) {
+                if (frameRms[fi] >= threshold) {
+                    for (i in fs until fs + 1600) { voiced.add(samples[i]); energy += samples[i] * samples[i] }
                 }
-                frameStart += 1600
+                fs += 1600; fi++
             }
-            val totalSec = filled / rate
-            val voicedSec = voiced.size / rate
-            // 第十七版：录够时长必须保存。原来有声帧门槛太严，读满自动停了还报
-            // 「有声不到 5 秒」没保存。总时长够 8 秒就用丢开头后的整段音频算声纹；
-            // 有声够 3 秒也保存。只有真太短才不保存，并报清总时长和有声时长。
-            val useVoiced = voiced.size >= rate * 3
-            if (!useVoiced && filled < rate * 8) {
-                report("录制已完成，但说话太短，一共录了 $totalSec 秒、有声 $voicedSec 秒，声纹没保存。双击按住读满十秒，请重录。"); return
+            val voicedSec = voiced.size.toFloat() / rate
+            val rms = if (voiced.isEmpty()) 0.0 else kotlin.math.sqrt(energy / voiced.size)
+            val (prevVoiced, segments, _) = voiceprintMeta(context)
+            val percentBefore = prevVoiced * 100 / VOICEPRINT_TARGET_SAMPLES
+            if (voicedSec < 1.5f || rms < 0.0035) {
+                val reason = if (voicedSec < 1.5f) "这一段说话太短" else "这一段声音太小，靠近手机"
+                report("$reason，没计入。已采集百分之$percentBefore。双击按住继续采样，读：" +
+                    VOICEPRINT_SENTENCES[segments % VOICEPRINT_SENTENCES.size])
+                return
             }
-            val audio = if (useVoiced) FloatArray(voiced.size) { voiced[it] }
-                else samples.copyOfRange(skip, filled)
+            // 合格段追加保存（进度保留，中途退出下次接着采）。
+            val dir = voiceprintSampleDir(context)
+            val audioFile = java.io.File(dir, "sample_audio.f32")
+            val take = minOf(voiced.size, VOICEPRINT_TARGET_SAMPLES - prevVoiced)
+            val buffer = java.nio.ByteBuffer.allocate(take * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until take) buffer.putFloat(voiced[i])
+            audioFile.appendBytes(buffer.array())
+            val totalVoiced = prevVoiced + take
+            val percent = totalVoiced * 100 / VOICEPRINT_TARGET_SAMPLES
+            com.kingzcheung.xime.util.FileLogger.i("VoiceprintSample",
+                "segment voicedSec=$voicedSec rms=$rms threshold=$threshold percent=$percent")
+            if (totalVoiced < VOICEPRINT_TARGET_SAMPLES) {
+                writeVoiceprintMeta(context, totalVoiced, segments + 1, false)
+                report("这一段采好了，已采集百分之$percent。双击按住继续采样，下一句读：" +
+                    VOICEPRINT_SENTENCES[(segments + 1) % VOICEPRINT_SENTENCES.size])
+                return
+            }
+            // 采满：用全部合格有声算声纹，保存后才覆盖旧声纹。
+            val bytes = audioFile.readBytes()
+            val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val audio = FloatArray(bytes.size / 4) { bb.float }
             val extractor = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor(
                 config = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig(model = model.absolutePath, numThreads = 1))
             try {
@@ -959,27 +1034,25 @@ internal class VoiceprintHoldRecorder(
                     audio.copyOfRange((audio.size - win) / 2, (audio.size - win) / 2 + win),
                     audio.copyOfRange(audio.size - win, audio.size))
                 val embeddings = parts.mapNotNull { embed(it) }
-                if (embeddings.isEmpty()) { report("录制已完成，但声纹计算失败，请重录。"); return }
+                if (embeddings.isEmpty()) {
+                    writeVoiceprintMeta(context, totalVoiced, segments + 1, false)
+                    report("采样已满，但声纹计算失败，旧声纹保留。再采一段重试。"); return
+                }
                 val avg = FloatArray(embeddings[0].size)
                 embeddings.forEach { e -> for (i in avg.indices) avg[i] += e[i] / embeddings.size }
-                val dir = java.io.File(context.filesDir, "speaker").apply { mkdirs() }
-                val buffer = java.nio.ByteBuffer.allocate(avg.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                avg.forEach(buffer::putFloat)
+                val out = java.nio.ByteBuffer.allocate(avg.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                avg.forEach(out::putFloat)
                 val temp = java.io.File(dir, "self.f32.tmp")
-                temp.writeBytes(buffer.array())
+                temp.writeBytes(out.array())
                 temp.renameTo(java.io.File(dir, "self.f32"))
-                val rms = if (useVoiced) kotlin.math.sqrt(energy / maxOf(1, voiced.size))
-                    else kotlin.math.sqrt(audio.fold(0.0) { acc, v -> acc + v * v } / maxOf(1, audio.size))
-                val quality = when {
-                    voicedSec >= 9 && rms >= 0.02 -> "质量很好"
-                    rms >= 0.01 -> "质量可以"
-                    else -> "声音偏小，建议靠近手机重录一次更准"
-                }
-                report("录制已完成，本人声纹已保存，一共录了 $totalSec 秒、有声 $voicedSec 秒，$quality。打开说话人专注开关后，语音输入只认本人的声音。")
+                audioFile.delete()
+                writeVoiceprintMeta(context, 0, segments + 1, true)
+                vibrate(120)
+                report("采样完成，已采集百分之百，本人声纹已保存。打开说话人专注开关后，语音输入只认本人的声音。")
             } finally { extractor.release() }
         } catch (e: Exception) {
             recording = false
-            report("录声纹失败：${e.message}")
+            report("采样失败：${e.message}")
         }
     }
 }

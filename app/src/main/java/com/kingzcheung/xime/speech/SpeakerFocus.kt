@@ -46,6 +46,11 @@ internal object SpeakerFocus {
     fun isOtherMedian(selfPrint: FloatArray?, embeddings: List<FloatArray>, sampleCount: Int): Boolean {
         if (sampleCount < MIN_SAMPLES) return false
         val median = medianSimilarity(selfPrint, embeddings) ?: return false
+        // 第十九版防丢尾字：任一窗口像本人（>=0.45）就保留整段。
+        // 低质量声纹下本人尾段中位数常掉到 0.40 以下被整段滤掉（12-22 实测关声纹正常、开声纹丢字）；
+        // 真旁人各窗口都低，仍能滤掉。
+        val best = embeddings.maxOfOrNull { cosine(selfPrint, it) } ?: return false
+        if (best >= 0.45f) return false
         return median < OTHER_THRESHOLD
     }
 }

@@ -108,6 +108,7 @@ fun SpeechToTextSettingsContent(
     onBack: () -> Unit,
     onNavigateToPluginSettings: (String) -> Unit = {},
     onNavigateToSetupGuide: () -> Unit = {},
+    onNavigateToLogViewer: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -205,6 +206,13 @@ fun SpeechToTextSettingsContent(
 
             if (OfflineAsrSettings.isSupported()) {
                 OfflineAsrSettings.ModelSection()
+            }
+
+            // 第十九版排查日志：识别丢字、声纹过滤判定都在日志里，可查看导出发给助手。
+            SettingsSection(title = "排查日志") {
+                SettingsItem(icon = Icons.TwoTone.Tune, title = "查看导出日志",
+                    subtitle = "识别丢字、声纹过滤的判定记录都在这里，可导出发给助手排查",
+                    onClick = onNavigateToLogViewer)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
