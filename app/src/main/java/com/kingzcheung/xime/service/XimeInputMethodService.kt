@@ -6847,7 +6847,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 延迟 300ms 避开编辑框本身的朗读，听见提示就知道键盘出来了。
         if (SettingsPreferences.isScreenReaderTyping(this) && ::keyboardContainer.isInitialized) {
             mainHandler.postDelayed({
-                if (imeWindowShown) keyboardContainer.announceForAccessibility("键盘已展开")
+                if (imeWindowShown) keyboardContainer.announceForAccessibility("键盘已展开，26键拼音")
             }, 300)
         }
         inputStallWatchdog?.start()
