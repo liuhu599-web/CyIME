@@ -15,6 +15,7 @@ internal object VoiceWords {
     const val USER_FILE = "voice/user_words.txt"
     const val MAX_CHARS = 6
     const val MAX_USER = 1000
+    const val MAX_CORRECTED = 50
     const val MAX_CELL = 3000
     /** ln P 高于这个（约百万分之六）的词算常见。输入法 −12.0、豆包 −12.9、原神 −13.2、其中 −10.4、我们 −5.6。 */
     const val COMMON = -12.0
@@ -45,9 +46,10 @@ internal object VoiceWords {
         fun take(words: Sequence<String>, limit: Int, isUser: Boolean, skipCommon: Boolean = true): List<Word> =
             words.map { it.trim() }.filter { eligible(it) && it !in seen && !(skipCommon && common(it)) }
                 .onEach { seen.add(it) }.take(limit).map { Word(it, isUser) }.toList()
-        // 语音纠错学到的词（第十一版）：用户亲手改对的词不按常见程度筛，
-        // 以前和普通用户词一起被 common 过滤掉，学了也进不了热词。
-        val corrected = take(priority, MAX_USER, true, skipCommon = false)
+        // 第十六版质量优先：纠错词封顶 50 且恢复常见词筛选（原版规矩）。
+        // 第十一版起纠错词不筛常见、最多占满 1000 个用户词名额，日常词被学进去后
+        // 以最高分热词干扰所有模型解码，识别越改越差。常见词靠错正词对替换，不靠热词。
+        val corrected = take(priority, MAX_CORRECTED, true)
         val own = take(user, MAX_USER - corrected.size, true)
         return corrected + own + take(cell, MAX_CELL, false)
     }

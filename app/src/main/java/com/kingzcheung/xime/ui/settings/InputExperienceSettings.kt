@@ -728,21 +728,36 @@ internal fun SpeakerFocusSettings() {
         }
         Box(
             Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
-                .semantics { contentDescription = "按住录本人声纹。按住震动后读这段话，读满十秒最准：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。松手结束" }
+                .semantics { contentDescription = "双击长按录本人声纹。先点一下，再按住不放，震动后读这段话，读满十秒最准：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。松手结束" }
                 .pointerInput(holdRecorder) {
+                    // 第十六版防误触：双击长按才录——先点一下（只提示不录），
+                    // 1 秒内再按住才开始录，松手结束。摸到/误触一下不会把读屏声录进去。
+                    var armedAt = 0L
+                    var recordingHold = false
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
                             when (event.type) {
-                                PointerEventType.Enter, PointerEventType.Press -> holdRecorder.start()
-                                PointerEventType.Exit, PointerEventType.Release -> holdRecorder.stop()
+                                PointerEventType.Press -> {
+                                    val now = System.currentTimeMillis()
+                                    if (now - armedAt in 1..1000) {
+                                        recordingHold = true; armedAt = 0L; holdRecorder.start()
+                                    }
+                                }
+                                PointerEventType.Release, PointerEventType.Exit -> {
+                                    if (recordingHold) { recordingHold = false; holdRecorder.stop() }
+                                    else if (event.type == PointerEventType.Release) {
+                                        armedAt = System.currentTimeMillis()
+                                        updateStatus("再按住录声纹按钮不放，震动后开始读，松手结束")
+                                    }
+                                }
                                 else -> Unit
                             }
                         }
                     }
                 }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) { Text("按住录声纹", color = MaterialTheme.colorScheme.onPrimary) }
+        ) { Text("双击长按录声纹", color = MaterialTheme.colorScheme.onPrimary) }
         Button(onClick = {
             java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
             updateStatus("本人声纹已删除。" + speakerFocusStatus(context))
@@ -807,7 +822,7 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
     val bundled = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context)
     return when {
         !model.isFile && !bundled -> "声纹模型还没下载，先点下载声纹模型。"
-        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，按住录声纹按钮，震动后读一段话，读满 10 秒最准，松手结束。"
+        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，双击长按录声纹按钮（先点一下，再按住不放），震动后读一段话，读满 10 秒最准，松手结束。"
         else -> "声纹模型已内置、本人声纹已录好，开关打开后生效。"
     }
 }
@@ -863,7 +878,7 @@ internal class VoiceprintHoldRecorder(
             val rate = 16000
             val minBuf = android.media.AudioRecord.getMinBufferSize(rate,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-            val recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate,
+            val recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, // 第十六版：与正式识别同一音源，声纹相似度不再系统性偏低
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuf, rate * 2))
             if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED) {

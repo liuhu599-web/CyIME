@@ -535,7 +535,9 @@ fun Modifier.screenReaderSpace(
                                 recording = true
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                                 playVoiceBeep(view.context, end = false)
-                                playSrSound(view.context, SrSound.GESTURE)
+                                // 第十六版：提示音播完再开麦，只留一声。以前提示音+手势音+原版音效
+                                // 三声压句首被麦克风收进去，VAD/AGC 被拉偏、首字被掩盖，全模型一起差。
+                                delay(250)
                                 start.value()
                             }
                         }
@@ -544,12 +546,12 @@ fun Modifier.screenReaderSpace(
                             job = null
                             if (recording) {
                                 recording = false
-                                playVoiceBeep(view.context, end = true)
-                                playSrSound(view.context, SrSound.COMPLETE)
                                 // 抬手/滑出空格任意位置立即结束：不能走 SrLift 延迟，
                                 // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
                                 // 录音就一直不停、必须收起键盘（12-21 实测）。
+                                // 第十六版：先停录再播结束音，声音不进录音尾巴。
                                 end.value()
+                                playVoiceBeep(view.context, end = true)
                             } else {
                                 // 候选有字长按后抬手同样上屏（longBlocked 只拦语音不拦上屏）。
                                 SrLift.exited { srVibrate(view, light = false); tap.value() }

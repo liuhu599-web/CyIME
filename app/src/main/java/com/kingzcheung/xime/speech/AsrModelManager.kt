@@ -153,12 +153,12 @@ class AsrModelManager(private val context: Context) {
         val info = getAsrModels().firstOrNull { it.id == SpeechModelCatalog.XASR } ?: return null
         val dir = ModelStorage.getModelDir(context, SpeechModelCatalog.XASR)
         if (info.files.isEmpty() || !dir.isDirectory) return null
-        val found = info.files.map { name ->
-            File(dir, name).takeIf { it.isFile && it.length() > 0 }
-                ?: dir.walkTopDown().firstOrNull { it.isFile && it.name == name && it.length() > 0 }
-                ?: return null
+        // 第十六版：所有文件必须同目录才算就绪。以前逐个向下找、返回第一个的父目录，
+        // 顶层残留+子目录混杂时目录里缺文件，定稿整条抛错失败。
+        val candidates = (listOf(dir) + dir.walkTopDown().filter { it.isDirectory }).distinct()
+        return candidates.firstOrNull { d ->
+            info.files.all { name -> File(d, name).let { it.isFile && it.length() > 0 } }
         }
-        return found.first().parentFile
     }
 
     fun isXasrReady(): Boolean = xasrDir() != null

@@ -21,10 +21,12 @@ internal object VoiceUserWords {
     fun refreshIfStale(context: Context) {
         val app = context.applicationContext ?: return
         val file = File(app.filesDir ?: return, VoiceWords.USER_FILE)
-        if (file.isFile && System.currentTimeMillis() - file.lastModified() < REFRESH_MS) return
+        // 第十六版一次性清理：旧版把纠错词塞进 user_words 置顶，强制重写一次洗掉污染。
+        val marker = File(app.filesDir, "voice/.v16_cleaned")
+        if (marker.isFile && file.isFile && System.currentTimeMillis() - file.lastModified() < REFRESH_MS) return
         if (!running.compareAndSet(false, true)) return
         Thread({
-            try { refresh(app) } catch (_: Throwable) { } finally { running.set(false) }
+            try { refresh(app); marker.parentFile?.mkdirs(); marker.writeText("1") } catch (_: Throwable) { } finally { running.set(false) }
         }, "VoiceUserWords").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
 
@@ -45,7 +47,8 @@ internal object VoiceUserWords {
         } finally { raw.delete() }
         // 用户词库暂时读不到（引擎在部署）时不覆盖已有文件，下次再试。
         if (learned == null && File(context.filesDir, VoiceWords.USER_FILE).isFile) return
-        val words = (VoiceSelfLearn.corrections(context) + own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
+        // 第十六版：纠错词不再置顶进 user_words（单独文件封顶参考），恢复原版词表构成。
+        val words = (own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
         val file = File(context.filesDir, VoiceWords.USER_FILE)
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")

@@ -13,9 +13,9 @@ internal object SpeakerFocus {
      * 不同人通常 0.35 以下；第九版 0.30 太松，旁人整段放行（12-21 实测没效果）。
      * 取 0.38 并配合多窗口中位数判定；录声纹改按住录、只取有声帧后本人相似度更稳。
      */
-    const val OTHER_THRESHOLD = 0.38f
+    const val OTHER_THRESHOLD = 0.35f // 第十六版：0.38 误滤本人段且连带跳过整句定稿，质量优先降到 0.35
     /** 短于 1 秒的段声纹不可靠，直接保留。 */
-    const val MIN_SAMPLES = 16000
+    const val MIN_SAMPLES = 32000 // 第十六版：短于 2 秒不滤，短段声纹不可靠、误滤代价大
 
     fun cosine(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return 1f

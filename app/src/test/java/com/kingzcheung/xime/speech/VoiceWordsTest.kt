@@ -21,10 +21,10 @@ class VoiceWordsTest {
         assertEquals(listOf("烟绯" to true, "原神" to true, "丹恒" to true, "刻晴" to false), got.map { it.text to it.user })
     }
 
-    @Test fun correctedWords_bypassCommonFilter_andComeFirst() {
-        // 第十一版：语音改错字学到的词即使是常见词也进热词且排最前。
-        val got = VoiceWords.select(sequenceOf("我们", "烟绯"), emptySequence(), model, sequenceOf("我们"))
-        assertEquals(listOf("我们" to true, "烟绯" to true), got.map { it.text to it.user })
+    @Test fun correctedWords_commonFilteredAndCapped() {
+        // 第十六版质量优先：纠错词恢复常见词筛选、封顶，防热词污染所有模型。
+        val got = VoiceWords.select(sequenceOf("烟绯"), emptySequence(), model, sequenceOf("我们", "原神"))
+        assertEquals(listOf("原神" to true, "烟绯" to true), got.map { it.text to it.user })
     }
 
     @Test fun withoutModel_onlyShapeAndLimitsApply() {

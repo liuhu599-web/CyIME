@@ -154,7 +154,8 @@ internal fun restoreLostEnds(shown: String, second: String): String {
     // 口吃叠字、语气词是第二遍故意删的，不算吞字，不补。
     fun worthRestoring(segment: String): Boolean {
         val units = segment.filter { it.isLetterOrDigit() }
-        return units.isNotEmpty() && units.toSet().size > 1 || units.length == 1 && units[0] !in "嗯啊呃额"
+        // 第十六版：补回的头尾封顶 8 字，预览整段错时不把错字大段塞回定稿。
+        return units.length in 1..8 && (units.toSet().size > 1 || units[0] !in "嗯啊呃额")
     }
     var result = second
     // 头被吞：第二遍第一个字就对上已显示的中间，前面那截补回来。

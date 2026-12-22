@@ -188,7 +188,10 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
                 val words = VoiceWords.forFiles(filesDir)
                 val fresh = if (words.isEmpty()) "" else VoiceWords.transducerHotwords(words)
                 if (fresh.isNotEmpty() && !xasrBpeEnabled) {
-                    finalizer?.release(); finalizer = createXasr(dir)
+                    // 第十六版：重建失败置空退回 SenseVoice 定稿，不留已 release 的坏对象反复失败。
+                    finalizer?.release(); finalizer = null
+                    finalizer = runCatching { createXasr(dir) }.getOrNull()
+                    if (finalizer == null) xasrHotwords = ""
                 } else if (xasrBpeEnabled) {
                     xasrHotwords = fresh
                 }

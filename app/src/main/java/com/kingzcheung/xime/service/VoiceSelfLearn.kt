@@ -64,10 +64,10 @@ internal object VoiceSelfLearn {
     fun shouldLearn(word: String, voiceText: String, voiceAtMs: Long, nowMs: Long,
         deletedAfterVoice: Boolean = false): Boolean =
         VoiceWords.eligible(word) && voiceText.isNotEmpty() &&
-            // 第十三版：以前词在语音原文里出现过就不学，但改错字选的正确词
-            // 常与原文重叠（如原文「语音识别」改选「识别」），全被筛掉。
-            // 删过字就是改错信号，此时照学；没删过仍要求词不在原文里防误学。
-            (word !in voiceText || deletedAfterVoice) &&
+            // 第十六版质量优先：必须先删过语音上屏的文字才算纠错。
+            // 以前语音后 10 分钟内随手打的任何词都学成高分热词，词表被日常词污染，
+            // 几个模型共用热词一起变差。没删字打的词一律不学。
+            deletedAfterVoice &&
             nowMs - voiceAtMs in 0..WINDOW_MS
 
     /**
@@ -111,14 +111,7 @@ internal object VoiceSelfLearn {
             val temp = File(file.parentFile, "${file.name}.tmp")
             temp.writeText(updated.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
             if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
-            // 立刻进语音热词表最前面，下一次语音就参考；拼音候选优先靠选词本身的 Rime 调频。
-            val userFile = File(context.filesDir, VoiceWords.USER_FILE)
-            userFile.parentFile?.mkdirs()
-            val userWords = if (userFile.isFile) userFile.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()
-            val merged = (updated + userWords.filter { it !in updated }).take(VoiceWords.MAX_USER)
-            val userTemp = File(userFile.parentFile, "${userFile.name}.tmp")
-            userTemp.writeText(merged.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-            if (!userTemp.renameTo(userFile)) { userFile.delete(); userTemp.renameTo(userFile) }
+            // 第十六版：不再把纠错词塞进 user_words 置顶污染原版词表，只走单独纠错文件（封顶+常见词筛选）。
             true
         }.getOrDefault(false)
         if (learned) {
@@ -157,7 +150,11 @@ internal object VoiceSelfLearn {
         val key = "${file.length()}:${file.lastModified()}"
         pairsCache?.let { if (it.first == key) return it.second }
         val rules = if (file.isFile) runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("") else ""
-        return VoiceCorrections.parse(rules).also { pairsCache = key to it }
+        // 第十六版：单字错→正全局替换太危险（同字在别的词里也换），只用两字以上的对。
+        val safe = rules.lineSequence().filter { line ->
+            VoiceCorrections.parseLine(line)?.let { it.first.length >= 2 } ?: false
+        }.joinToString("\n")
+        return VoiceCorrections.parse(safe).also { pairsCache = key to it }
     }
 
     /** 导出文本：一行一个词，错词→正词对一行「错词→正词」，# 开头是说明。 */
@@ -189,13 +186,6 @@ internal object VoiceSelfLearn {
         val temp = File(file.parentFile, "${file.name}.tmp")
         temp.writeText(merged.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
         if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
-        val userFile = File(context.filesDir, VoiceWords.USER_FILE)
-        userFile.parentFile?.mkdirs()
-        val userWords = if (userFile.isFile) userFile.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()
-        val all = (merged + userWords.filter { it !in merged }).take(VoiceWords.MAX_USER)
-        val userTemp = File(userFile.parentFile, "${userFile.name}.tmp")
-        userTemp.writeText(all.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-        if (!userTemp.renameTo(userFile)) { userFile.delete(); userTemp.renameTo(userFile) }
         return words.size
     }
 

@@ -7,11 +7,14 @@ import org.junit.Test
 
 class VoiceSelfLearnTest {
     @Test fun correctionWithinWindowLearned() =
-        assertTrue(VoiceSelfLearn.shouldLearn("推拿", "我想去推拉店", 1000, 2000))
+        assertTrue(VoiceSelfLearn.shouldLearn("推拿", "我想去推拉店", 1000, 2000, deletedAfterVoice = true))
+    @Test fun typingAfterVoiceWithoutDeletionNotLearned() =
+        // 第十六版：语音后随手打的词不学，防热词污染。
+        assertFalse(VoiceSelfLearn.shouldLearn("推拿", "我想去推拉店", 1000, 2000))
     @Test fun wordAlreadyInVoiceTextNotLearned() =
         assertFalse(VoiceSelfLearn.shouldLearn("推拿", "我想去推拿店", 1000, 2000))
     @Test fun expiredWindowNotLearned() =
-        assertFalse(VoiceSelfLearn.shouldLearn("推拿", "推拉", 0, VoiceSelfLearn.WINDOW_MS + 1))
+        assertFalse(VoiceSelfLearn.shouldLearn("推拿", "推拉", 0, VoiceSelfLearn.WINDOW_MS + 1, deletedAfterVoice = true))
     @Test fun exportImportRoundTrip() {
         val text = VoiceSelfLearn.exportText(listOf("推拿", "天坦读屏", "推拿"))
         assertEquals(listOf("推拿", "天坦读屏"), VoiceSelfLearn.parseImport(text + "拿\nabc\n"))

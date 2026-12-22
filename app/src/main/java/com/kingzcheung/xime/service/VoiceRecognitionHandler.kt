@@ -806,6 +806,11 @@ class VoiceRecognitionHandler(
             if (partial.isEmpty() || before == partial) {
                 if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
                 ic.commitText(finalText, 1)
+            } else {
+                // 第十六版：核对不上也不能把定稿整句丢掉。用组合区替换预览上屏定稿，
+                // 不盲删编辑框原有文字，定稿（带标点）不丢。
+                ic.setComposingText(finalText, 1)
+                ic.finishComposingText()
             }
         }
     }
@@ -920,7 +925,9 @@ class VoiceRecognitionHandler(
         return segments.mapIndexed { index, part ->
             // 本地整句定稿只在中文上带模型标点。段语言是「未标注语言」时也按中文识别，标点一样留（#415）。
             // 英文、日语照旧换成空格。
-            val keep = automatic && (part.serverPunctuation || (localSentences &&
+            // 第十六版：自动标点开着就保留本地模型标点，不再要求整句定稿路径——
+            // 单 Paraformer/声纹滤段跳过整句时标点被整片剥掉（用户实测智能标点没了）。
+            val keep = automatic && (part.serverPunctuation || (local &&
                 (part.language == InputLanguage.CHINESE || part.language == InputLanguage.UNSPECIFIED)))
             normalizeVoiceText(part.text, language, keep, if (index == segments.lastIndex) marks else marks.copy(trailing = true),
                 arabicNumbers)
