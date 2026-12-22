@@ -94,18 +94,27 @@ internal object CandidateLearning {
             ?.key?.second
     }
 
-    /** 联想列表按词的总学习次数重排：2 次以上置顶，1 次小幅提前。 */
+    /**
+     * 联想重排（第二十二版：次数 + 上下文一起算）。
+     * 上下文顺序是联想表按上文算的，本身就是相关性；第二十版常选词无条件置顶，
+     * 上下文排很后（这句里不搭）的常选词也会顶到第一，空格一按就上错词。
+     * 现在按「上下文名次 − 次数加成」排：选过 2 次以上加成随次数涨（封顶），
+     * 上下文靠前又常选的置顶；上下文排很后的只提前几位，不硬顶第一。
+     * 选过 1 次只小幅提前。次数取同一词各编码的最大值，不把全拼+首字母重复计。
+     */
     fun reorderAssociation(counts: Map<Pair<String, String>, Int>, words: List<String>): List<String> {
         if (words.size < 2) return words
-        val totals = words.map { w -> counts.entries.filter { it.key.second == w }.sumOf { it.value } }
-        if (totals.all { it == 0 }) return words
-        val top = words.indices.filter { totals[it] >= 2 }
-            .sortedWith(compareByDescending<Int> { totals[it] }.thenBy { it })
-        val rest = words.indices.filter { totals[it] < 2 }.toMutableList()
-        val once = rest.filter { totals[it] == 1 }
-        if (once.isNotEmpty()) { rest.removeAll(once); rest.addAll(minOf(2, rest.size), once) }
-        val order = top + rest
-        return order.map { words[it] }
+        val best = words.map { w -> counts.entries.filter { it.key.second == w }.maxOfOrNull { it.value } ?: 0 }
+        if (best.all { it == 0 }) return words
+        fun boost(n: Int): Double = when {
+            n >= 2 -> 2.0 + minOf(4.0, (n - 1) * 1.0)
+            n == 1 -> 0.5
+            else -> 0.0
+        }
+        return words.indices
+            .sortedWith(compareBy<Int> { it - boost(best[it]) }
+                .thenByDescending { best[it] }.thenBy { it })
+            .map { words[it] }
     }
 
     /** 删除全部候选次数（第二十一版：删除/新建自学习词库）。 */

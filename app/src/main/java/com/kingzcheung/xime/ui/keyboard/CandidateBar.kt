@@ -1995,8 +1995,11 @@ private fun CandidateExpansionButton(
     cornerRadius: androidx.compose.ui.unit.Dp? = null,
     continuousPill: Boolean = false,
 ) {
+    // 读屏版第二十二版：展开时正常、收起时易误触（用户真机反馈）。展开保持即时，
+    // 已展开时收起走工具栏防误触停留（默认 300ms），摸着找候选滑过右上角不会误收起。
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill,
+        srDwellMs = if (expanded) LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong() else 0L,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
             .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {

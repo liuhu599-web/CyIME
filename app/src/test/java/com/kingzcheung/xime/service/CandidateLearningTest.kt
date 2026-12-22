@@ -43,6 +43,13 @@ class CandidateLearningTest {
         val counts = mapOf(("dushu" to "读书") to 3, ("xuexi" to "学习") to 1)
         assertEquals(listOf("读书", "看报", "学习"),
             CandidateLearning.reorderAssociation(counts, listOf("看报", "学习", "读书")))
+        // 第二十二版：常选但上下文排很后（这句不搭）只提前几位，不硬顶第一；
+        // 上下文靠前又常选的才置顶。
+        val far = mapOf(("dushu" to "读书") to 3)
+        val context = listOf("开会", "吃饭", "睡觉", "上班", "回家", "读书", "看报")
+        assertEquals("开会", CandidateLearning.reorderAssociation(far, context).first())
+        assertEquals(listOf("读书", "开会", "吃饭"),
+            CandidateLearning.reorderAssociation(far, listOf("开会", "吃饭", "读书")))
     }
     @Test fun candidateExportParseRoundTrip() {
         val parsed = CandidateLearning.parseImport("候选:t\t天\t3\n候选:l\t刘\t2\n")

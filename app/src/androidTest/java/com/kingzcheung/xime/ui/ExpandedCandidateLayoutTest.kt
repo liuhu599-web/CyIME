@@ -125,7 +125,7 @@ class ExpandedCandidateLayoutTest {
                 assertEquals(bounds[index].width, paint.width, 1f)
                 assertEquals(bounds[index].height, paint.height, 1f)
             }
-            listOf("上一页", "下一页", "回车").forEach { label ->
+            listOf("上一屏", "下一屏", "回车").forEach { label ->
                 val icon = rule.onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertEquals("Original $label glyph width", 20f, icon.width, 1f)
                 assertEquals("Original $label glyph height", 20f, icon.height, 1f)

@@ -713,6 +713,11 @@ private fun CandidatePageItem(
             .background(if (isPressed) textColor.copy(alpha = 0.12f) else Color.Transparent)
             // 鼠标右键 = 长按，见 secondaryClick。
             .then(if (onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
+            // 读屏版第二十二版：展开区候选（含联想）与候选栏同一规矩，摸到念组词解释、停稳抬手上屏。
+            // 此前展开区只有普通点击，读屏摸到只念字本身、还要双击。
+            .screenReaderLift(
+                CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, entry.text),
+                onClick, minDwellMs = 200L)
             .tolerantClick(
                 showRipple = false,
                 interactionSource = interactionSource,
@@ -971,6 +976,8 @@ private fun RailKey(
     opacityScale: Float = 1f,
     cornerRadius: Dp = 14.dp,
     visualPadding: PaddingValues = PaddingValues(0.dp),
+    /** 读屏朗读名：给了就摸到朗读、停稳抬手生效（展开页上一屏/下一屏），不用双击。 */
+    srLabel: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -983,6 +990,9 @@ private fun RailKey(
                 role = Role.Button
                 if (enabled) onClick { onClick(); true } else disabled()
             }
+            .then(if (srLabel == null) Modifier else Modifier.screenReaderLift(
+                if (enabled) srLabel else "$srLabel，不可用",
+                { if (enabled) onClick() }, minDwellMs = 200L))
             .tolerantClick(
                 enabled = enabled, showRipple = false,
                 interactionSource = interactionSource, onClick = onClick,
@@ -1019,18 +1029,20 @@ private fun CandidatePagingButton(
             val radius = minOf(14.dp * keyContentScale(maxWidth.value, capHeight.value), minOf(maxWidth, capHeight) * .3f)
             val iconSize = keyIconSizeDp(maxWidth.value, capHeight.value, 20f).dp
             RailKey(onClick, keyBg, foreground, Modifier.fillMaxSize(), enabled,
-                cornerRadius = radius, visualPadding = padding) {
+                cornerRadius = radius, visualPadding = padding,
+                srLabel = if (previous) "上一屏" else "下一屏") {
                 Icon(if (previous) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (previous) "上一页" else "下一页",
+                    contentDescription = if (previous) "上一屏" else "下一屏",
                     tint = foreground.copy(alpha = if (enabled) 1f else .3f),
                     modifier = Modifier.size(iconSize))
             }
         }
         return
     }
-    RailKey(onClick, keyBg, foreground, modifier, enabled) {
+    RailKey(onClick, keyBg, foreground, modifier, enabled,
+        srLabel = if (previous) "上一屏" else "下一屏") {
         Icon(if (previous) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            contentDescription = if (previous) "上一页" else "下一页",
+            contentDescription = if (previous) "上一屏" else "下一屏",
             tint = foreground.copy(alpha = if (enabled) 1f else .3f), modifier = Modifier.size(20.dp))
     }
 }
