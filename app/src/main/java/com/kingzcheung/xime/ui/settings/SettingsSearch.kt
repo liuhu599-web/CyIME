@@ -338,7 +338,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("空格长按语音时长", gestures, gesturePage, "空格 长按 语音 录音 时长 震动"),
         SettingsSearchEntry("选词记忆", gestures, gesturePage, "选词记忆 自学习 自学习词库 导出词库 导入词库 候选学习 常用字 简拼 首字母 学习 记忆 调频 词频 排前面 用户词典"),
-        SettingsSearchEntry("自学习词库", gestures, gesturePage, "自学习词库 导出自学习词库 导入自学习词库 语音学习 错词正词 候选次数 单字"),
+        SettingsSearchEntry("自学习词库", gestures, gesturePage, "自学习词库 导出自学习词库 导入自学习词库 导出词库 导入词库 语音学习 错词正词 候选次数 单字", anchor = "自学习词库导出导入"),
         SettingsSearchEntry("键帽字母大小写", theme, SettingsRoutes.Theme, "大写 小写 大小写 字母 键帽 按键文字 显示 干净 简洁 中英 中文 英文 分辨 区分 搜狗 盲打 大写QWER 字母键显示大写 中文键盘字母显示大写"),
         SettingsSearchEntry("键盘上显示的字", theme, SettingsRoutes.Theme, "按键文字 键帽文字 字母 显示 键上 字"),
         SettingsSearchEntry("键上显示的角标", theme, SettingsRoutes.Theme, "角标 提示 符号 显示 上方 下方 上方角标提示 下方角标提示 干净 干净模式 简洁 隐藏", section = "角标与气泡"),
