@@ -26,6 +26,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import com.kingzcheung.xime.ui.i18n.Text
@@ -40,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,12 +119,23 @@ fun KeyEffectSettingsContent(
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Slider(
-                                value = uiState.soundVolume.toFloat(),
-                                onValueChange = { viewModel.setSoundVolume(it.toInt()) },
-                                valueRange = 0f..100f,
-                                steps = 19
-                            )
+                            // 第十八版：进度栏读屏难调、看起来像两个。改减小/增大按钮，每下 5%。
+                            Row(modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                                        .semantics { contentDescription = "减小音量，当前百分之${uiState.soundVolume}" },
+                                    enabled = uiState.soundVolume > 0,
+                                    onClick = { viewModel.setSoundVolume((uiState.soundVolume - 5).coerceAtLeast(0)) }
+                                ) { Text("减小音量") }
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                                        .semantics { contentDescription = "增大音量，当前百分之${uiState.soundVolume}" },
+                                    enabled = uiState.soundVolume < 100,
+                                    onClick = { viewModel.setSoundVolume((uiState.soundVolume + 5).coerceAtMost(100)) }
+                                ) { Text("增大音量") }
+                            }
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp),

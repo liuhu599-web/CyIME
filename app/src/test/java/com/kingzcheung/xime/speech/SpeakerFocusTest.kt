@@ -15,6 +15,7 @@ class SpeakerFocusTest {
     @Test fun medianSelfKept() = assertFalse(SpeakerFocus.isOtherMedian(self,
         listOf(floatArrayOf(0.9f, 0.1f, 0f), floatArrayOf(0.8f, 0.2f, 0f), floatArrayOf(0f, 1f, 0f)), 48000))
     @Test fun shortSegmentKept() = assertFalse(SpeakerFocus.isOther(self, floatArrayOf(0f, 1f, 0f), 8000))
+    @Test fun oneSecondOtherDropped() = assertTrue(SpeakerFocus.isOther(self, floatArrayOf(0f, 1f, 0f), 16000))
     @Test fun missingPrintKept() {
         assertFalse(SpeakerFocus.isOther(null, floatArrayOf(0f, 1f, 0f), 32000))
         assertFalse(SpeakerFocus.isOther(self, null, 32000))

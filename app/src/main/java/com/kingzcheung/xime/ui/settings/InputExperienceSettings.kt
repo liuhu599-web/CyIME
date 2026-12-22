@@ -662,8 +662,12 @@ internal fun SpeakerFocusSettings() {
     // 语音输入把明显是旁人的整段滤掉。阈值保守，宁可漏进旁人一句不滤掉本人。
     var speakerFocus by remember { mutableStateOf(SettingsPreferences.isSpeakerFocusEnabled(context)) }
     var speakerStatus by remember { mutableStateOf(speakerFocusStatus(context)) }
+    // 第十八版：没录声纹时不显示删除按钮（没可删对象就不该有删除入口）。
+    var hasPrint by remember { mutableStateOf(
+        java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").isFile) }
     fun updateStatus(msg: String) {
         speakerStatus = msg
+        hasPrint = java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").isFile
         // 第十七版：提示、失败、完成都主动朗读，只靠状态行实时区域读屏不一定念。
         view.announceForAccessibility(msg)
     }
@@ -737,39 +741,31 @@ internal fun SpeakerFocusSettings() {
             Modifier.fillMaxWidth().height(84.dp)
                 .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
                 .semantics {
-                    contentDescription = "双击长按录本人声纹按钮。像微信一样双击长按开始录，震动后读这段话，读满十秒最准：我平时就用这个声音说话，今天天气不错，我去店里给客人推拿。读完松手结束，满十二秒自动结束保存"
+                    contentDescription = "双击按住开始录制。震动后读：我平时用这个声音说话，数字一二三四五六七八九零，英文 A B C hello，今天去店里给客人推拿。读满十秒"
                     role = Role.Button
                     // 第十七版：读屏双击长按走无障碍长按动作。第十六版只有触摸
                     // pointerInput，天坦双击长按被读屏手势吃掉、按住没反应。
                     // 长按动作没有松手事件，录满 12 秒自动停并保存；录制中双击提前结束。
                     onClick("录声纹提示") {
                         if (holdRecorder.isRecording()) holdRecorder.stop()
-                        else updateStatus("双击长按录声纹按钮开始录，震动后读满十秒，松手结束")
+                        else updateStatus("双击按住开始录制")
                         true
                     }
                     onLongClick("开始录声纹") { holdRecorder.start(autoStopSeconds = 12); true }
                 }
                 .pointerInput(holdRecorder) {
-                    // 明眼人触摸：先点一下（只提示不录），2.5 秒内再按住才开始录，松手结束。
-                    // 第十七版手指滑出按钮不再停录（原来 Exit 就停，稍微一动就录太短没保存）。
-                    var armedAt = 0L
+                    // 第十八版：按住直接震动开始录，松手结束，不再先点一下再按住两步。
+                    // 手指滑出按钮不停录（滑出就停会录太短没保存）。
                     var recordingHold = false
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
                             when (event.type) {
                                 PointerEventType.Press -> {
-                                    val now = System.currentTimeMillis()
-                                    if (now - armedAt in 1..2500) {
-                                        recordingHold = true; armedAt = 0L; holdRecorder.start()
-                                    }
+                                    recordingHold = true; holdRecorder.start()
                                 }
                                 PointerEventType.Release -> {
                                     if (recordingHold) { recordingHold = false; holdRecorder.stop() }
-                                    else {
-                                        armedAt = System.currentTimeMillis()
-                                        updateStatus("再按住录声纹按钮不放，震动后开始读，松手结束")
-                                    }
                                 }
                                 else -> Unit
                             }
@@ -777,9 +773,9 @@ internal fun SpeakerFocusSettings() {
                     }
                 },
             contentAlignment = Alignment.Center
-        ) { Text("双击长按录声纹", color = MaterialTheme.colorScheme.onPrimary,
+        ) { Text("双击按住录声纹", color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.titleMedium) }
-        OutlinedButton(modifier = Modifier.fillMaxWidth().height(56.dp)
+        if (hasPrint) OutlinedButton(modifier = Modifier.fillMaxWidth().height(56.dp)
             .semantics { contentDescription = "删除本人声纹按钮" }, onClick = {
             java.io.File(java.io.File(context.filesDir, "speaker"), "self.f32").delete()
             updateStatus("本人声纹已删除。" + speakerFocusStatus(context))
@@ -844,7 +840,7 @@ internal fun speakerFocusStatus(context: android.content.Context): String {
     val bundled = com.kingzcheung.xime.speech.BundledSpeakerModel.isBundled(context)
     return when {
         !model.isFile && !bundled -> "声纹模型还没下载，先点下载声纹模型。"
-        !print.isFile -> "声纹模型已内置在安装包里，不用下载。还没录本人声纹，双击长按底部录声纹大按钮，震动后读一段话，读满 10 秒最准，松手结束。"
+        !print.isFile -> "还没录本人声纹。双击按住开始录制，震动后读满十秒。"
         else -> "声纹模型已内置、本人声纹已录好，开关打开后生效。"
     }
 }
@@ -943,7 +939,7 @@ internal class VoiceprintHoldRecorder(
             // 有声够 3 秒也保存。只有真太短才不保存，并报清总时长和有声时长。
             val useVoiced = voiced.size >= rate * 3
             if (!useVoiced && filled < rate * 8) {
-                report("录制已完成，但说话太短，一共录了 $totalSec 秒、有声 $voicedSec 秒，声纹没保存。双击长按读满 10 秒最准，请重录。"); return
+                report("录制已完成，但说话太短，一共录了 $totalSec 秒、有声 $voicedSec 秒，声纹没保存。双击按住读满十秒，请重录。"); return
             }
             val audio = if (useVoiced) FloatArray(voiced.size) { voiced[it] }
                 else samples.copyOfRange(skip, filled)

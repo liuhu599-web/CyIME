@@ -25,6 +25,11 @@ internal object VoiceSelfLearn {
     /** 逐字选的单字先攒着，攒满 2 字拼成词学（改错字常逐字选，单字以前全被筛掉）。 */
     @Volatile private var pendingSingle: String = ""
     @Volatile private var pendingSingleAtMs: Long = 0L
+    /** 第十八版：分段选上的正确文字先攒着，攒满与删掉错字等长才成对。
+     *  以前选第一个词就清掉删字记录：删「天坛毒品」选「天坦」+「读屏」，
+     *  第一段长度对不上不成对、记录又被清，第二段更成不了对，只剩热词加分不保证认对。 */
+    @Volatile private var pendingCorrect: String = ""
+    @Volatile private var pendingCorrectAtMs: Long = 0L
     /** 语音上屏后用户逐字删掉的文字（按原文顺序拼回），用来推断错词。 */
     @Volatile private var deletedText: String = ""
 
@@ -36,12 +41,15 @@ internal object VoiceSelfLearn {
         lastVoiceAtMs = nowMs
         deletedAfterVoice = false
         pendingSingle = ""
+        pendingCorrect = ""
         deletedText = ""
     }
 
     /** 用户删已上屏文字时调用（删拼音组合不算）；[deleted] 是这一下删掉的字。 */
     fun noteDeletion(deleted: String = "", nowMs: Long = System.currentTimeMillis()) {
         if (nowMs - lastVoiceAtMs in 0..WINDOW_MS) {
+            // 已选了一部分正确词又接着删：新一轮纠错，攒的正确词作废重来。
+            if (pendingCorrect.isNotEmpty()) pendingCorrect = ""
             deletedAfterVoice = true
             // 退格从后往前删：新删的字在已删文字的前面。
             if (deleted.isNotEmpty()) deletedText = (deleted + deletedText).takeLast(50)
@@ -76,52 +84,48 @@ internal object VoiceSelfLearn {
      */
     fun learnFromCandidate(context: Context, word: String, nowMs: Long = System.currentTimeMillis()): String? {
         if (com.kingzcheung.xime.settings.IncognitoState.active) return null
-        var target = word
-        // 单字改一个错别字：删一字选一字，直接成对学（以前单字全被 eligible 筛掉）。
-        val singlePair = if (word.length == 1 && deletedAfterVoice &&
-            nowMs - lastVoiceAtMs in 0..WINDOW_MS) pairFor(deletedText, word, lastVoiceText) else null
-        if (singlePair != null) {
-            val ok = runCatching { writePair(context, singlePair); true }.getOrDefault(false)
-            if (ok) {
-                com.kingzcheung.xime.util.FileLogger.i("VoiceSelfLearn",
-                    "learned pair len=1 pairs=${pairs(context).size}")
-                deletedText = ""; pendingSingle = ""
-                return word
-            }
+        if (!deletedAfterVoice || nowMs - lastVoiceAtMs !in 0..WINDOW_MS) return null
+        if (word.isEmpty() || word.length > VoiceWords.MAX_CHARS ||
+            !word.all { it in '㐀'..'鿿' }) return null
+        val deletedHanzi = deletedText.filter { it in '㐀'..'鿿' }
+        // 分段选词攒正确文字：删 4 字选「天坦」再选「读屏」，攒满 4 字与错词成对。
+        if (pendingCorrect.isEmpty() || nowMs - pendingCorrectAtMs !in 0..60_000) pendingCorrect = ""
+        pendingCorrect += word; pendingCorrectAtMs = nowMs
+        val accumulated = pendingCorrect
+        if (deletedHanzi.isNotEmpty() && accumulated.length < deletedHanzi.length) {
+            // 还没攒满：这一段先作热词学，删字记录保留等下一段。
+            if (VoiceWords.eligible(word)) runCatching { writeCorrections(context, word) }
+            com.kingzcheung.xime.util.FileLogger.i("VoiceSelfLearn",
+                "accumulating correct=${accumulated.length}/${deletedHanzi.length}")
+            return word
+        }
+        val pair = pairFor(deletedText, accumulated, lastVoiceText)
+            ?: pairFor(deletedText, word, lastVoiceText)
+        val target = if (pair != null) pair.second else word
+        if (pair == null && !shouldLearn(target, lastVoiceText, lastVoiceAtMs, nowMs, deletedAfterVoice))
             return null
-        }
-        // 单字候选：攒两个拼词学。改一个错别字常逐字选，以前单字全被 eligible 筛掉。
-        if (word.length == 1 && word[0] in '㐀'..'鿿' &&
-            nowMs - lastVoiceAtMs in 0..WINDOW_MS && deletedAfterVoice) {
-            if (pendingSingle.isNotEmpty() && nowMs - pendingSingleAtMs in 0..60_000) {
-                target = pendingSingle + word
-                pendingSingle = ""
-            } else {
-                pendingSingle = word; pendingSingleAtMs = nowMs; return null
-            }
-        }
-        if (!shouldLearn(target, lastVoiceText, lastVoiceAtMs, nowMs, deletedAfterVoice)) return null
-        val pair = if (deletedAfterVoice) pairFor(deletedText, target, lastVoiceText) else null
         val learned = runCatching {
             if (pair != null) writePair(context, pair)
-            val file = File(context.filesDir, CORRECTIONS_FILE)
-            file.parentFile?.mkdirs()
-            val existing = if (file.isFile) file.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()
-            val updated = (listOf(target) + existing.filter { it != target }).take(MAX_CORRECTIONS)
-            val temp = File(file.parentFile, "${file.name}.tmp")
-            temp.writeText(updated.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-            if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
-            // 第十六版：不再把纠错词塞进 user_words 置顶污染原版词表，只走单独纠错文件（封顶+常见词筛选）。
+            if (VoiceWords.eligible(target)) writeCorrections(context, target)
             true
         }.getOrDefault(false)
         if (learned) {
-            // 只记数量不记词本身：下次查日志能看出学没学、成没成对。
             com.kingzcheung.xime.util.FileLogger.i("VoiceSelfLearn",
                 "learned word len=${target.length} pair=${pair != null} " +
                     "words=${corrections(context).size} pairs=${pairs(context).size}")
-            deletedText = ""
+            deletedText = ""; pendingCorrect = ""; pendingSingle = ""
         }
         return if (learned) target else null
+    }
+
+    private fun writeCorrections(context: Context, target: String) {
+        val file = File(context.filesDir, CORRECTIONS_FILE)
+        file.parentFile?.mkdirs()
+        val existing = if (file.isFile) file.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()
+        val updated = (listOf(target) + existing.filter { it != target }).take(MAX_CORRECTIONS)
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        temp.writeText(updated.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+        if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
     }
 
     fun importPair(context: Context, pair: Pair<String, String>) = writePair(context, pair)
@@ -150,10 +154,9 @@ internal object VoiceSelfLearn {
         val key = "${file.length()}:${file.lastModified()}"
         pairsCache?.let { if (it.first == key) return it.second }
         val rules = if (file.isFile) runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("") else ""
-        // 第十六版：单字错→正全局替换太危险（同字在别的词里也换），只用两字以上的对。
-        val safe = rules.lineSequence().filter { line ->
-            VoiceCorrections.parseLine(line)?.let { it.first.length >= 2 } ?: false
-        }.joinToString("\n")
+        // 第十八版：单字对也生效。用户只删一个错字选对（如「制」→「字」）是明确纠错，
+        // 第十六版把单字对全滤掉等于学了不用。错字本身少见，全局替换风险可控。
+        val safe = rules
         return VoiceCorrections.parse(safe).also { pairsCache = key to it }
     }
 

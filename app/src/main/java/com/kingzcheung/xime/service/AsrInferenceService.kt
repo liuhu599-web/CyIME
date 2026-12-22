@@ -206,7 +206,7 @@ class AsrInferenceService : Service() {
                                     samples.copyOfRange(0, 24000),
                                     samples.copyOfRange(samples.size / 2 - 12000, samples.size / 2 + 12000),
                                     samples.copyOfRange(samples.size - 24000, samples.size))
-                                samples.size >= 32000 -> listOf(
+                                samples.size >= 24000 -> listOf(
                                     samples.copyOfRange(0, 20000),
                                     samples.copyOfRange(samples.size - 20000, samples.size))
                                 else -> listOf(samples)

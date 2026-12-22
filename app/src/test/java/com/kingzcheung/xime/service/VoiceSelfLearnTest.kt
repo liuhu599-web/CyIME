@@ -31,6 +31,12 @@ class VoiceSelfLearnTest {
         assertEquals(null, VoiceSelfLearn.pairFor("推拿", "推拿", "我想去推拿店"))
         assertEquals(null, VoiceSelfLearn.pairFor("天坦", "推拿", "我想去推拉店"))
     }
+    @Test fun pairExamplesFromUser() {
+        // 第十八版用户例子：天坛毒品→天坦读屏（分段选天坦+读屏攒满成对）、候选制→候选字。
+        assertEquals("天坛毒品" to "天坦读屏", VoiceSelfLearn.pairFor("天坛毒品", "天坦读屏", "天坛毒品"))
+        assertEquals("候选制" to "候选字", VoiceSelfLearn.pairFor("候选制", "候选字", "候选制"))
+        assertEquals("制" to "字", VoiceSelfLearn.pairFor("制", "字", "候选制"))
+    }
     @Test fun exportImportPairsRoundTrip() {
         val text = VoiceSelfLearn.exportText(listOf("推拿"), listOf("推拉" to "推拿"))
         assertEquals(listOf("推拉" to "推拿"), VoiceSelfLearn.parseImportPairs(text))

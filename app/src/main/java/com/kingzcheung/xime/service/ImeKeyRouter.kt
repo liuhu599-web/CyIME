@@ -3574,7 +3574,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     internal fun handleDeleteKey() {
         // 删已上屏文字（不在拼音组合中）是改错字信号，记给自学习，并记下删掉的字推断错词。
-        if (!service.candidateState.value.isComposing) {
+        // 第十八版：候选/联想还在时这一下删除只清候选、不删编辑框，不能记成删了错字，
+        // 否则删掉文字记录被光标前一字污染，错词→正词对不上、自学习永远不生效。
+        if (service.candidateState.value.let { !it.isComposing && it.inputText.isEmpty() &&
+                it.associationCandidates.isEmpty() &&
+                (it.candidates.isEmpty() || it.isShowingRecentClipboard) }) {
             val ic = service.currentInputConnection
             val deleted = if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false))
                 runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty() else ""
