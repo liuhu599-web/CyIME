@@ -19,6 +19,19 @@ class CandidateLearningTest {
         assertEquals(listOf(0, 1, 3, 2),
             CandidateLearning.reorderIndices(counts, "t", listOf("他", "她", "它", "天")))
     }
+    @Test fun topLearnedInjectsWordMissingFromPage() {
+        val counts = mapOf(("tian" to "天") to 5, ("t" to "天") to 5, ("tian" to "田") to 1)
+        assertEquals("天", CandidateLearning.topLearned(counts, "tian", setOf("田", "甜")))
+        assertEquals(null, CandidateLearning.topLearned(counts, "tian", setOf("天", "田")))
+        assertEquals("天", CandidateLearning.topLearned(counts, "t", setOf("他")))
+    }
+    @Test fun associationCountsAndReorder() {
+        assertEquals("tiantan", CandidateLearning.pinyinCode(listOf("tian1", "tan3")))
+        assertEquals("hang", CandidateLearning.pinyinCode(listOf("hang2/xing2")))
+        val counts = mapOf(("dushu" to "读书") to 3, ("xuexi" to "学习") to 1)
+        assertEquals(listOf("读书", "看报", "学习"),
+            CandidateLearning.reorderAssociation(counts, listOf("看报", "学习", "读书")))
+    }
     @Test fun candidateExportParseRoundTrip() {
         val parsed = CandidateLearning.parseImport("候选:t\t天\t3\n候选:l\t刘\t2\n")
         assertEquals(2, parsed.size)

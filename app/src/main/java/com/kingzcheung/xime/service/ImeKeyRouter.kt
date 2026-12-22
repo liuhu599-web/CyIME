@@ -3441,6 +3441,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (!accepted) return false
         // 自学习语音纠错：联想选词改错字同样进自学习词库（第十一版补，以前只有拼音候选选词学）。
         picked?.let { learnVoiceCorrection(it) }
+        // 第二十版：联想上屏也进候选学习计次（中文联想；英文/邮箱后缀不算）。
+        if (!state.isDeletionRecovery && !emailSuffix && picked != null &&
+            state.pendingEnglishText.isEmpty())
+            CandidateLearning.recordAssociation(service, picked)
         if (!state.isDeletionRecovery) associationWordAt(state, index)?.let(com.kingzcheung.xime.stats.TypingStats::onAssociationPicked)
         // 直接上屏的语言记住从候选里选的词（不是打的原样字母，也不学拆开的两个词），下次排前面（DirectWordLearning）。
         // 无痕模式、密码框不学。
@@ -3963,6 +3967,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 英文单词方案的改正词（ImeSessionController.scheduleWordsFixes）也跟「选词后自动加空格」、出下一词。
                     val text = pendingAction.commitText
                     learnVoiceCorrection(text)
+                    // 注入的常选字点了继续计次（第二十版）。
+                    CandidateLearning.record(service, snapshot.inputText, text)
                     val autoSpace = !isT9 && wordsAutoSpaceAfter(text)
                     commitSelectedText(if (autoSpace) "$text " else text)
                     if (autoSpace) {

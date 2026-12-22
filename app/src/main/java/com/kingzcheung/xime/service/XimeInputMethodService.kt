@@ -1165,7 +1165,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 联想先回来时先保存；候选栏在组词结束前仍显示组词候选，不能把有效结果永久丢掉。
         candidateState.value = candidateState.value.copy(
             associationCandidates = if (isChineseMode && canPredictAfter(predictionManager.lastCommittedText))
-                candidates else emptyList()
+                // 联想按学习次数重排（第二十版）：常选的联想词排前面。
+                CandidateLearning.reorderAssociation(CandidateLearning.counts(this), candidates)
+            else emptyList()
         )
     }
     private val traditionalScriptBridge by lazy {

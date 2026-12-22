@@ -137,11 +137,26 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         if (isT9Schema(service.uiState.value.currentSchemaId)) return null
         // 第十九版候选学习：常用字词排前面（含首字母简拼），actions 保留引擎下标映射。
         val learned = runCatching {
+            val counts = CandidateLearning.counts(service)
             val order = CandidateLearning.reorderIndices(
-                CandidateLearning.counts(service), inputText, engineCandidates.map { it.text })
-            if (order == engineCandidates.indices.toList()) null
-            else CandidateTransformResult(order.map { engineCandidates[it] },
-                order.map { CandidateAction.engine(it) })
+                counts, inputText, engineCandidates.map { it.text })
+            // 第二十版深查：常选字不在第一页候选里时页内重排够不着，选五六次第一仍不是它。
+            // 学到 2 次以上的词不在本页就注入第一位（点了直接上屏并计次）。
+            val inject = if (firstPage) CandidateLearning.topLearned(
+                counts, inputText, engineCandidates.map { it.text }.toSet()) else null
+            com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
+                "reorder code=${inputText.lowercase().filter { it in 'a'..'z' }} " +
+                "candidates=${engineCandidates.size} changed=${order != engineCandidates.indices.toList()} " +
+                "inject=${inject != null}")
+            when {
+                inject != null -> CandidateTransformResult(
+                    listOf(com.kingzcheung.xime.rime.RimeCandidate(inject, "")) +
+                        order.map { engineCandidates[it] },
+                    listOf(CandidateAction.plugin(inject)) + order.map { CandidateAction.engine(it) })
+                order == engineCandidates.indices.toList() -> null
+                else -> CandidateTransformResult(order.map { engineCandidates[it] },
+                    order.map { CandidateAction.engine(it) })
+            }
         }.getOrNull()
         val transformed = transformByPlugin(inputText, preedit,
             learned?.candidates ?: engineCandidates, asciiMode) ?: learned

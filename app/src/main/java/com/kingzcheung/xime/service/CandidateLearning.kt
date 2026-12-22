@@ -39,6 +39,59 @@ internal object CandidateLearning {
         val map = LinkedHashMap(counts(context))
         keys.forEach { k -> map[k to word] = (map[k to word] ?: 0) + 1 }
         write(context, map)
+        com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
+            "record code=$c wordLen=${word.length} count=${map[c to word]}")
+    }
+
+    /**
+     * 联想上屏计次（第二十版用户定）：联想词没有拼音码，用读音表拼出全拼码再计次，
+     * 之后打拼音、打首字母都能排前；联想列表本身也按总次数重排（见 [reorderAssociation]）。
+     */
+    fun recordAssociation(context: Context, word: String) {
+        if (word.isEmpty() || word.length > 6 || !word.all { it in '㐀'..'鿿' }) return
+        val code = runCatching {
+            val table = com.kingzcheung.xime.handwriting.HanziPinyin.readTable(context)
+            pinyinCode(word.map { table.lookup(it.code) })
+        }.getOrNull()
+        if (!code.isNullOrEmpty()) record(context, code, word)
+        else com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
+            "recordAssociation noPinyin wordLen=${word.length}")
+    }
+
+    /** 读音表条目（如 tian1、xing2/hang2）拼全拼码：取第一个读音、去声调数字。 */
+    internal fun pinyinCode(readings: List<String?>): String? {
+        val parts = readings.map { reading ->
+            val first = reading?.substringBefore('/')?.filter { it in 'a'..'z' }.orEmpty()
+            if (first.isEmpty()) return null
+            first
+        }
+        return parts.joinToString("")
+    }
+
+    /** 这个码学到的最常用词（2 次以上）；不在当前候选页时注入第一位，见变换层。 */
+    fun topLearned(counts: Map<Pair<String, String>, Int>, code: String,
+                   exclude: Set<String>): String? {
+        val c = code.lowercase().filter { it in 'a'..'z' }
+        if (c.isEmpty()) return null
+        return counts.entries
+            .filter { (key, n) -> n >= 2 && key.second !in exclude &&
+                (key.first == c || key.second.length == 1 && key.first == c.take(1)) }
+            .maxWithOrNull(compareBy({ it.value }, { it.key.first.length }))
+            ?.key?.second
+    }
+
+    /** 联想列表按词的总学习次数重排：2 次以上置顶，1 次小幅提前。 */
+    fun reorderAssociation(counts: Map<Pair<String, String>, Int>, words: List<String>): List<String> {
+        if (words.size < 2) return words
+        val totals = words.map { w -> counts.entries.filter { it.key.second == w }.sumOf { it.value } }
+        if (totals.all { it == 0 }) return words
+        val top = words.indices.filter { totals[it] >= 2 }
+            .sortedWith(compareByDescending<Int> { totals[it] }.thenBy { it })
+        val rest = words.indices.filter { totals[it] < 2 }.toMutableList()
+        val once = rest.filter { totals[it] == 1 }
+        if (once.isNotEmpty()) { rest.removeAll(once); rest.addAll(minOf(2, rest.size), once) }
+        val order = top + rest
+        return order.map { words[it] }
     }
 
     fun importCounts(context: Context, entries: List<Triple<String, String, Int>>) {
