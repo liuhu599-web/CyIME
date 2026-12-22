@@ -208,7 +208,7 @@ internal object VoiceSelfLearn {
             .mapNotNull { VoiceCorrections.parseLine(it) }
             .filter { (wrong, right) -> wrong.length in 1..VoiceWords.MAX_CHARS &&
                 wrong.all { c -> c in '㐀'..'鿿' } && right.all { c -> c in '㐀'..'鿿' } }
-            .distinctBy { it.first }.let { safePairs(it) }.take(MAX_CORRECTIONS).toList()
+            .distinctBy { it.first }.toList().let { safePairs(it) }.take(MAX_CORRECTIONS).toList()
 
     /** 导入合并：新词在前，写回词库并置顶语音热词。返回导入词数。 */
     fun importWords(context: Context, words: List<String>): Int {
