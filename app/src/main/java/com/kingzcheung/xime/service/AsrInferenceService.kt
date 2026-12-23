@@ -196,6 +196,7 @@ class AsrInferenceService : Service() {
                     val modelFile = com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(this@AsrInferenceService)
                         ?: return@run null
                     runCatching { loadSpeakerModel(modelFile.absolutePath) }.getOrNull() ?: return@run null
+                    var passedSelfSegment = false // 第二十三版：本轮已有段像本人，尾段短、相似度掉一点不整段滤（末尾没上屏）
                     ({ samples: FloatArray ->
                         // 第十版多窗口判定：整段切最多 3 个窗口（每窗至少 1 秒）分别算声纹，
                         // 取相似度中位数与阈值 0.38 比，混进咳嗽/插话不被单个窗口拉偏。
@@ -212,7 +213,11 @@ class AsrInferenceService : Service() {
                                 else -> listOf(samples)
                             }
                             val embeddings = windows.mapNotNull { embed(it) }
-                            val other = focus.isOtherMedian(self, embeddings, samples.size)
+                            val medianSim = focus.medianSimilarity(self, embeddings)
+                            val bestSim = embeddings.maxOfOrNull { focus.cosine(self, it) }
+                            val other = focus.isOtherMedian(self, embeddings, samples.size) &&
+                                !(passedSelfSegment && (bestSim ?: 0f) >= 0.32f)
+                            if (!other && (medianSim ?: 0f) >= 0.50f) passedSelfSegment = true
                             // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
                             android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
                                 "median=${focus.medianSimilarity(self, embeddings)} other=$other")

@@ -280,13 +280,17 @@ object FileLogger {
     
     fun clearAllLogs() {
         try {
+            // 第二十三版真清空：截断而不是删文件。:asr 进程还开着自己的日志文件，
+            // 删掉后它写进已删除的文件、合并日志又从旧内容重建，看起来没清掉。
+            // 截断后各进程追加写都从文件头开始；合并份直接删。
             logsDir?.listFiles()
                 ?.filter { it.name.startsWith("kime_") }
-                ?.forEach { it.delete() }
-            
+                ?.forEach { f ->
+                    if (f.name.endsWith("-diagnostic.log")) f.delete()
+                    else runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(0) } }
+                }
+            logQueue.clear()
             openLogFile()
-            
-            i(TAG, "All logs cleared")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear logs", e)
         }

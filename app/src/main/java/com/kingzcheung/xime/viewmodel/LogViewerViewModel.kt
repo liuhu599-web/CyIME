@@ -156,11 +156,13 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
     
     fun clearAllLogs() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            
+            // 第二十三版：清空后界面状态一起清，不然还显示旧的合并日志行（用户：点了没清空）。
+            _uiState.update { it.copy(isLoading = true, selectedLogFile = null,
+                logContent = "", logLines = emptyList(), isTruncated = false) }
             withContext(Dispatchers.IO) {
                 FileLogger.clearAllLogs()
             }
+            _events.tryEmit(LogViewerEvent.ShowError("日志已清空"))
             
             loadLogFiles()
         }

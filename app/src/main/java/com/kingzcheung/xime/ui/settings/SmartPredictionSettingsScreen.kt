@@ -202,17 +202,6 @@ fun SmartPredictionSettingsContent(
                         },
                         lockMessage = if (toggles.incognito) "无痕模式开着时不需要" else null,
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    // 学习标记（用户 11-19 要开关；11-25 小铅笔换成小圆点；11-27 他要笔／点／关自己选，默认点）：关掉只是不画，照常学习。
-                    var learnedMarkStyle by remember { mutableStateOf(SettingsPreferences.learnedMarkStyle(context)) }
-                    LearnedMarkChoice(learnedMarkStyle) {
-                        learnedMarkStyle = it
-                        SettingsPreferences.setLearnedMarkStyle(context, it)
-                    }
                 })
             }
 
@@ -247,7 +236,7 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
         )
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
-        EnglishSuggestionToggles()
+        EnglishSuggestionToggles(includeNextWord = false)
     }
 }
 

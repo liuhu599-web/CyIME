@@ -246,7 +246,7 @@ private fun ChineseOutputSection() {
 
 /** 「英文输入」和「智能联想」共用两项设置，打字补全与空格后联想互不依赖。 */
 @Composable
-internal fun EnglishSuggestionToggles() {
+internal fun EnglishSuggestionToggles(includeNextWord: Boolean = true) {
     val context = LocalContext.current
     var completion by remember { mutableStateOf(SettingsPreferences.isDirectWordCompletionEnabled(context)) }
     SettingsToggleItem(Icons.TwoTone.Translate, "英文补全建议",
@@ -255,8 +255,7 @@ internal fun EnglishSuggestionToggles() {
             completion = it
             SettingsPreferences.setDirectWordCompletionEnabled(context, it)
         })
-    HorizontalDivider()
-    EnglishNextWordToggle()
+    if (includeNextWord) { HorizontalDivider(); EnglishNextWordToggle() }
 }
 
 /** #101 英文下一词（12-14 起默认开，同中文上屏联想）；输入法每次按空格时读这个开关，改了马上生效。 */

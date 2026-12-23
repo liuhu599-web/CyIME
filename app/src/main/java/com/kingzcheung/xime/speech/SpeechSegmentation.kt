@@ -413,8 +413,14 @@ internal class SpeechTranscript(private val keepMarks: Boolean = false, private 
                     previous = region.boundary
                     continue
                 }
-                if (isNotEmpty() && (previous != SpeechBoundary.LIMIT ||
-                    last().isLetterOrDigit() && last().code < 128 && regionText.first().code < 128)) append(' ')
+                // 第二十三版：停顿处段尾标点被摘掉后不能拿空格填（用户：停顿不是标点而是空格）。
+                // 中文停顿补逗号（自动标点开时），关时直接连上；英文词间才留空格。
+                if (isNotEmpty() && previous == SpeechBoundary.PAUSE &&
+                    last().code >= 128 && regionText.first().code >= 128) {
+                    if (keepMarks) append('，')
+                } else if (isNotEmpty() && (previous != SpeechBoundary.LIMIT ||
+                    last().isLetterOrDigit() && last().code < 128 && regionText.first().code < 128) &&
+                    !(last().code >= 128 && regionText.first().code >= 128)) append(' ')
                 append(regionText)
             }
             previous = region.boundary

@@ -370,15 +370,7 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
                     voiceResident = voiceResident(settings), t9Model = f?.t9Model == true, dictionaryWords = f?.dictionaryWords ?: 0,
                     shownOff = shownOff, onToggle = ::toggle)
             }
-            onOpenSetupGuide?.let { open ->
-                item {
-                    SettingsSection(title = "模型") {
-                        SettingsItem(icon = Icons.TwoTone.Tune, title = "按设备推荐配置",
-                            subtitle = "语音、整句、联想用哪些模型，删掉用不到的",
-                            onClick = open, showArrow = true)
-                    }
-                }
-            }
+            // 第二十三版：性能页不再放「按设备推荐配置」入口，误点会改语音模型（12-20 实测）。
             item {
                 Text(if (speech) "下次说话时生效。"
                     else "语音转文本关着。",

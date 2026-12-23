@@ -18,6 +18,7 @@ import com.kingzcheung.xime.ui.keyboard.normalizeLanguageMenuHoldSeconds
 import com.kingzcheung.xime.ui.keyboard.normalizeSymbolKeyHoldSeconds
 import com.kingzcheung.xime.ui.keyboard.normalizeSymbolLongPressSeconds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
@@ -605,6 +606,9 @@ internal fun InputExperienceSettings(
                     com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
                     com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
                     com.kingzcheung.xime.service.CandidateLearning.counts(context).size) }
+                val lexiconView = LocalView.current
+                var lexiconEditText by remember { mutableStateOf<String?>(null) }
+                fun announceLexicon(msg: String) { lexiconStatus = msg; lexiconView.announceForAccessibility(msg) }
                 fun refreshLexiconCount() {
                     lexiconCount = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
                         com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
@@ -677,25 +681,71 @@ internal fun InputExperienceSettings(
                         Button(onClick = {
                             if (!lexiconConfirmDelete) {
                                 lexiconConfirmDelete = true
-                                lexiconStatus = "再点一次确认删除全部自学习词库"
+                                announceLexicon("再点一次确认删除全部自学习词库")
                             } else {
                                 com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
                                 com.kingzcheung.xime.service.CandidateLearning.clear(context)
                                 lexiconConfirmDelete = false
-                                lexiconStatus = "自学习词库已删除"
+                                announceLexicon("自学习词库已删除")
                                 refreshLexiconCount()
                             }
                         }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                             Text(if (lexiconConfirmDelete) "确认删除自学习词库" else "删除自学习词库")
                         }
                     }
+                    // 第二十三版编辑现有词库：打开就是全部词条，一行一个，光标挪到错行删掉改掉，保存生效。
                     Button(onClick = {
-                        com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
-                        com.kingzcheung.xime.service.CandidateLearning.clear(context)
-                        lexiconConfirmDelete = false
-                        lexiconStatus = "已新建空学习词库，之后改错和选词重新学习，自己打进去的词一行一个导入也会进热词"
-                        refreshLexiconCount()
+                        val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
+                        val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
+                        val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
+                        lexiconEditText = com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
+                            cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n")
+                        announceLexicon("已打开自学习词库编辑，共 ${words.size + pairs.size + cand.size} 行，一行一个词，错词箭头正词，候选行不要改格式")
+                    }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("编辑现有词库") }
+                    Button(onClick = {
+                        // 第二十三版：新建必须有反应——先确认再清、清完朗读；本来就是空的也朗读说明。
+                        if (lexiconCount == 0) {
+                            announceLexicon("词库已经是空的，之后改错和选词会自动学习")
+                        } else if (!lexiconConfirmDelete) {
+                            lexiconConfirmDelete = true
+                            announceLexicon("新建学习词库会清空现有 $lexiconCount 条，再点一次确认新建")
+                        } else {
+                            com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
+                            com.kingzcheung.xime.service.CandidateLearning.clear(context)
+                            lexiconConfirmDelete = false
+                            refreshLexiconCount()
+                            announceLexicon("已新建空学习词库，之后改错和选词重新学习")
+                        }
                     }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("新建学习词库") }
+                    lexiconEditText?.let { initial ->
+                        var editText by remember(initial) { mutableStateOf(initial) }
+                        AlertDialog(onDismissRequest = { lexiconEditText = null },
+                            title = { Text("编辑自学习词库") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("一行一个词；错词→正词；候选:拼音 词 次数。删掉错行，保存后生效。",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(value = editText, onValueChange = { editText = it },
+                                        modifier = Modifier.fillMaxWidth().height(320.dp),
+                                        label = { Text("词库内容") })
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(editText)
+                                    val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(editText)
+                                    val cand = com.kingzcheung.xime.service.CandidateLearning.parseImport(editText)
+                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, words, pairs)
+                                    com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, cand)
+                                    lexiconEditText = null
+                                    refreshLexiconCount()
+                                    announceLexicon("词库已保存，共 ${words.size} 个词、${pairs.size} 对错词正词、${cand.size} 条候选记录")
+                                }) { Text("保存词库") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { lexiconEditText = null }) { Text("取消") }
+                            })
+                    }
                 }
             }
             }
