@@ -699,7 +699,13 @@ internal fun searchSettings(
 ): List<SettingsSearchEntry> {
     val terms = query.trim().split(Regex("\\s+")).map(::normalizeSearchText).filter { it.isNotEmpty() }
     if (terms.isEmpty()) return emptyList()
-    return index.mapNotNull { entry ->
+    // 第二十三版关搜索后门：主题、手写、九键、在线校正、候选左右滑已删/强制关，搜索不能再进。
+    val visible = index.filterNot { e ->
+        e.path.contains("主题与外观") || e.path.contains("› 手写") || e.path.contains("九键") ||
+            e.title.contains("在线校正") || e.title.contains("左右滑展开") || e.title.contains("右侧收起") ||
+            e.target == SettingsRoutes.Theme
+    }
+    return visible.mapNotNull { entry ->
         val title = normalizeSearchText(entry.title)
         val keywords = normalizeSearchText(entry.keywords)
         val path = normalizeSearchText(entry.path)

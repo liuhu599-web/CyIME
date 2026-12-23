@@ -823,8 +823,8 @@ object SettingsPreferences {
      * 候选滑到头回弹展开（11-21 他：「谁让你直接生效了」，默认关）：打开后候选行滑到最后再往左拉、松手展开，
      * 展开后往右拉收回，展开页里左右划也收回；右边 ▾/▴ 照常。关着时候选栏和 1.15.101 一样，只有 ▾/▴。
      */
-    fun isCandidateSwipeExpand(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_CANDIDATE_SWIPE_EXPAND, false)
+    // 第二十三版：候选左右滑展开对读屏摸选有害（滑过误展开/误收起），强制关，用展开按钮。
+    fun isCandidateSwipeExpand(context: Context): Boolean = false
 
     /**
      * 首选上按住拖选一段改局部。默认开（11-24 他先说默认关，当晚改成「局部修改开开默认打开 你只能在6个字以上生效」），
@@ -838,7 +838,7 @@ object SettingsPreferences {
     }
 
     fun setCandidateSwipeExpand(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_CANDIDATE_SWIPE_EXPAND, enabled).apply()
+        getPrefs(context).edit().putBoolean(KEY_CANDIDATE_SWIPE_EXPAND, false).apply()
     }
 
     fun normalizeCandidatePullThresholdDp(value: Float): Float =
@@ -857,8 +857,7 @@ object SettingsPreferences {
      * [isCandidateSwipeExpand] 打开时起作用。打开后打字时右边是「×」取消输入、出联想时是「×」关联想、空闲时是收起键盘，
      * 上屏后同一个位置点两下就收起；左边不放按钮。默认关（左边「<」，右边永远收起键盘，同 1.15.104）。
      */
-    fun isCandidateCloseOnRight(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_CANDIDATE_CLOSE_ON_RIGHT, false)
+    fun isCandidateCloseOnRight(context: Context): Boolean = false // 第二十三版同上，右键位置固定
 
     fun setCandidateCloseOnRight(context: Context, right: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_CANDIDATE_CLOSE_ON_RIGHT, right).apply()
@@ -1387,11 +1386,11 @@ object SettingsPreferences {
     }
 
     /** 混合语音（#919）：本地识别定稿后是否调用在线模型做受限文本校正。默认关闭。 */
-    fun isSttOnlineCorrection(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_STT_ONLINE_CORRECTION, false)
+    // 第二十三版隐私：读屏版强制关在线校正，旧值也不读，识别文字不发到网上。
+    fun isSttOnlineCorrection(context: Context): Boolean = false
 
     fun setSttOnlineCorrection(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_STT_ONLINE_CORRECTION, enabled).apply()
+        getPrefs(context).edit().putBoolean(KEY_STT_ONLINE_CORRECTION, false).apply()
     }
 
     /** 在线文本校正等待预算（毫秒）：默认 600ms，可选 200 / 600 / 1000ms。 */
