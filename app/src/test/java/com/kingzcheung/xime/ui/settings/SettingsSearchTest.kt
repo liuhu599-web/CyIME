@@ -26,6 +26,23 @@ class SettingsSearchTest {
         for (q in queries) assertTrue(q, titles(q).isEmpty())
     }
 
+    /** 第二十八版模型管理入口恢复：三词直达且排第一，路径走语音转文本。 */
+    @Test fun modelManagementSearchGoesFirst() {
+        for (query in listOf("模型管理", "删除模型", "下载模型")) {
+            val results = searchSettings(query)
+            assertTrue(query, results.isNotEmpty())
+            assertEquals(query, "模型管理", results.first().title)
+            assertEquals(query, SettingsRoutes.ModelLocal, results.first().target)
+            assertEquals(query, "智能 › 语音转文本 › 模型管理", results.first().path)
+        }
+        for (query in listOf("已下载模型", "模型大小", "清理模型", "Paraformer", "SenseVoice", "X-ASR", "整句模型")) {
+            assertEquals(query, "模型管理", titles(query).firstOrNull())
+        }
+        // 旧标题已改名，索引里不再有「已安装的模型」这一条。
+        assertTitlesGone("已安装的模型")
+        assertEquals("自动更新模型", titles("自动更新模型").first())
+    }
+
     @Test fun typingStatsBackupIsGoneButPlainBackupRemains() {
         assertNoResults("打字统计 备份", "统计 恢复", "统计丢了", "打字统计 导出", "打字统计 恢复")
         assertTitlesGone("打字统计")

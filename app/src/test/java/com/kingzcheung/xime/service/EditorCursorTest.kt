@@ -863,4 +863,228 @@ class EditorCursorTest {
         }
         verify(ic, never()).sendKeyEvent(any())
     }
+
+    // 第二十八版：开头/结尾不设全文完整性门槛。片段窗口里也要直接 setSelection 到 0/总长，
+    // 不能退 Ctrl+MOVE_HOME/END 让不理它的宿主原地不动。
+    /** 只给片段窗口的宿主：ExtractedText 是 [windowStart, windowEnd) 一段，前后文按绝对位置给。 */
+    private fun partialEditor(
+        fullText: String,
+        position: Int,
+        windowStart: Int,
+        windowEnd: Int,
+        partialEndOffset: Int,
+    ): InputConnection {
+        var selStart = position
+        var selEnd = position
+        return mock {
+            on { getExtractedText(any(), any()) } doAnswer {
+                ExtractedText().apply {
+                    text = fullText.substring(windowStart, windowEnd)
+                    startOffset = windowStart
+                    selectionStart = selStart - windowStart
+                    selectionEnd = selEnd - windowStart
+                    this.partialEndOffset = partialEndOffset
+                }
+            }
+            on { getTextBeforeCursor(any(), any()) } doAnswer {
+                val end = minOf(selStart, selEnd)
+                fullText.substring(maxOf(0, end - it.getArgument<Int>(0)), end)
+            }
+            on { getTextAfterCursor(any(), any()) } doAnswer {
+                val start = maxOf(selStart, selEnd)
+                fullText.substring(start, minOf(fullText.length, start + it.getArgument<Int>(0)))
+            }
+            on { setSelection(any(), any()) } doAnswer {
+                selStart = it.getArgument(0)
+                selEnd = it.getArgument(1)
+                true
+            }
+        }
+    }
+
+    @Test fun `document start jumps to zero from a partial window without fallback keys`() {
+        val ic = partialEditor("0123456789abcdef", position = 10, windowStart = 8, windowEnd = 14, partialEndOffset = 1)
+        val result = EditorCursor().moveToDocumentBoundary(ic, toEnd = false)
+        assertEquals(0, result.target)
+        assertEquals(true, result.setSelectionAccepted)
+        assertEquals(true, result.verifiedAtBoundary)
+        assertEquals(false, result.fallbackSent)
+        verify(ic).setSelection(0, 0)
+        verify(ic, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `document end probes chunks to the real end when the tail is partial`() {
+        val ic = partialEditor("0123456789abcdef", position = 10, windowStart = 8, windowEnd = 14, partialEndOffset = 1)
+        val result = EditorCursor().moveToDocumentBoundary(ic, toEnd = true)
+        assertEquals(16, result.target)
+        assertEquals(true, result.verifiedAtBoundary)
+        assertEquals(false, result.fallbackSent)
+        verify(ic).setSelection(16, 16)
+        verify(ic, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `document end does not stop at a clipped window that claims a complete tail`() {
+        // 片段窗口报 partialEndOffset < 0 冒充全文：候选总长 14 后面还有字，必须继续探到真文末 16。
+        val ic = partialEditor("0123456789abcdef", position = 10, windowStart = 8, windowEnd = 14, partialEndOffset = -1)
+        val result = EditorCursor().moveToDocumentBoundary(ic, toEnd = true)
+        assertEquals(16, result.target)
+        verify(ic).setSelection(16, 16)
+        verify(ic, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `refused document start falls back to ctrl home with full meta`() {
+        val ic = editor(2)
+        doReturn(false).whenever(ic).setSelection(any(), any())
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        lateinit var result: DocumentBoundaryResult
+        val events = keyEvents { result = EditorCursor().moveToDocumentBoundary(ic, toEnd = false) }
+        assertEquals(0, result.target)
+        assertEquals(false, result.setSelectionAccepted)
+        assertEquals(false, result.verifiedAtBoundary)
+        assertEquals(true, result.fallbackSent)
+        val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        assertEquals(
+            listOf(
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, ctrl),
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME, ctrl),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MOVE_HOME, ctrl),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, 0),
+            ),
+            events,
+        )
+    }
+
+    @Test fun `selecting document start and end keep the anchor`() {
+        val start = editor(6, text = "one\nabcd\nlast", normalized = true)
+        val cursor = EditorCursor()
+        cursor.beginSelection(start)
+        val toStart = cursor.moveToDocumentBoundary(start, toEnd = false, selecting = true)
+        assertEquals(true, toStart.verifiedAtBoundary)
+        verify(start).setSelection(0, 6)
+        verify(start, never()).sendKeyEvent(any())
+
+        val end = editor(6, text = "one\nabcd\nlast", normalized = true)
+        cursor.beginSelection(end)
+        val toEnd = cursor.moveToDocumentBoundary(end, toEnd = true, selecting = true)
+        assertEquals(13, toEnd.target)
+        assertEquals(true, toEnd.verifiedAtBoundary)
+        verify(end).setSelection(6, 13)
+        verify(end, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `anchor at the boundary does not verify a selecting jump that never moved`() {
+        // 锚点在 0、活动端在 3：选区贴着开头但活动端没到开头，不能误报已到。
+        val ic = editor(0, text = "abcd", normalized = true)
+        val cursor = EditorCursor()
+        cursor.beginSelection(ic)
+        cursor.move(ic, 3, selecting = true)
+        doReturn(false).whenever(ic).setSelection(any(), any())
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        lateinit var result: DocumentBoundaryResult
+        val events = keyEvents { result = cursor.moveToDocumentBoundary(ic, toEnd = false, selecting = true) }
+        assertEquals(false, result.verifiedAtBoundary)
+        assertEquals(true, result.fallbackSent)
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or
+            KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        assertEquals(listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME, meta), events[2])
+    }
+
+    @Test fun `unreadable host still gets a document boundary attempt and unknown verification`() {
+        val ic = mock<InputConnection>()
+        val result = EditorCursor().moveToDocumentBoundary(ic, toEnd = false)
+        assertEquals(0, result.target)
+        assertEquals(false, result.setSelectionAccepted)
+        assertEquals(null, result.verifiedAtBoundary)
+        verify(ic).setSelection(0, 0)
+        verify(ic, times(4)).sendKeyEvent(any())
+    }
+
+    @Test fun `document boundary target and chunk math`() {
+        assertEquals(0, documentBoundaryTarget(toEnd = false, startOffset = 200, textLength = 4, partialEndOffset = 3))
+        assertEquals(204, documentBoundaryTarget(toEnd = true, startOffset = 200, textLength = 4, partialEndOffset = -1))
+        assertEquals(null, documentBoundaryTarget(toEnd = true, startOffset = 200, textLength = 4, partialEndOffset = 0))
+        assertEquals(16, documentEndFromChunk(selectionEnd = 10, requested = 8192, returnedLength = 6))
+        assertEquals(null, documentEndFromChunk(selectionEnd = 10, requested = 8192, returnedLength = 8192))
+    }
+
+    @Test fun `document boundary announcement follows intent and verification`() {
+        assertEquals("开头，甲", documentBoundaryAnnouncement(false, secret = false, atBoundary = true, edgeChar = "甲"))
+        assertEquals("乙，结尾", documentBoundaryAnnouncement(true, secret = false, atBoundary = true, edgeChar = "乙"))
+        assertEquals("开头", documentBoundaryAnnouncement(false, secret = true, atBoundary = true, edgeChar = "甲"))
+        assertEquals("结尾", documentBoundaryAnnouncement(true, secret = false, atBoundary = true, edgeChar = ""))
+        // 探不到按意图念，不带可能来自中间位置的字；确认没到才念未能。
+        assertEquals("开头", documentBoundaryAnnouncement(false, secret = false, atBoundary = null, edgeChar = "甲"))
+        assertEquals("未能跳到结尾", documentBoundaryAnnouncement(true, secret = false, atBoundary = false, edgeChar = "乙"))
+        assertEquals("未能跳到开头", documentBoundaryAnnouncement(false, secret = false, atBoundary = false, edgeChar = null))
+    }
+
+    @Test fun `line start probe finds the logical line first character`() {
+        assertEquals(LineStartProbe("a", false), lineStartProbe("one\nabcd", reachedDocumentStart = false, afterActive = "ef"))
+        assertEquals(LineStartProbe("a", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = "abcd"))
+        assertEquals(LineStartProbe("", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = "\nxyz"))
+        assertEquals(LineStartProbe("", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = ""))
+        assertEquals(LineStartProbe("a", true), lineStartProbe("abcd", reachedDocumentStart = true, afterActive = ""))
+        assertEquals(LineStartProbe("x", true), lineStartProbe("", reachedDocumentStart = true, afterActive = "xyz"))
+        assertEquals(LineStartProbe("", true), lineStartProbe("", reachedDocumentStart = true, afterActive = ""))
+        assertEquals(LineStartProbe(" ", false), lineStartProbe("one\n ab", reachedDocumentStart = false, afterActive = ""))
+        assertEquals(LineStartProbe("a", false), lineStartProbe("one\r\nab", reachedDocumentStart = false, afterActive = ""))
+        // 软折行段落首字在探到的范围外：不猜。
+        assertEquals(LineStartProbe(null, null), lineStartProbe("abcd", reachedDocumentStart = false, afterActive = "ef"))
+        assertEquals(LineStartProbe(null, null), lineStartProbe(null, reachedDocumentStart = false, afterActive = "ef"))
+        assertEquals(false, atLastLineProbe("ab\ncd", reachedDocumentEnd = false))
+        assertEquals(true, atLastLineProbe("abcd", reachedDocumentEnd = true))
+        assertEquals(null, atLastLineProbe("abcd", reachedDocumentEnd = false))
+        assertEquals(null, atLastLineProbe(null, reachedDocumentEnd = true))
+    }
+
+    private fun vertical(
+        direction: Int = -1,
+        selecting: Boolean = false,
+        secret: Boolean = false,
+        changed: Boolean? = true,
+        accepted: Boolean = true,
+        firstChar: String? = "甲",
+        atFirst: Boolean? = false,
+        atLast: Boolean? = false,
+        segment: String? = null,
+    ): String = verticalMoveAnnouncement(
+        VerticalAnnounceInput(direction, selecting, secret, changed, accepted, firstChar, atFirst, atLast, segment),
+    )
+
+    @Test fun `vertical announcement speaks only the landing line first character`() {
+        assertEquals("甲", vertical())
+        assertEquals("空格", vertical(firstChar = " "))
+        assertEquals("空行", vertical(firstChar = ""))
+        assertEquals("上一行", vertical(firstChar = null))
+        assertEquals("下一行", vertical(direction = 1, firstChar = null))
+        // 密码框只念上一行/下一行，不念字。
+        assertEquals("上一行", vertical(secret = true))
+        assertEquals("下一行", vertical(direction = 1, secret = true))
+    }
+
+    @Test fun `vertical announcement never stays silent when nothing moved`() {
+        assertEquals("第一行，甲", vertical(changed = false, atFirst = true))
+        assertEquals("最后一行，空行", vertical(direction = 1, changed = false, firstChar = "", atLast = true))
+        assertEquals("第一行", vertical(changed = false, secret = true, atFirst = true))
+        assertEquals("未能向上移动", vertical(changed = false, atFirst = false))
+        assertEquals("未能向下移动", vertical(direction = 1, changed = false, atLast = false))
+        // 没动、是不是边行探不到：按意图念，不静默也不误报失败。
+        assertEquals("第一行，甲", vertical(changed = false, atFirst = null))
+        assertEquals("最后一行", vertical(direction = 1, changed = false, firstChar = null, atLast = null))
+    }
+
+    @Test fun `vertical announcement falls back by intent when probing fails`() {
+        assertEquals("甲", vertical(changed = null))
+        assertEquals("上一行", vertical(changed = null, firstChar = null))
+        assertEquals("未能向上移动", vertical(changed = null, accepted = false, firstChar = null, atFirst = false))
+        assertEquals("第一行", vertical(changed = null, accepted = false, firstChar = null, atFirst = null))
+        assertEquals("下一行", vertical(direction = 1, changed = null, secret = true, firstChar = null))
+    }
+
+    @Test fun `selecting vertical announcement prefers the changed segment but speaks when unchanged`() {
+        assertEquals("甲乙，已选中", vertical(selecting = true, segment = "甲乙，已选中"))
+        assertEquals("第一行，甲", vertical(selecting = true, changed = false, atFirst = true))
+        assertEquals("未能向下移动", vertical(direction = 1, selecting = true, changed = false, atLast = false))
+        assertEquals("甲", vertical(selecting = true, changed = true, segment = null))
+    }
 }

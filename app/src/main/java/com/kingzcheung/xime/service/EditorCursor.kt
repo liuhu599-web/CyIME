@@ -1,9 +1,11 @@
 package com.kingzcheung.xime.service
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.InputConnection
+import com.kingzcheung.xime.util.FileLogger
 import kotlin.math.abs
 
 /** 编辑器光标操作不经过 Rime，所有键盘布局使用相同的选择区语义。 */
@@ -23,6 +25,10 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         /** 拖动中停顿超过这么久，下一格重新读一次输入框。 */
         const val DRAG_TEXT_TTL_MS = 1_500L
         const val DRAG_SELECTIONS_MAX = 4_096
+        /** 结尾候选总长离选区末端不超过这么远时多探一个字核实，防片段窗口冒充全文。 */
+        const val BOUNDARY_VERIFY_WINDOW = 8_192
+        const val BOUNDARY_CHUNK_START = 8_192
+        const val BOUNDARY_CHUNK_MAX = 4_194_304
     }
     private var connection: InputConnection? = null
     private var anchor: Int? = null
@@ -85,20 +91,172 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         )
     }
 
-    /** 编辑面板「开头/结尾」：跳整个编辑框的首尾（不是段首段尾）；读不到全文时发 Ctrl+Home/End 交给宿主。 */
-    fun moveToDocumentBoundary(ic: InputConnection, toEnd: Boolean, selecting: Boolean = false): Boolean {
+    /** 宿主最近回报的选区（小、大顺序）；没回报过为 null。上下移动前后对比选区有没有动靠它兜底。 */
+    fun reportedSelection(): Pair<Int, Int>? {
+        val start = reportedStart ?: return null
+        val end = reportedEnd ?: return null
+        return minOf(start, end) to maxOf(start, end)
+    }
+
+    /** 选择模式的锚点与活动端；不在选择模式或还没记下时为 null。 */
+    fun selectionAnchorActive(): Pair<Int?, Int?> = anchor to active
+
+    /** 活动端在锚点左边、等宿主回报新位置再接回锚点的扩选还没接回。 */
+    fun hasPendingAnchor(): Boolean = pendingAnchor != null
+
+    /**
+     * 编辑面板「开头/结尾」：跳整个编辑框的首尾（不是段首段尾）。
+     *
+     * 不设全文完整性门槛（第二十八版）：开头目标恒为 0，直接 setSelection；结尾先算总长——
+     * ExtractedText 尾部完整（partialEndOffset < 0）时总长 = startOffset + text.length，
+     * 否则用 getTextAfterCursor 分块探到文末。setSelection 后同步复探，确认没到边界
+     * （或探不到）才发 Ctrl+Home/End 兜底（选择模式带 Shift），很多宿主不理 Ctrl+MOVE_HOME/END，
+     * 所以它只能是兜底、不能是主路。返回值把每一步的结果都带回去，播报按意图和复探结果选文案，
+     * 不再只看当前位置、更不静默。诊断日志只记动作和偏移量，不记文字内容。
+     */
+    fun moveToDocumentBoundary(
+        ic: InputConnection,
+        toEnd: Boolean,
+        selecting: Boolean = false,
+        keyFallback: Boolean = true,
+    ): DocumentBoundaryResult {
         bind(ic)
         if (!selecting) resetSelection()
         val extracted = snapshot(ic)
-        if (extracted != null && extracted.startOffset == 0 && extracted.partialEndOffset < 0) {
-            if (selecting) syncSelection(extracted)
-            val target = if (toEnd) extracted.text.length else 0
-            if (setSelection(ic, target, selecting)) return true
+        if (selecting && extracted != null) syncSelection(extracted)
+        val fromStart = extracted?.let { it.startOffset + minOf(it.selectionStart, it.selectionEnd) }
+            ?: reportedSelection()?.first
+        val fromEnd = extracted?.let { it.startOffset + maxOf(it.selectionStart, it.selectionEnd) }
+            ?: reportedSelection()?.second
+        val anchorKnown = if (selecting) anchor else null
+        val target = when {
+            !toEnd -> 0
+            extracted != null -> documentBoundaryTarget(
+                toEnd = true,
+                startOffset = extracted.startOffset,
+                textLength = extracted.text.length,
+                partialEndOffset = extracted.partialEndOffset,
+            )?.let { candidate ->
+                // 片段窗口（光标周围几千字）也会报尾部完整，候选总长离选区末端不远时
+                // 多探一个字核实：后面还有字就改走分块探文末，免得停在窗口边缘。
+                val base = fromEnd
+                if (base == null || candidate - base > BOUNDARY_VERIFY_WINDOW) candidate
+                else {
+                    val probe = runCatching {
+                        ic.getTextAfterCursor(candidate - base + 1, 0)
+                    }.getOrNull()
+                    when {
+                        probe == null -> candidate
+                        probe.length > candidate - base -> probeDocumentEnd(ic, base)
+                        else -> base + probe.length
+                    }
+                }
+            } ?: fromEnd?.let { probeDocumentEnd(ic, it) }
+            else -> fromEnd?.let { probeDocumentEnd(ic, it) }
         }
-        return sendDirection(
-            ic, if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME,
-            selecting, KeyEvent.META_CTRL_ON,
+        // 选择模式锚点未知时不能 setSelection（会把选区折叠掉），只走 Shift+Ctrl+Home/End 兜底。
+        val setAccepted = if (target != null && (!selecting || anchorKnown != null)) {
+            setSelection(ic, target, selecting)
+        } else null
+        val verified = probeAtDocumentBoundary(ic, toEnd, selecting)
+        var fallbackSent = false
+        if (verified != true && keyFallback) {
+            fallbackSent = sendDocumentBoundaryKey(ic, toEnd, selecting)
+            if (selecting && target != null) active = target
+        }
+        FileLogger.diagnostic(
+            "EditPanel",
+            "docBoundary toEnd=$toEnd selecting=$selecting from=$fromStart/$fromEnd " +
+                "anchor=$anchorKnown target=$target setAccepted=$setAccepted " +
+                "verified=$verified fallback=$fallbackSent",
         )
+        return DocumentBoundaryResult(
+            toEnd = toEnd,
+            selecting = selecting,
+            target = target,
+            setSelectionAccepted = setAccepted,
+            fallbackSent = fallbackSent,
+            verifiedAtBoundary = verified,
+        )
+    }
+
+    /** 分块探文末：请求量翻倍，直到返回比请求短（探到文末）或超过上限（总长未知，返回 null 走兜底键）。 */
+    private fun probeDocumentEnd(ic: InputConnection, selectionEnd: Int): Int? {
+        var requested = BOUNDARY_CHUNK_START
+        while (requested <= BOUNDARY_CHUNK_MAX) {
+            val after = runCatching { ic.getTextAfterCursor(requested, 0) }.getOrNull() ?: return null
+            documentEndFromChunk(selectionEnd, requested, after.length)?.let { return it }
+            requested *= 2
+        }
+        return null
+    }
+
+    /**
+     * 现在是不是已经在文档开头/结尾：true 已到，false 确认没到，null 探不到。
+     * 选择模式认活动端：选区一端贴着边界但那是锚点时不算到（活动端还停在中间）。
+     */
+    fun probeAtDocumentBoundary(ic: InputConnection, toEnd: Boolean, selecting: Boolean): Boolean? {
+        bind(ic)
+        val adjacent = runCatching {
+            if (toEnd) ic.getTextAfterCursor(1, 0) else ic.getTextBeforeCursor(1, 0)
+        }.getOrNull()
+        // 边界外侧还有字：活动端不可能在边界上，任何模式都确认没到。
+        if (adjacent != null && adjacent.isNotEmpty()) return false
+        if (adjacent != null && adjacent.isEmpty() && !selecting) return true
+        val extracted = freshSnapshot(ic) ?: return null
+        val min = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
+        val max = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+        val activeAbs = when {
+            selecting -> when (anchor) {
+                min -> max
+                max -> min
+                else -> null
+            }
+            min == max -> min
+            else -> null
+        } ?: return null
+        if (!toEnd) return activeAbs == 0
+        val windowEnd = extracted.startOffset + extracted.text.length
+        return when {
+            activeAbs < windowEnd -> false
+            // 活动端就是选区末端时，外侧为空即文末（外侧非空已在上面确认没到）。
+            activeAbs == max && adjacent != null -> adjacent.isEmpty()
+            // 外侧探不到时只信从文首给起的完整尾部；片段窗口的末尾冒充文末不算，探不到。
+            extracted.partialEndOffset < 0 && extracted.startOffset == 0 -> activeAbs == windowEnd
+            else -> null
+        }
+    }
+
+    /**
+     * Ctrl+Home/End 兜底：meta 带全 CTRL_ON 与 CTRL_LEFT_ON（选择模式再带 Shift 两位），
+     * 并真发 Ctrl/Shift 的按下抬起——有的宿主只认修饰键本身的状态；时间戳用真实 uptime，
+     * 0 时间戳的事件有的宿主直接丢。
+     */
+    private fun sendDocumentBoundaryKey(ic: InputConnection, toEnd: Boolean, selecting: Boolean): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val key = if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME
+        val ctrlMeta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        val meta = ctrlMeta or if (selecting) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        var accepted = false
+        accepted = ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, 0, ctrlMeta),
+        ) || accepted
+        if (selecting) {
+            accepted = ic.sendKeyEvent(
+                KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta),
+            ) || accepted
+        }
+        accepted = ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, meta)) || accepted
+        accepted = ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0, meta)) || accepted
+        if (selecting) {
+            accepted = ic.sendKeyEvent(
+                KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, ctrlMeta),
+            ) || accepted
+        }
+        accepted = ic.sendKeyEvent(
+            KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, 0, 0),
+        ) || accepted
+        return accepted
     }
 
     /** 取消选择：光标收拢到选区末端（较大的那一端），不保留活动端。读不到选区返回 false，调用方退回 [endSelection]。 */
@@ -607,4 +765,174 @@ internal fun verticalTextTarget(text: CharSequence, position: Int, direction: In
     if (text[end] == '\r' && nextStart < text.length && text[nextStart] == '\n') nextStart++
     val nextEnd = paragraphBoundary(text, nextStart, true)
     return offsetByCharacters(text.subSequence(nextStart, nextEnd), 0, column) + nextStart
+}
+
+/** 「开头/结尾」一步的结果：播报层据此决定立刻念、延迟复探还是念未能跳到，不丢弃任何一步的成败。 */
+internal data class DocumentBoundaryResult(
+    val toEnd: Boolean,
+    val selecting: Boolean,
+    /** 算出的目标偏移；结尾总长探不到时为 null（只发了兜底键）。 */
+    val target: Int?,
+    /** setSelection 的返回；没尝试（目标未知或选择锚点未知）时为 null。 */
+    val setSelectionAccepted: Boolean?,
+    /** 是否发了 Ctrl+Home/End 兜底键。 */
+    val fallbackSent: Boolean,
+    /** setSelection 后同步复探：true 已到边界，false 确认没到，null 探不到。 */
+    val verifiedAtBoundary: Boolean?,
+)
+
+/**
+ * 开头/结尾目标：开头恒为 0，不看全文是否完整；结尾在 ExtractedText 尾部完整
+ * （partialEndOffset < 0）时总长 = startOffset + textLength，否则返回 null，
+ * 由调用方用 getTextAfterCursor 分块探文末（[documentEndFromChunk]）。
+ */
+internal fun documentBoundaryTarget(
+    toEnd: Boolean,
+    startOffset: Int,
+    textLength: Int,
+    partialEndOffset: Int,
+): Int? = when {
+    !toEnd -> 0
+    partialEndOffset < 0 -> startOffset + textLength
+    else -> null
+}
+
+/** 分块探文末的一块：返回比请求短说明探到文末，总长 = 选区末端 + 返回长度；返回满块还得继续探，返回 null。 */
+internal fun documentEndFromChunk(selectionEnd: Int, requested: Int, returnedLength: Int): Int? =
+    if (returnedLength < requested) selectionEnd + returnedLength else null
+
+/** 单个字念出名字：换行、空格这类读屏念不出的字给中文名，其余照字面。 */
+internal fun spokenCharName(text: String): String = when (text) {
+    "\n", "\r" -> "换行"
+    " " -> "空格"
+    "\t" -> "制表符"
+    "　" -> "全角空格"
+    else -> text
+}
+
+internal fun firstCodePointOf(text: String): String =
+    if (text.isEmpty()) "" else text.substring(0, Character.charCount(text.codePointAt(0)))
+
+/**
+ * 「开头/结尾」播报文案（按意图，不只看当前位置）：
+ * 确认没到（[atBoundary] 为 false）念未能跳到；已到或延迟复探仍探不到（null）按意图念开头/结尾，
+ * 探得到边界字时带上第一个/最后一个字；密码框和空文本只念开头/结尾。
+ */
+internal fun documentBoundaryAnnouncement(
+    toEnd: Boolean,
+    secret: Boolean,
+    atBoundary: Boolean?,
+    edgeChar: String?,
+): String = when {
+    atBoundary == false -> if (toEnd) "未能跳到结尾" else "未能跳到开头"
+    // 探不到时只按意图念开头/结尾：这时探到的字可能来自中间位置，带上反而念错。
+    atBoundary == null || secret || edgeChar.isNullOrEmpty() -> if (toEnd) "结尾" else "开头"
+    toEnd -> "${spokenCharName(edgeChar)}，结尾"
+    else -> "开头，${spokenCharName(edgeChar)}"
+}
+
+/** 落点逻辑行的行首判定：[firstChar] 为 "" 是空行、null 是探不到；[atFirstLine] null 是探不到。 */
+internal data class LineStartProbe(val firstChar: String?, val atFirstLine: Boolean?)
+
+/**
+ * 由活动端前后的文字算落点逻辑行（按实际换行分行，软折行算同一段、念段落首字）的第一个字。
+ * [beforeActive] 是活动端之前的文字（可能只是尾部一段），[reachedDocumentStart] 表示这段已到文首；
+ * [afterActive] 是活动端之后的文字（至少第一个字，空串表示文末，null 表示探不到）。
+ */
+internal fun lineStartProbe(
+    beforeActive: String?,
+    reachedDocumentStart: Boolean,
+    afterActive: String?,
+): LineStartProbe {
+    if (beforeActive == null) return LineStartProbe(null, null)
+    val separator = beforeActive.indexOfLast(::isParagraphSeparator)
+    val atFirstLine: Boolean?
+    val lineContentBeforeCursor: String
+    if (separator >= 0) {
+        atFirstLine = false
+        lineContentBeforeCursor = beforeActive.substring(separator + 1)
+    } else if (reachedDocumentStart) {
+        atFirstLine = true
+        lineContentBeforeCursor = beforeActive
+    } else {
+        // 段落首字在探到的范围之外，探不到就不猜。
+        return LineStartProbe(null, null)
+    }
+    if (lineContentBeforeCursor.isNotEmpty()) {
+        return LineStartProbe(firstCodePointOf(lineContentBeforeCursor), atFirstLine)
+    }
+    // 光标正在行首：第一个字看活动端之后；后面是换行或文末就是空行。
+    val firstChar = when {
+        afterActive == null -> null
+        afterActive.isEmpty() -> ""
+        isParagraphSeparator(afterActive[0]) -> ""
+        else -> firstCodePointOf(afterActive)
+    }
+    return LineStartProbe(firstChar, atFirstLine)
+}
+
+/** 落点是不是最后一逻辑行：活动端之后有换行就不是；探到文末且无换行就是；探不到为 null。 */
+internal fun atLastLineProbe(afterActive: String?, reachedDocumentEnd: Boolean): Boolean? = when {
+    afterActive == null -> null
+    afterActive.any(::isParagraphSeparator) -> false
+    reachedDocumentEnd -> true
+    else -> null
+}
+
+/** 行首字念法：空行念空行，空格念空格，其余照 [spokenCharName]；探不到返回 null。 */
+internal fun spokenLineFirstChar(firstChar: String?): String? = when (firstChar) {
+    null -> null
+    "", "\n", "\r" -> "空行"
+    else -> spokenCharName(firstChar)
+}
+
+/** 上下移动播报的判定输入，全部由控制器复探后填好；null 一律表示探不到。 */
+internal data class VerticalAnnounceInput(
+    /** -1 向上，1 向下。 */
+    val direction: Int,
+    val selecting: Boolean,
+    val secret: Boolean,
+    /** 选区（或光标）确认动了 true、确认没动 false、探不到 null。 */
+    val selectionChanged: Boolean?,
+    /** 移动动作本身被接受（方向键发出去了 / setSelection 返回成功）。 */
+    val moveAccepted: Boolean,
+    /** 落点逻辑行第一个字（"" 空行）；探不到或密码框为 null。 */
+    val lineFirstChar: String?,
+    val atFirstLine: Boolean?,
+    val atLastLine: Boolean?,
+    /** 选择模式选区长度变化时的现成文案（如「某，已选中」）；长度没变或探不到为 null。 */
+    val selectionChangeText: String? = null,
+)
+
+/**
+ * 上下移动播报文案（用户口径：只念落点那行第一个字，任何情况不静默）：
+ * 动了念行首字（空格念空格、空行念空行），探不到行首字或密码框念上一行/下一行；
+ * 确认没动且在第一/最后一逻辑行念「第一行，X/最后一行，X」，
+ * 确认还有行却没动念未能向上/向下移动；探不到时按意图念，不静默。
+ * 选择模式长度变化优先念变化段，长度未变同样按上面规则念。
+ */
+internal fun verticalMoveAnnouncement(input: VerticalAnnounceInput): String {
+    val up = input.direction < 0
+    input.selectionChangeText?.let { return it }
+    val lineFirst = if (input.secret) null else spokenLineFirstChar(input.lineFirstChar)
+    val edgeLine = if (up) input.atFirstLine else input.atLastLine
+    fun edgeText(): String {
+        val name = if (up) "第一行" else "最后一行"
+        return if (lineFirst == null) name else "$name，$lineFirst"
+    }
+    return when (input.selectionChanged) {
+        true -> lineFirst ?: if (up) "上一行" else "下一行"
+        false -> when (edgeLine) {
+            true -> edgeText()
+            false -> if (up) "未能向上移动" else "未能向下移动"
+            // 没动、是不是边行又探不到：按意图念第一/最后一行，不静默、也不误报失败。
+            null -> edgeText()
+        }
+        null -> when {
+            lineFirst != null -> lineFirst
+            input.moveAccepted -> if (up) "上一行" else "下一行"
+            edgeLine == false -> if (up) "未能向上移动" else "未能向下移动"
+            else -> edgeText()
+        }
+    }
 }

@@ -1281,7 +1281,10 @@ fun KeyboardLayout(
                             keepSymbolSwipeOnLongPress = keyLabelPrefs.bottomPunctuationSwipeUp,
                             text = key.primary,
                             spokenLabel = selectCandidate?.let {
-                                "选第${selectIndex + 1}个候选，" + CharExplain.explain(punctContext, it)
+                                "选第${selectIndex + 1}个候选，" + CharExplain.explain(punctContext, it,
+                                    reading = if (selectAssociation) null
+                                        else candState?.candidateComments?.getOrNull(selectIndex),
+                                    input = candState?.inputText)
                             },
                             onClick = {
                                 when {

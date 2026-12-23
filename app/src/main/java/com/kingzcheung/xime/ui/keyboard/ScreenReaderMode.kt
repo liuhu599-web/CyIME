@@ -380,42 +380,149 @@ fun Modifier.screenReaderLift(
         }
 }
 
-/** 汉字组词解释表（assets/sr_char_explain.tsv）：如 李→木子李、王→王子的王。 */
+/**
+ * 汉字组词解释表（assets/sr_char_explain.tsv）：如 李→木子李、王→王子的王。
+ *
+ * 多音字按读音选解释（第二十八版）：旧表一字一条，行只念「行为的行」、的只念「目的」，
+ * 打 hang、de 也照念错读音。表里补了三列分读音条目（字、带声调拼音、解释，同一字多行，
+ * 第一行最常用），两列旧条目照常生效、只作兜底。读音来源依次是：
+ * 1. 候选注释 [reading]：Rime 拼写提示给的是这个候选的完整拼音（全拼、简拼、双拼都一样，
+ *    双拼注释本身就是还原后的全拼），词组逐字对位即按词定音（银行 yin hang→银行的行）；
+ * 2. 输入串 [input]：注释拿不到时，单字候选且输入正好是一个完整音节才用（全拼 hang）；
+ *    简拼/首字母（如 h、yh）和双拼按键对不上任何完整音节，不猜；
+ * 3. 都拿不到就念该字最常用读音的解释（分读音第一行），不并列念多读音：
+ *    摸读候选要短，逐字解释里再并列更啰嗦，最常用读音大概率就是要的那个。
+ * 注释拼音一般不带声调，只按音节选、同音节多声调取最常用（冠 guan→冠军的冠）；
+ * 注释带声调（手写读音 xíng、数字调 hang2）时再按声调细选。
+ */
 object CharExplain {
-    @Volatile private var table: Map<String, String>? = null
+    /** 一条分读音解释：[syllable] 无调拼音（ü 写 v），[tone] 1–5，0 为表里没标。 */
+    internal data class Reading(val syllable: String, val tone: Int, val explain: String)
 
-    private fun load(context: Context): Map<String, String> {
-        table?.let { return it }
-        val map = HashMap<String, String>()
-        runCatching {
-            context.assets.open("sr_char_explain.tsv").bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    val tab = line.indexOf('\t')
-                    if (tab > 0) map[line.substring(0, tab)] = line.substring(tab + 1)
-                }
+    internal class Table(
+        private val legacy: Map<String, String>,
+        private val readings: Map<String, List<Reading>>,
+    ) {
+        /**
+         * 单字返回组词解释；两到三个字的词组先念词组、再逐字念组词解释，
+         * 如「刘备，姓刘的刘，准备的备」，表里没有的字只念字本身。
+         * 四个字以上只念词组本身（用户 2026-12-20 定，逐字念太啰嗦）。
+         * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
+         * 否则长度不为 1 会跳过解释、只念字本身。英文词、数字串不逐字解释。
+         */
+        fun explain(text: String, reading: String? = null, input: String? = null): String {
+            val bare = text.trim().removePrefixNumberLabel()
+            if (bare.isEmpty()) return bare
+            val syllables = syllablesOf(reading, bare.length)
+                ?: if (bare.length == 1) syllablesOf(input, 1) else null
+            if (bare.length == 1) return explainChar(bare, syllables?.firstOrNull())
+            if (bare.length > 3 || bare.none { it.isHan() }) return bare
+            val perChar = bare.mapIndexed { index, ch ->
+                if (ch.isHan()) explainChar(ch.toString(), syllables?.getOrNull(index)) else ch.toString()
             }
+            return bare + "，" + perChar.joinToString("，")
         }
-        table = map
-        return map
+
+        private fun explainChar(char: String, syllable: Reading?): String {
+            val options = readings[char]
+            if (options.isNullOrEmpty()) return legacy[char] ?: char
+            if (syllable != null) {
+                if (syllable.tone > 0) {
+                    options.firstOrNull { it.syllable == syllable.syllable && it.tone == syllable.tone }
+                        ?.let { return it.explain }
+                }
+                options.firstOrNull { it.syllable == syllable.syllable }?.let { return it.explain }
+            }
+            // 没读音、或读音对不上这个字的任何分读音条目（注释是形码/释义等）：念最常用读音。
+            return options.first().explain
+        }
+    }
+
+    @Volatile private var table: Table? = null
+
+    private fun load(context: Context): Table {
+        table?.let { return it }
+        val loaded = runCatching {
+            context.assets.open("sr_char_explain.tsv").bufferedReader().useLines { parse(it) }
+        }.getOrDefault(Table(emptyMap(), emptyMap()))
+        table = loaded
+        return loaded
     }
 
     /**
-     * 单字返回组词解释；两到三个字的词组先念词组、再逐字念组词解释，
-     * 如「刘备，姓刘的刘，准备的备」，表里没有的字只念字本身。
-     * 四个字以上只念词组本身（用户 2026-12-20 定，逐字念太啰嗦）。
-     * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
-     * 否则长度不为 1 会跳过解释、只念字本身。英文词、数字串不逐字解释。
+     * 解析解释表：两列（字、解释）是旧条目，三列（字、拼音、解释）是分读音条目，
+     * 同一字多行按文件顺序排、第一行最常用。# 开头是注释行。
      */
-    fun explain(context: Context, text: String): String {
-        val bare = text.trim().removePrefixNumberLabel()
-        if (bare.isEmpty()) return bare
-        val table = load(context)
-        if (bare.length == 1) return table[bare] ?: bare
-        if (bare.length > 3 || bare.none { it.isHan() }) return bare
-        val perChar = bare.map { ch ->
-            if (ch.isHan()) table[ch.toString()] ?: ch.toString() else ch.toString()
+    internal fun parse(lines: Sequence<String>): Table {
+        val legacy = HashMap<String, String>()
+        val readings = HashMap<String, MutableList<Reading>>()
+        for (line in lines) {
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val fields = line.split('\t')
+            when (fields.size) {
+                2 -> if (fields[0].isNotEmpty() && fields[1].isNotEmpty()) legacy[fields[0]] = fields[1]
+                3 -> {
+                    val syllable = normalizeSyllable(fields[1]) ?: continue
+                    if (fields[0].isEmpty() || fields[2].isEmpty()) continue
+                    readings.getOrPut(fields[0]) { mutableListOf() }
+                        .add(Reading(syllable.syllable, syllable.tone, fields[2]))
+                }
+            }
         }
-        return bare + "，" + perChar.joinToString("，")
+        return Table(legacy, readings)
+    }
+
+    fun explain(context: Context, text: String, reading: String? = null, input: String? = null): String =
+        load(context).explain(text, reading, input)
+
+    /**
+     * 把候选注释/输入串拆成逐字音节，个数必须正好等于候选字数才算数，对不上返回 null 走兜底。
+     * 注释形如「yin hang」「yin'hang」「yín háng」「hang2」；手写多音注释「xíng/háng」取第一个（最常用）。
+     * 含汉字、数字串、形码之类拆不出纯拼音音节的整串作废，不拿半截去猜。
+     */
+    internal fun syllablesOf(reading: String?, charCount: Int): List<Reading>? {
+        val raw = reading?.trim().orEmpty()
+        if (raw.isEmpty() || charCount <= 0) return null
+        val tokens = raw.split(' ', '\'', '’', '~', '·', '-').filter { it.isNotEmpty() }
+        if (tokens.size != charCount) return null
+        val syllables = tokens.map { normalizeSyllable(it.substringBefore('/')) ?: return null }
+        return syllables
+    }
+
+    /** 一个音节归一成无调拼音 + 声调：去声调符号（á→a 二声）、尾数字作声调、ü/u: 写 v。不是纯拼音返回 null。 */
+    internal fun normalizeSyllable(token: String): Reading? {
+        var text = token.trim().lowercase().replace("u:", "v")
+        if (text.isEmpty()) return null
+        var tone = 0
+        if (text.last() in '0'..'5') {
+            tone = text.last() - '0'
+            if (tone == 0) tone = 5
+            text = text.dropLast(1)
+        }
+        val base = StringBuilder(text.length)
+        for (ch in text) {
+            val plain = TONE_MARKS[ch]
+            when {
+                plain != null -> {
+                    base.append(plain.first)
+                    if (tone == 0) tone = plain.second
+                }
+                ch == 'ü' -> base.append('v')
+                ch in 'a'..'z' -> base.append(ch)
+                else -> return null
+            }
+        }
+        if (base.isEmpty()) return null
+        return Reading(base.toString(), tone, "")
+    }
+
+    private val TONE_MARKS: Map<Char, Pair<Char, Int>> = buildMap {
+        val groups = listOf(
+            'a' to "āáǎà", 'e' to "ēéěè", 'i' to "īíǐì", 'o' to "ōóǒò",
+            'u' to "ūúǔù", 'v' to "ǖǘǚǜ",
+        )
+        for ((plain, marked) in groups) marked.forEachIndexed { index, ch -> put(ch, plain to index + 1) }
+        put('ê', 'e' to 0)
     }
 
     private fun Char.isHan(): Boolean =
@@ -432,13 +539,15 @@ object CharExplain {
  * 拼音变长但第一候选不变（如 l→li）就不会再念，用户会以为解释没了。
  */
 @Composable
-fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?) {
+fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?, firstComment: String? = null) {
     if (!LocalScreenReaderTyping.current) return
     val view = LocalView.current
     val context = LocalContext.current
-    LaunchedEffect(inputText, firstCandidate) {
+    LaunchedEffect(inputText, firstCandidate, firstComment) {
         if (inputText.isNotEmpty() && !firstCandidate.isNullOrEmpty()) {
-            view.announceForAccessibility(CharExplain.explain(context, firstCandidate))
+            // 多音字按首选的注释拼音选解释（打 hang 首选行念银行的行），注释没有再拿输入串兜底。
+            view.announceForAccessibility(
+                CharExplain.explain(context, firstCandidate, reading = firstComment, input = inputText))
         }
     }
 }

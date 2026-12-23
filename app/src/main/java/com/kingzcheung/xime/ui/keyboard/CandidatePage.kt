@@ -716,7 +716,9 @@ private fun CandidatePageItem(
             // 读屏版第二十二版：展开区候选（含联想）与候选栏同一规矩，摸到念组词解释、停稳抬手上屏。
             // 此前展开区只有普通点击，读屏摸到只念字本身、还要双击。
             .screenReaderLift(
-                CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, entry.text),
+                // 展开区条目带着拼音注释，多音字按注释读音选解释（银行的行、首都的都）。
+                CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, entry.text,
+                    reading = entry.comment),
                 onClick, minDwellMs = 200L)
             .tolerantClick(
                 showRipple = false,

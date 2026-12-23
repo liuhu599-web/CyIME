@@ -122,7 +122,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("剪贴板", system, SettingsRoutes.ClipboardPanel, "剪贴板 剪贴板面板 菜单 更多 设置 面板 验证码 短信 复制"),
         page("其他设置", system, SettingsRoutes.Other, "其他 更多 备份 性能 省电"),
         page("备份与恢复", other, SettingsRoutes.Backup, "备份 恢复 导出 导入 本地备份 本地导出 本地导入 换机 迁移"),
-        page("性能与省电", other, SettingsRoutes.Performance, "性能 省电 内存 卡顿 语音常驻 释放 SenseVoice Paraformer"),
+        // 模型名不在这里放关键词：搜 Paraformer/SenseVoice 先到模型管理，释放设置在下面两条子条目里搜得到。
+        page("性能与省电", other, SettingsRoutes.Performance, "性能 省电 内存 卡顿 语音常驻 释放"),
         page("关于 CyIME", system, SettingsRoutes.About, "版本"),
         // 输入 › 语言与方案
         SettingsSearchEntry("语言键切换方式", languages, "languages", "语言键 切换语言 中英切换 循环切换 指定语言 英文 地球键 点按语言键"),
@@ -225,9 +226,12 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("用户学习数据", prediction, SettingsRoutes.SmartPrediction, "学习数据 导入导出 学习 记忆 个人语料 导出 导入 保存 学习文件"),
         // 智能 › 语音转文本
         SettingsSearchEntry("用蓝牙耳机的麦克风", speech, SettingsRoutes.SpeechToText, "蓝牙麦克风 蓝牙 耳机 麦克风 收音 话筒 airpods 通话音质 音乐变差", section = "语音输入"),
+        // 第二十八版模型管理直达：排在语音包/联网开关前面，搜模型管理/删除模型/下载模型都排第一。
+        page("模型管理", "$speech › 模型管理", SettingsRoutes.ModelLocal,
+            "模型管理 删除模型 下载模型 已下载模型 模型大小 清理模型 Paraformer SenseVoice X-ASR 整句模型 已安装的模型 语音模型 本地模型 切换模型 换模型 旧模型 模型"),
         // 用户不选模型（speech-arch-1214）：旧的模型名、「整句定稿」「说完后」都搜到语音包这一组。
         SettingsSearchEntry("语音包", speech, SettingsRoutes.SpeechToText, "语音包 语音模型 模型下载 下载 准确 错字 自动 说话时 主模型 边说边出字 整句 定稿 整句定稿 说完后 本地识别 本地 离线 无需网络 Paraformer SenseVoice X-ASR XASR 选模型 手动 指定 换模型 试模型 错字率 速度 实测", anchor = null, section = "中文语音"),
-        SettingsSearchEntry("联网开关", speech, SettingsRoutes.SpeechToText, "联网 下载模型 不联网 离线 隐私 开关", section = "联网"),
+        SettingsSearchEntry("联网开关", speech, SettingsRoutes.SpeechToText, "联网 下载 不联网 离线 隐私 开关", section = "联网"),
         SettingsSearchEntry("自动加标点", speech, SettingsRoutes.SpeechToText, "标点 逗号 句号 问号 感叹号 顿号 分号 自动标点 去掉标点 不加标点 部分标点 只要逗号 不要句号 末尾标点 句末标点 最后不带标点 空格 语音", section = "语音标点"),
         SettingsSearchEntry("停顿处加空格", speech, SettingsRoutes.SpeechToText, "空格 不加空格 去掉空格 没有空格 不要空格 停顿 断句 中文空格 语音", section = "语音标点"),
         SettingsSearchEntry("数字转阿拉伯数字", speech, SettingsRoutes.SpeechToText, "数字 阿拉伯数字 中文数字 大写数字 小写数字 ITN 金额 年份 电话 百分比 小数 时间 语音", section = "数字"),
@@ -246,9 +250,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             "剪贴板 定期清理 自动清理 自动删除 过期 天数 保留 历史记录", anchor = "保留时间", section = "历史记录"),
         SettingsSearchEntry("导出剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导出 剪贴板 记录 固定内容 备份"),
         SettingsSearchEntry("导入剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导入 剪贴板 记录 固定内容 恢复 换机"),
-        // 系统 › 模型
-        page("已安装的模型", "$system › 模型", SettingsRoutes.ModelLocal, "模型 语音 本地 下载 模型管理"),
-        SettingsSearchEntry("自动更新模型", "$system › 模型", SettingsRoutes.ModelLocal,
+        // 智能 › 语音转文本 › 模型管理（自动更新在模型管理页里）
+        SettingsSearchEntry("自动更新模型", "$speech › 模型管理", SettingsRoutes.ModelLocal,
             "模型 自动更新 新版本 升级 更新 Wi-Fi 整句模型 词组模型 语音", section = "自动更新"),
         // 系统 › 备份与恢复
         SettingsSearchEntry("包含词库和学习记录", backup, SettingsRoutes.Backup, "包含个人词库与学习数据 个人词库 学习数据 自造词 调频 隐私"),

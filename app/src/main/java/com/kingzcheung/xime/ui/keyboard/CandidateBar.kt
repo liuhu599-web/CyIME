@@ -319,6 +319,7 @@ fun CandidateBar(
     AnnounceFirstCandidate(
         (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty(),
         (state as? CandidateBarState.ChineseCandidates)?.candidates?.firstOrNull(),
+        (state as? CandidateBarState.ChineseCandidates)?.comments?.firstOrNull(),
     )
     AnnounceFirstAssociation(
         (state as? CandidateBarState.AssociationOnly)?.candidates.orEmpty(),
@@ -890,6 +891,11 @@ fun CandidateBar(
                                     else -> ""
                                 }
                             } else "",
+                            // 读屏解释按注释拼音选多音字读音，注释显示关着也照样传原始注释。
+                            reading = when (val s = state) {
+                                is CandidateBarState.ChineseCandidates -> s.comments.getOrElse(index) { "" }
+                                else -> ""
+                            },
                             isSelected = index == 0,
                             accentColor = protectedVisuals.accentColor,
                             selectedTextColor = protectedVisuals.selectedTextColor,
@@ -930,6 +936,7 @@ fun CandidateBar(
                             onClick = { callbacks.onAssociationSelect?.invoke(index) },
                             textColor = protectedVisuals.textColor,
                             comment = if (showComments) displayComments.getOrElse(index) { "" } else "",
+                            reading = displayComments.getOrElse(index) { "" },
                             isSelected = assocState?.highlightIndex == index,
                             accentColor = protectedVisuals.accentColor,
                             selectedTextColor = protectedVisuals.selectedTextColor,
@@ -1731,6 +1738,8 @@ fun CandidateItem(
     learned: Boolean = false,
     /** 纠错来的候选：引擎给的逐音节纠正，代替拼音注释标出怎么改的。 */
     correction: String = "",
+    /** 候选的拼音注释（原始值，不受注释显示开关影响）：读屏组词解释按它选多音字读音，见 CharExplain。 */
+    reading: String = "",
     /**
      * 候选栏统一画选中底色时（滑动、Shift 拖动指着别的候选），这里先不画，保证只亮一个；null 表示这里一直自己画。
      * 只在绘制时读：整条底色第一次就位时它会翻一次，组合时读会让每个词的第一个字母把整排候选多重组一遍（12-15）。
@@ -1772,7 +1781,10 @@ fun CandidateItem(
                 }
             })
             .then(if (LocalScreenReaderTyping.current) Modifier else Modifier.semantics { selected = isSelected })
-            .screenReaderLift(CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text), onClick, minDwellMs = 200L)
+            .screenReaderLift(
+                CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text,
+                    reading = reading.ifEmpty { comment }),
+                onClick, minDwellMs = 200L)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             .then(if (interactive) Modifier.combinedClickable(
@@ -3057,6 +3069,7 @@ internal fun FixedCandidateStrip(
             val rowItems = if (window.shownCount < all.size) all.subList(0, window.shownCount) else all
             ScrollableCandidateRow(candidates, rowItems, shownComments, visuals, callbacks, fontSize, focused, showNumberLabels,
                 itemSpacing, itemPadding, visibleIndices, window.tailPadding, window.glossBodyWidthAt, window.fits, scrollKey, onUserScroll, onNearEnd,
+                readings = comments,
                 corrections = correctedCandidates,
                 selectionFill = itemDrawsFill,
                 onFocusedBounds = { focusedBounds = it; focusedOnScreen = true },
@@ -3078,7 +3091,9 @@ internal fun FixedCandidateStrip(
                     if (index < candidates.size) callbacks.onCandidateSelect(index)
                     else callbacks.onAssociationSelect?.invoke(index - candidates.size)
                 }, visuals.textColor,
-                    comment = shownComments.getOrElse(index) { "" }, isSelected = index == selectedIndex,
+                    comment = shownComments.getOrElse(index) { "" },
+                    reading = if (index < candidates.size) comments.getOrElse(index) { "" } else "",
+                    isSelected = index == selectedIndex,
                     accentColor = visuals.accentColor, selectedTextColor = visuals.selectedTextColor,
                     opaqueComment = visuals.opaqueComments,
                     textShadow = visuals.textShadow,
@@ -3120,6 +3135,8 @@ private fun ScrollableCandidateRow(
     showNumberLabels: Boolean, itemSpacing: androidx.compose.ui.unit.Dp, itemPadding: androidx.compose.ui.unit.Dp,
     shown: IntRange, tailPaddingPx: Int, glossBodyWidthAt: ((Int) -> Int?)?, fits: Map<Int, CandidateFit>, scrollKey: Any?,
     onUserScroll: (() -> Unit)?, onNearEnd: (() -> Unit)?,
+    /** 原始拼音注释（[comments] 是按显示开关过滤过的）：读屏解释按它选多音字读音。 */
+    readings: List<String> = emptyList(),
     /** 已按注释显示与否过滤过的纠错标记（注释不显示时为空）。 */
     corrections: Map<String, String>,
     selectionFill: () -> Boolean,
@@ -3251,7 +3268,9 @@ private fun ScrollableCandidateRow(
                 if (numbered) callbacks.onCandidateSelect(index)
                 else callbacks.onAssociationSelect?.invoke(index - candidates.size)
             }, visuals.textColor,
-                comment = comments.getOrElse(index) { "" }, isSelected = index == focused,
+                comment = comments.getOrElse(index) { "" },
+                reading = if (numbered) readings.getOrElse(index) { "" } else "",
+                isSelected = index == focused,
                 accentColor = visuals.accentColor, selectedTextColor = visuals.selectedTextColor,
                 opaqueComment = visuals.opaqueComments,
                 textShadow = visuals.textShadow,

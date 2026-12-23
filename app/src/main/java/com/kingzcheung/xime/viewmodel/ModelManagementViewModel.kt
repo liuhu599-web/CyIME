@@ -12,7 +12,11 @@ import com.kingzcheung.xime.model.ModelDownloadState
 import com.kingzcheung.xime.model.ModelInfo
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.model.ModelVersion
+import com.kingzcheung.xime.model.ModelManagementPlan
+import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.MarketVersionStore
+import com.kingzcheung.xime.speech.AsrModelManager
+import com.kingzcheung.xime.speech.SpeechPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +62,16 @@ data class ModelManagementUiState(
     val downloadRegion: DownloadRegion = DownloadRegion.AUTO,
     /** 自动模式下的判断结果：是否按中国大陆线路下载。 */
     val detectedChina: Boolean = false,
+    /** 已停用的旧模型（白名单外已装文件）：模型管理单独一组，只列名称大小 + 删除。 */
+    val legacyModels: List<ModelManagementPlan.LegacyModelItem> = emptyList(),
+    /** 操作结果播报（模型管理页 live region 朗读，不只 Toast）；与 toastMessage 同步设置。 */
+    val announcement: String? = null,
+    /** 现在识别在用的语音模型 id（手动组合或自动安排），行状态念「当前选用」。 */
+    val currentSpeechIds: Set<String> = emptySet(),
+    /** 语音页手动组合单选的当前值；null = 自动。 */
+    val manualSpeechChoice: String? = null,
+    /** 现在生效的整句档 id；没有为 null。 */
+    val activeSentenceTier: String? = null,
 ) {
     /** 商店里按分类过滤后的模型列表；已全部退役的条目不再提供下载（已下载的仍在模型管理里可删）。 */
     val filteredModels: List<ModelItemState>
@@ -110,29 +124,105 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             MarketVersionStore.getAllModelVersions(context)
         }
         val items = allModels.map { model ->
-            val downloaded = withContext(Dispatchers.IO) {
+            val runtimeDownloaded = withContext(Dispatchers.IO) {
                 ModelManager.isModelDownloaded(context, model)
             }
+            // 整句非当前档只存下载副本、rime/ 里是别的档：也算已下载（可选用切换、可删）。
+            val storedVersion = withContext(Dispatchers.IO) {
+                ModelManager.storedVersionOf(context, model)
+            }
+            val downloaded = runtimeDownloaded || storedVersion != null
             val size = if (downloaded) {
-                withContext(Dispatchers.IO) {
+                maxOf(withContext(Dispatchers.IO) {
                     ModelManager.getModelSizeOnDisk(context, model.id)
-                }
+                }, storedVersion?.files?.sumOf { it.sizeBytes } ?: 0L)
             } else 0L
             ModelItemState(
                 model = model,
                 isDownloaded = downloaded,
                 diskSize = size,
-                unknownFiles = if (downloaded) emptyList() else withContext(Dispatchers.IO) {
+                unknownFiles = if (runtimeDownloaded) emptyList() else withContext(Dispatchers.IO) {
                     ModelManager.unknownRuntimeFiles(context, model)
                 },
                 installedVersion = if (downloaded) withContext(Dispatchers.IO) {
                     ModelManager.installedVersionOf(context, model)?.version
-                } ?: versions[model.id] else null,
+                } ?: storedVersion?.version ?: versions[model.id] else null,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,
             )
         }
-        _uiState.update { it.copy(models = items, isLoading = false) }
+        val extra = withContext(Dispatchers.IO) {
+            val manager = AsrModelManager(context)
+            val manual = manager.manualDictation(InputLanguage.CHINESE)
+            val plan = runCatching { manager.plannedDictation(InputLanguage.CHINESE) }.getOrNull()
+            val current = plan?.let {
+                (listOfNotNull(it.draft) + it.steps.map { step -> step.model })
+                    .mapNotNull { short -> ModelManagementPlan.speechModelId(short) }.toSet()
+            } ?: ModelManagementPlan.speechIdsInChoice(manual)
+            Triple(ModelManager.legacyInstalledModels(context), current, manual) to
+                ModelManager.activeSentenceTier(context)
+        }
+        _uiState.update { it.copy(models = items, isLoading = false,
+            legacyModels = extra.first.first, currentSpeechIds = extra.first.second,
+            manualSpeechChoice = extra.first.third, activeSentenceTier = extra.second) }
+    }
+
+    /** 操作结果：模型管理页用 live region 朗读 announcement，其它旧页照旧弹 toastMessage。 */
+    private fun announce(message: String) {
+        _uiState.update { it.copy(announcement = message, toastMessage = message) }
+    }
+
+    fun clearAnnouncement() {
+        _uiState.update { it.copy(announcement = null) }
+    }
+
+    /** 选用语音模型：写语音页同一手动组合单选（[ModelManagementPlan.speechChoiceFor]），下次说话生效。 */
+    fun chooseSpeechModel(modelId: String) {
+        val item = _uiState.value.models.firstOrNull { it.model.id == modelId } ?: return
+        val downloadedIds = _uiState.value.models.filter { it.isDownloaded }.map { it.model.id }.toSet()
+        val choice = ModelManagementPlan.speechChoiceFor(modelId, downloadedIds)
+        if (choice == null) {
+            announce("选用「${item.model.name}」要先下载 Paraformer 和 SenseVoice")
+            return
+        }
+        AsrModelManager(context).setManualDictation(InputLanguage.CHINESE, choice)
+        announce("已选用「${item.model.name}」：${SpeechPlanner.label(choice)}，下次说话生效，语音转文本页的单选已同步")
+        viewModelScope.launch { loadModels() }
+    }
+
+    /** 回到自动安排（清手动组合），与语音页选「自动」同一设置。 */
+    fun restoreAutoSpeech() {
+        AsrModelManager(context).setManualDictation(InputLanguage.CHINESE, null)
+        announce("已恢复自动：按已下载的语音模型自动安排，下次说话生效")
+        viewModelScope.launch { loadModels() }
+    }
+
+    /** 选用已下载的整句档：装上生效、替换当前档（下好自动替换走下载完成同一条路）。 */
+    fun chooseSentenceTier(modelId: String) {
+        val item = _uiState.value.models.firstOrNull { it.model.id == modelId } ?: return
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val model = ModelManager.getModel(modelId) ?: return@withContext false
+                val version = ModelManager.storedVersionOf(context, model)
+                    ?: ModelManager.installedVersionOf(context, model)
+                    ?: model.resolvedVersion() ?: return@withContext false
+                runCatching {
+                    com.kingzcheung.xime.model.CandidateModelAssets.installDownloaded(context, model, version)
+                }.isSuccess
+            }
+            announce(if (ok) "已选用「${item.model.name}」，整句模型已切换"
+                else "切换到「${item.model.name}」失败，请重新下载这一档")
+            loadModels()
+        }
+    }
+
+    /** 删已停用旧模型（只删模型文件，不碰用户词库/剪贴板）。 */
+    fun deleteLegacyModel(modelId: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { ModelManager.deleteLegacyModel(context, modelId) }
+            announce(result.message)
+            loadModels()
+        }
     }
 
     private suspend fun refreshFromRemote() {
@@ -208,7 +298,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     ModelManager.unknownRuntimeFiles(context, _uiState.value.models[index].model)
                 }
                 updateModelState(index) { it.copy(unknownFiles = unknownNow) }
-                _uiState.update { s -> s.copy(toastMessage = downloadError) }
+                announce("下载「${_uiState.value.models[index].model.name}」失败：$downloadError")
             } else {
                 val downloaded = withContext(Dispatchers.IO) {
                     ModelManager.isModelDownloaded(context, modelId)
@@ -240,20 +330,61 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     }
                     // 词组模型键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
                     val ngram = modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS
+                    val name = _uiState.value.models[index].model.name
                     val message = when {
-                        ngram -> "已安装，已生效"
+                        ngram -> "「$name」下载完成，已自动替换，正在用这一档"
                         ModelManager.getModel(modelId)?.category == com.kingzcheung.xime.model.ModelCategory.CANDIDATE ->
-                            "已安装，重新启动输入法后生效"
-                        else -> "模型下载完成"
+                            "「$name」已安装，重新启动输入法后生效"
+                        else -> "「$name」下载完成"
                     }
-                    _uiState.update { s -> s.copy(toastMessage = message) }
+                    announce(message)
+                    loadModels()
                 }
             }
         }
     }
 
     fun deleteModel(modelId: String) {
+        val item = _uiState.value.models.firstOrNull { it.model.id == modelId }
+        val name = item?.model?.name ?: modelId
+        val isTier = modelId in ModelManagementPlan.sentenceModelIds
         viewModelScope.launch {
+            // 生效档现查，不用可能过期的界面状态判删哪条路。
+            val activeTier = if (isTier) withContext(Dispatchers.IO) {
+                ModelManager.activeSentenceTier(context)
+            } else _uiState.value.activeSentenceTier
+            // 整句非当前档：只删存着的下载副本，不碰 rime/ 里正在用的那一档
+            // （走 deleteModel 会因同名文件是别的档的而删不掉）。
+            if (isTier && activeTier != modelId && item?.isDownloaded == true) {
+                val success = withContext(Dispatchers.IO) {
+                    val model = ModelManager.getModel(modelId) ?: return@withContext false
+                    // 没有生效档时 rime/ 里可能还留着这一档的运行副本（被停用过）：认得出版本才一并清。
+                    if (activeTier == null) {
+                        com.kingzcheung.xime.model.CandidateModelAssets.removeRuntimeCopy(context, model)
+                    }
+                    ModelManager.deleteStoredDownload(context, model)
+                }
+                if (success) withContext(Dispatchers.IO) {
+                    com.kingzcheung.xime.model.CandidateModelAssets.setDisabled(context, modelId, true)
+                }
+                announce(if (success) "已删除「$name」，正在用的整句档没受影响" else "删除「$name」失败")
+                loadModels()
+                return@launch
+            }
+            // 删当前整句档且还有别的档已下载：删完把那一档装上生效（最后一档由 blocksDelete 总闸拦住）。
+            val otherTier = if (isTier && activeTier == modelId)
+                _uiState.value.models.firstOrNull {
+                    it.model.id in ModelManagementPlan.sentenceModelIds && it.model.id != modelId && it.isDownloaded
+                } else null
+            val otherVersion = otherTier?.let { other ->
+                withContext(Dispatchers.IO) {
+                    ModelManager.getModel(other.model.id)?.let { model ->
+                        ModelManager.storedVersionOf(context, model)
+                            ?: ModelManager.installedVersionOf(context, model) ?: model.resolvedVersion()
+                    }
+                }
+            }
+            val wasCurrentSpeech = modelId in _uiState.value.currentSpeechIds
             val success = withContext(Dispatchers.IO) {
                 ModelManager.deleteModel(context, modelId)
             }
@@ -261,18 +392,30 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 withContext(Dispatchers.IO) {
                     MarketVersionStore.removeModelVersion(context, modelId)
                     com.kingzcheung.xime.model.ModelAutoUpdater.onUserDeleted(context, modelId)
+                    // 删的是正在用的语音模型：清失效的手动组合/旧选择，回退自动按剩余模型安排。
+                    AsrModelManager(context).onSpeechModelDeleted(modelId)
                 }
-                val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
-                if (index >= 0) {
-                    updateModelState(index) {
-                        it.copy(isDownloaded = false, diskSize = 0, installedVersion = null)
+                val message = when {
+                    otherTier != null && otherVersion != null -> {
+                        val installed = withContext(Dispatchers.IO) {
+                            runCatching {
+                                com.kingzcheung.xime.model.CandidateModelAssets.installDownloaded(
+                                    context, otherTier.model, otherVersion)
+                            }.isSuccess
+                        }
+                        if (installed) "已删除「$name」，整句模型改用「${otherTier.model.name}」"
+                        else "已删除「$name」，但改用「${otherTier.model.name}」失败，请在整句模型组点选用它"
                     }
+                    wasCurrentSpeech -> "已删除「$name」，语音识别已回退到自动，按剩余已下载模型安排"
+                    else -> "已删除「$name」"
                 }
-                _uiState.update { s -> s.copy(toastMessage = "模型已删除") }
+                announce(message)
             } else {
                 // 以前删不掉时什么都不提示，看起来像按钮没反应。
-                _uiState.update { s -> s.copy(toastMessage = "删除失败") }
+                announce(if (isTier) "删除「$name」失败：它是手机上唯一的整句模型，要保留；下载别的档，下好自动替换它"
+                    else "删除「$name」失败")
             }
+            loadModels()
         }
     }
 
@@ -293,7 +436,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) { ModelManager.deleteUnknownRuntimeFiles(context, model) }
             loadModels()
-            _uiState.update { s -> s.copy(toastMessage = if (success) "已删除" else "删除失败") }
+            announce(if (success) "已删除认不出版本的文件" else "删除失败")
         }
     }
 
@@ -313,7 +456,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val message = try { block().message() } catch (e: Exception) { "导入失败：${e.message}" }
             loadModels()
-            _uiState.update { it.copy(isImporting = false, toastMessage = message) }
+            _uiState.update { it.copy(isImporting = false, announcement = message, toastMessage = message) }
         }
     }
 

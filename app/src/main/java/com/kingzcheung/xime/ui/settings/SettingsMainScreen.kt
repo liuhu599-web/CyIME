@@ -369,7 +369,14 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
-                    // 读屏版：扩展（方案/插件市场）入口删，插件已封死、方案固定全拼+小鹤，模型下载在语音转文本页。
+                    // 第二十八版：系统组补模型管理一行（语音转文本页联网组下方也有同一入口）。
+                    ModelManagementEntryRow(onClick = onNavigateToModelLocal)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    // 读屏版：扩展（方案/插件市场）入口删，插件已封死、方案固定全拼+小鹤。
                     // 读屏版去掉「按设备推荐配置」入口（第八版用户定）：配置固定，免得误点改乱设置。
                     // 备份、性能与省电、界面语言收进「其他设置」（11-02「系统塞得太多了」）。
                     SettingsItem(

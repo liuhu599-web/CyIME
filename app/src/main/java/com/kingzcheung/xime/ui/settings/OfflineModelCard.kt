@@ -78,6 +78,28 @@ internal fun OfflineModelCard() {
         }
     }
     fun download(id: String) { ModelManager.getModel(id)?.let { ModelManager.downloadModelInBackground(context, it) } }
+    // 下载联网门控前置（第二十八版）：联网开关关着点下载先提示并给打开按钮，不直接失败。
+    var pendingDownloadId by remember { mutableStateOf<String?>(null) }
+    fun requestDownload(id: String) {
+        if (SettingsPreferences.isNetworkEnabled(context)) download(id) else pendingDownloadId = id
+    }
+    pendingDownloadId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { pendingDownloadId = null },
+            title = { Text("联网开关关着") },
+            text = { Text("下载「${speechPackName(id)}」语音包要联网。打开联网开关后开始下载，下完记得把联网开关关掉。也可以在模型管理里下载、删除、切换模型。") },
+            confirmButton = {
+                TextButton(modifier = Modifier.testTag("speech-download-open-network"), onClick = {
+                    pendingDownloadId = null
+                    SettingsPreferences.setNetworkEnabled(context, true)
+                    com.kingzcheung.xime.model.DefaultModelInstaller.start(context)
+                    com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context)
+                    download(id)
+                }) { Text("打开联网开关并下载") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDownloadId = null }) { Text("取消") } },
+        )
+    }
     // 读屏版语音设置精简：只列中文语音，英文/日语等不显示（默认值照旧）。
     val shownLanguages = listOf(InputLanguage.CHINESE)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -92,7 +114,7 @@ internal fun OfflineModelCard() {
                 // 还没下载的语音包放在单选列表前面：读屏用户不用逐个滑过一排模型选项才找到下载按钮。
                 val missing = speechPacks(language).filter { it !in ready }
                 if (missing.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    missing.forEach { id -> ModelDownloadAction(id, downloads) { download(id) } }
+                    missing.forEach { id -> ModelDownloadAction(id, downloads) { requestDownload(id) } }
                 }
                 val rows = choiceRows[language].orEmpty()
                 if (rows.isNotEmpty()) {

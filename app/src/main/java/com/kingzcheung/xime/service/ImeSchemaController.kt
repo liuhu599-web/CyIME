@@ -531,13 +531,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         if (text.isEmpty()) "" else text.substring(text.length - Character.charCount(Character.codePointBefore(text, text.length)))
 
     /** 单个字念出名字：换行、空格这类读屏念不出的字给中文名，其余照字面。 */
-    private fun spokenChar(text: String): String = when (text) {
-        "\n", "\r" -> "换行"
-        " " -> "空格"
-        "\t" -> "制表符"
-        "　" -> "全角空格"
-        else -> text
-    }
+    private fun spokenChar(text: String): String = spokenCharName(text)
 
     /** 反馈里带内容时不超过 20 字念内容，超过只念字数。 */
     private fun segmentOrCount(segment: String): String {
@@ -550,41 +544,34 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     }
 
     /**
-     * 移光标后念位置：左移右移念光标左边的字，到开头念「开头」加第一个字（空文本只念开头），
-     * 到结尾念最后一个字加「结尾」；上下移动到头只念开头/结尾，落在行首念该行第一个字。
-     * 读不到光标两侧文字时降级：跳首尾只念开头/结尾，其余不念，不崩溃。
+     * 左右移光标、段首段尾、行首行尾后念位置：念光标左边的字，到开头念「开头」加第一个字
+     * （空文本只念开头），到结尾念最后一个字加「结尾」。读不到光标两侧文字时不念，不崩溃。
+     * 开头/结尾与上下移动走各自的复探播报（performDocumentBoundary / performVerticalMove）。
      */
-    private fun announceCursorPosition(ic: InputConnection, direction: Int, vertical: Boolean = false, docBoundary: Boolean = false) {
+    private fun announceCursorPosition(ic: InputConnection, direction: Int) {
         val before = probeBefore(ic, 2)
         val after = probeAfter(ic, 2)
-        if (before == null || after == null) {
-            if (docBoundary) announceEditFeedback(if (direction < 0) "开头" else "结尾")
-            return
-        }
+        if (before == null || after == null) return
         if (before.isEmpty() && after.isEmpty()) {
             announceEditFeedback(if (direction < 0) "开头" else "结尾")
             return
         }
         if (before.isEmpty()) {
             announceEditFeedback(
-                if (editSecret() || vertical) "开头"
+                if (editSecret()) "开头"
                 else "开头，${spokenChar(firstCodePoint(after))}",
             )
             return
         }
         if (after.isEmpty()) {
             announceEditFeedback(
-                if (editSecret() || vertical) "结尾"
+                if (editSecret()) "结尾"
                 else "${spokenChar(lastCodePoint(before))}，结尾",
             )
             return
         }
         if (editSecret()) return
-        if (vertical && (before.endsWith("\n") || before.endsWith("\r"))) {
-            announceEditFeedback(spokenChar(firstCodePoint(after)))
-        } else {
-            announceEditFeedback(spokenChar(lastCodePoint(before)))
-        }
+        announceEditFeedback(spokenChar(lastCodePoint(before)))
     }
 
     private data class SelectionProbe(val length: Int?, val text: String?)
@@ -614,24 +601,405 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
     }
 
-    /** 选择模式扩选/缩选后念变化段加已选中/已取消；选区收起到空念已清除选择；到头没变化念开头/结尾。 */
-    private fun announceSelectionChange(ic: InputConnection, before: SelectionProbe, direction: Int) {
-        val after = probeSelection(ic)
-        val beforeLength = before.length ?: return
-        val afterLength = after.length ?: return
-        when {
-            afterLength == 0 && beforeLength > 0 -> announceEditFeedback("已清除选择")
-            afterLength == beforeLength -> {
-                if (direction < 0 && probeBefore(ic, 1)?.isEmpty() == true) announceEditFeedback("开头")
-                else if (direction > 0 && probeAfter(ic, 1)?.isEmpty() == true) announceEditFeedback("结尾")
-            }
+    /**
+     * 选择模式选区长度变化时的文案：变化段加已选中/已取消，收起到空念已清除选择；
+     * 长度没变或探不到返回 null，由调用方按各自规则兜底（上下、开头/结尾不许静默）。
+     */
+    private fun selectionChangeText(before: SelectionProbe, after: SelectionProbe): String? {
+        val beforeLength = before.length ?: return null
+        val afterLength = after.length ?: return null
+        return when {
+            afterLength == 0 && beforeLength > 0 -> "已清除选择"
+            afterLength == beforeLength -> null
             else -> {
                 val verb = if (afterLength > beforeLength) "已选中" else "已取消"
                 val segment = if (editSecret()) null else diffSegment(before.text, after.text)
-                if (segment != null) announceEditFeedback("${segmentOrCount(segment)}，$verb")
-                else announceEditFeedback("${abs(afterLength - beforeLength)}字，$verb")
+                if (segment != null) "${segmentOrCount(segment)}，$verb"
+                else "${abs(afterLength - beforeLength)}字，$verb"
             }
         }
+    }
+
+    /** 密码框不读选中内容，只记长度；其余照 [probeSelection]。 */
+    private fun probeSelectionForAnnounce(ic: InputConnection): SelectionProbe =
+        if (editSecret()) SelectionProbe(selectionLength(ic), null) else probeSelection(ic)
+
+    /** 选择模式扩选/缩选后念变化段加已选中/已取消；选区收起到空念已清除选择；到头没变化念开头/结尾。 */
+    private fun announceSelectionChange(ic: InputConnection, before: SelectionProbe, direction: Int) {
+        val after = probeSelection(ic)
+        selectionChangeText(before, after)?.let {
+            announceEditFeedback(it)
+            return
+        }
+        val beforeLength = before.length ?: return
+        val afterLength = after.length ?: return
+        if (afterLength == beforeLength) {
+            if (direction < 0 && probeBefore(ic, 1)?.isEmpty() == true) announceEditFeedback("开头")
+            else if (direction > 0 && probeAfter(ic, 1)?.isEmpty() == true) announceEditFeedback("结尾")
+        }
+    }
+
+    // ---- 开头/结尾与上下移动的延迟复探播报（第二十八版）----
+    // 宿主异步处理 Ctrl+Home/End、DPAD_UP/DOWN，动作后立刻探测读到的是移动前的位置：
+    // 旧版 probe 为 null 就静默、或按旧位置念错。改法：同步能确认就立刻念，确认不了就
+    // 延迟复探（上下等 onUpdateSelection 回报选区变化可提前），长按连发取消上一条待播、
+    // 只念最后落点；任何情况都有播报，不静默。
+
+    private var pendingEditAnnounce: Runnable? = null
+    private var pendingEditAnnounceGeneration = 0
+    private var pendingVerticalAnnounce: PendingVerticalAnnounce? = null
+
+    private data class VerticalBefore(
+        val offsets: Pair<Int, Int>?,
+        val length: Int?,
+        val selection: SelectionProbe,
+    )
+
+    private class PendingVerticalAnnounce(
+        val ic: InputConnection,
+        val direction: Int,
+        val selecting: Boolean,
+        val before: VerticalBefore,
+        val moveAccepted: Boolean,
+        val session: Long,
+        val internalEditor: android.widget.EditText?,
+        var retries: Int = 0,
+        var fastPathed: Boolean = false,
+    )
+
+    private data class LineProbeResult(
+        val firstChar: String?,
+        val atFirstLine: Boolean?,
+        val atLastLine: Boolean?,
+    )
+
+    private fun scheduleEditAnnounce(delayMs: Long, block: () -> Unit) {
+        cancelPendingEditAnnounce()
+        val generation = ++pendingEditAnnounceGeneration
+        val runnable = Runnable {
+            if (generation != pendingEditAnnounceGeneration) return@Runnable
+            pendingEditAnnounce = null
+            pendingVerticalAnnounce = null
+            block()
+        }
+        pendingEditAnnounce = runnable
+        runCatching { service.mainHandler.postDelayed(runnable, delayMs) }
+            .onFailure {
+                // 排不进去就立刻念，宁可念旧位置也不能静默。
+                pendingEditAnnounce = null
+                block()
+            }
+    }
+
+    private fun cancelPendingEditAnnounce() {
+        pendingEditAnnounce?.let { service.mainHandler.removeCallbacks(it) }
+        pendingEditAnnounce = null
+        pendingVerticalAnnounce = null
+        pendingEditAnnounceGeneration++
+    }
+
+    /** 延迟播报触发时还是不是同一个输入框/会话；换了框就丢弃，不念旧框的位置。 */
+    private fun editAnnounceStillValid(
+        ic: InputConnection,
+        session: Long,
+        internalEditor: android.widget.EditText?,
+    ): Boolean {
+        if (service.uiState.value.inputSessionId != session) return false
+        val target = service.uiState.value.inputTarget
+        return if (internalEditor != null) {
+            target.isInternal && target.editText() === internalEditor
+        } else {
+            !target.isInternal && service.currentInputConnection === ic
+        }
+    }
+
+    /** 选区绝对偏移（小、大顺序）：内部框直读，外部框问 ExtractedText，问不到用宿主回报过的选区。 */
+    private fun selectionOffsets(ic: InputConnection): Pair<Int, Int>? {
+        internalEditorText()?.let { (_, start, end) -> return minOf(start, end) to maxOf(start, end) }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        val extracted = runCatching {
+            ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)
+        }.getOrNull()
+        if (extracted != null && extracted.startOffset >= 0 &&
+            extracted.selectionStart >= 0 && extracted.selectionEnd >= 0
+        ) {
+            val start = extracted.startOffset + extracted.selectionStart
+            val end = extracted.startOffset + extracted.selectionEnd
+            return minOf(start, end) to maxOf(start, end)
+        }
+        return editorCursor.reportedSelection()
+    }
+
+    /**
+     * 跳首尾前真结束 composing：只 finishComposingText 不够，inline 组合跟踪不清掉，
+     * onUpdateSelection 的 restoreLostSpan 会把组合区重新标回去、光标被拉回拼音处。
+     * 与编辑队列里 input-box 模式的 preserve 路径同一套，只是开头/结尾所有模式都做。
+     */
+    private fun finishComposingForDocumentJump(ic: InputConnection) {
+        val composing = service.candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() }
+        runCatching { ic.finishComposingText() }
+        if (!service.uiState.value.inputTarget.isInternal) {
+            service.finishComposingInputBoxKeepingText()
+        }
+        if (composing) {
+            service.rimeEngine.endComposition(isT9Schema(service.uiState.value.currentSchemaId))
+            service.updateUI()
+        }
+    }
+
+    /** 编辑面板「开头/结尾」（含选择模式扩选到首尾）：同步复探确认到了立刻念，否则延迟复探按意图念。 */
+    private fun performDocumentBoundary(ic: InputConnection, toEnd: Boolean, selecting: Boolean) {
+        val before = if (selecting) probeSelectionForAnnounce(ic) else null
+        finishComposingForDocumentJump(ic)
+        val internalEditor = service.uiState.value.inputTarget.takeIf { it.isInternal }?.editText()
+        val result = editorCursor.moveToDocumentBoundary(
+            ic, toEnd, selecting, keyFallback = internalEditor == null,
+        )
+        if (result.verifiedAtBoundary == true) {
+            announceDocumentBoundary(ic, toEnd, selecting, before, atBoundary = true)
+            return
+        }
+        val session = service.uiState.value.inputSessionId
+        scheduleEditAnnounce(DOC_BOUNDARY_REPROBE_MS) {
+            if (!editAnnounceStillValid(ic, session, internalEditor)) return@scheduleEditAnnounce
+            val atBoundary = editorCursor.probeAtDocumentBoundary(ic, toEnd, selecting)
+            FileLogger.diagnostic(
+                "EditPanel",
+                "docBoundary reprobe toEnd=$toEnd selecting=$selecting atBoundary=$atBoundary " +
+                    "target=${result.target} setAccepted=${result.setSelectionAccepted} " +
+                    "fallback=${result.fallbackSent}",
+            )
+            announceDocumentBoundary(ic, toEnd, selecting, before, atBoundary)
+            refreshEditPanelStateLocked(ic)
+        }
+    }
+
+    private fun announceDocumentBoundary(
+        ic: InputConnection,
+        toEnd: Boolean,
+        selecting: Boolean,
+        before: SelectionProbe?,
+        atBoundary: Boolean?,
+    ) {
+        // 选择模式选区真变了先念变化段；确认没到边界时不拿变化段冒充成功，念未能跳到。
+        if (selecting && before != null && atBoundary != false) {
+            selectionChangeText(before, probeSelectionForAnnounce(ic))?.let {
+                announceEditFeedback(it)
+                return
+            }
+        }
+        val edgeChar = when {
+            editSecret() -> null
+            selecting -> {
+                val selected = selectedText(ic)?.takeIf { it.isNotEmpty() && it.length <= 4096 }
+                when {
+                    selected != null -> if (toEnd) lastCodePoint(selected) else firstCodePoint(selected)
+                    (selectionLength(ic) ?: -1) == 0 ->
+                        if (toEnd) probeBefore(ic, 2)?.let { lastCodePoint(it) }
+                        else probeAfter(ic, 2)?.let { firstCodePoint(it) }
+                    else -> null
+                }
+            }
+            toEnd -> probeBefore(ic, 2)?.let { lastCodePoint(it) }
+            else -> probeAfter(ic, 2)?.let { firstCodePoint(it) }
+        }
+        announceEditFeedback(documentBoundaryAnnouncement(toEnd, editSecret(), atBoundary, edgeChar))
+    }
+
+    /** 编辑面板上下键（含选择模式扩选）：移动前记选区，宿主路径延迟复探，只念落点行第一个字。 */
+    private fun performVerticalMove(ic: InputConnection, direction: Int, selecting: Boolean) {
+        val before = VerticalBefore(
+            offsets = selectionOffsets(ic),
+            length = selectionLength(ic),
+            selection = if (selecting) probeSelectionForAnnounce(ic) else SelectionProbe(null, null),
+        )
+        val internalEditor = service.uiState.value.inputTarget.takeIf { it.isInternal }?.editText()
+        val multiLine = editorIsMultiLine()
+        val lines = internalEditorLines()
+        val moveAccepted = editorCursor.moveLine(ic, direction, selecting, multiLine, lines)
+        val pending = PendingVerticalAnnounce(
+            ic, direction, selecting, before, moveAccepted,
+            service.uiState.value.inputSessionId, internalEditor,
+        )
+        if (internalEditor == null && multiLine && lines == null) {
+            // 多行框交给宿主按视觉行走，宿主异步处理 DPAD：立刻探测是移动前的位置，
+            // 等 onUpdateSelection 回报（observeEditorSelection 里提前）或延迟复探。
+            scheduleVerticalAnnounce(pending, VERTICAL_ANNOUNCE_DELAY_MS)
+        } else if (!tryAnnounceVerticalMove(pending, immediate = true)) {
+            // 内部框/单行框同步设选区，能确认就当场念了；确认不了延迟复探兜底，不静默。
+            scheduleVerticalAnnounce(pending, VERTICAL_ANNOUNCE_DELAY_MS)
+        }
+    }
+
+    private fun scheduleVerticalAnnounce(pending: PendingVerticalAnnounce, delayMs: Long) {
+        scheduleEditAnnounce(delayMs) {
+            if (!editAnnounceStillValid(pending.ic, pending.session, pending.internalEditor)) {
+                return@scheduleEditAnnounce
+            }
+            // 活动端在锚点左边的扩选要等宿主回报后接回锚点，接回前选区是折叠的，
+            // 这时念会误报已清除选择；多等一轮，最多两轮。
+            if (pending.selecting && editorCursor.hasPendingAnchor() && pending.retries < 2) {
+                pending.retries++
+                scheduleVerticalAnnounce(pending, VERTICAL_ANNOUNCE_DELAY_MS)
+                return@scheduleEditAnnounce
+            }
+            tryAnnounceVerticalMove(pending, immediate = false)
+            refreshEditPanelStateLocked(pending.ic)
+        }
+        pendingVerticalAnnounce = pending
+    }
+
+    /**
+     * 复探后念上下移动结果。[immediate] 时只有确认动了/没动（或选区长度变了）才念，
+     * 探不到返回 false 交给延迟复探；延迟复探时按 [verticalMoveAnnouncement] 任何情况都念。
+     */
+    private fun tryAnnounceVerticalMove(pending: PendingVerticalAnnounce, immediate: Boolean): Boolean {
+        val ic = pending.ic
+        if (pending.selecting && editorCursor.hasPendingAnchor()) return false
+        val afterOffsets = selectionOffsets(ic)
+        val afterLength = afterOffsets?.let { it.second - it.first } ?: selectionLength(ic)
+        val selectionChanged = when {
+            pending.before.offsets != null && afterOffsets != null ->
+                pending.before.offsets != afterOffsets
+            pending.before.length != null && afterLength != null &&
+                pending.before.length != afterLength -> true
+            else -> null
+        }
+        val segment = if (pending.selecting) {
+            selectionChangeText(pending.before.selection, probeSelectionForAnnounce(ic))
+        } else null
+        if (immediate && selectionChanged == null && segment == null) return false
+        val secret = editSecret()
+        val line = if (!secret && segment == null) {
+            probeLineStart(ic, pending.direction, pending.selecting)
+        } else LineProbeResult(null, null, null)
+        val text = verticalMoveAnnouncement(
+            VerticalAnnounceInput(
+                direction = pending.direction,
+                selecting = pending.selecting,
+                secret = secret,
+                selectionChanged = selectionChanged,
+                moveAccepted = pending.moveAccepted,
+                lineFirstChar = line.firstChar,
+                atFirstLine = line.atFirstLine,
+                atLastLine = line.atLastLine,
+                selectionChangeText = segment,
+            ),
+        )
+        FileLogger.diagnostic(
+            "EditPanel",
+            "vertical direction=${pending.direction} selecting=${pending.selecting} " +
+                "before=${pending.before.offsets} after=$afterOffsets changed=$selectionChanged " +
+                "accepted=${pending.moveAccepted} first=${line.atFirstLine} last=${line.atLastLine} " +
+                "immediate=$immediate",
+        )
+        announceEditFeedback(text)
+        return true
+    }
+
+    private fun isEditLineSeparator(char: Char): Boolean =
+        char == '\n' || char == '\r' || char == '\u2028' || char == '\u2029'
+
+    /** 选区起点之前分块探到上一个换行或文首；返回文字与是否已到文首，探不到文字为 null。 */
+    private fun probeBeforeChunked(ic: InputConnection): Pair<String?, Boolean> {
+        var size = LINE_PROBE_START
+        while (true) {
+            val text = runCatching { ic.getTextBeforeCursor(size + 1, 0)?.toString() }.getOrNull()
+                ?: return null to false
+            val reachedStart = text.length <= size
+            if (reachedStart || text.any(::isEditLineSeparator) || size >= LINE_PROBE_MAX) {
+                return text to reachedStart
+            }
+            size = minOf(size * 4, LINE_PROBE_MAX)
+        }
+    }
+
+    /** 选区终点之后分块探到下一个换行或文末；返回文字与是否已到文末，探不到文字为 null。 */
+    private fun probeAfterChunked(ic: InputConnection): Pair<String?, Boolean> {
+        var size = LINE_PROBE_START
+        while (true) {
+            val text = runCatching { ic.getTextAfterCursor(size + 1, 0)?.toString() }.getOrNull()
+                ?: return null to false
+            val reachedEnd = text.length <= size
+            if (reachedEnd || text.any(::isEditLineSeparator) || size >= LINE_PROBE_MAX) {
+                return text to reachedEnd
+            }
+            size = minOf(size * 4, LINE_PROBE_MAX)
+        }
+    }
+
+    /**
+     * 落点行第一个字与是不是第一/最后一行。内部框用它自己的 layout 视觉行首；
+     * 外部框按逻辑行（实际换行分行，软折行念段落首字），选择模式按活动端拼前后文字。
+     */
+    private fun probeLineStart(ic: InputConnection, direction: Int, selecting: Boolean): LineProbeResult {
+        val target = service.uiState.value.inputTarget
+        if (target.isInternal) {
+            val editor = target.editText() ?: return LineProbeResult(null, null, null)
+            val text = editor.text ?: return LineProbeResult(null, null, null)
+            val (_, active) = editorCursor.selectionAnchorActive()
+            val position = ((if (selecting) active else null)
+                ?: if (direction < 0) minOf(editor.selectionStart, editor.selectionEnd)
+                else maxOf(editor.selectionStart, editor.selectionEnd))
+                .coerceIn(0, text.length)
+            val layout = editor.layout
+            if (layout == null) {
+                val start = lineStartProbe(
+                    text.substring(0, position), reachedDocumentStart = true,
+                    text.substring(position),
+                )
+                return LineProbeResult(
+                    start.firstChar, start.atFirstLine,
+                    atLastLineProbe(text.substring(position), reachedDocumentEnd = true),
+                )
+            }
+            val line = layout.getLineForOffset(position)
+            val lineStart = layout.getLineStart(line)
+            val firstChar = when {
+                lineStart >= text.length -> ""
+                isEditLineSeparator(text[lineStart]) -> ""
+                else -> firstCodePoint(text.substring(lineStart, minOf(lineStart + 2, text.length)))
+            }
+            return LineProbeResult(firstChar, line == 0, line == layout.lineCount - 1)
+        }
+        val (anchor, active) = editorCursor.selectionAnchorActive()
+        val forwardSelecting = selecting && anchor != null && active != null && active > anchor
+        val backwardSelecting = selecting && anchor != null && active != null && active < anchor
+        val selected = if (forwardSelecting || backwardSelecting) {
+            val length = selectionLength(ic)
+            if (length != null && length > LINE_PROBE_MAX) null else selectedText(ic)
+        } else null
+        val (beforeActive, reachedStart) = when {
+            forwardSelecting -> {
+                if (selected == null) null to false
+                else {
+                    val (beforeSelection, reached) = probeBeforeChunked(ic)
+                    (if (beforeSelection == null) selected else beforeSelection + selected) to
+                        (beforeSelection != null && reached)
+                }
+            }
+            else -> probeBeforeChunked(ic)
+        }
+        val (afterActive, reachedEnd) = when {
+            backwardSelecting -> {
+                when {
+                    selected == null -> null to false
+                    selected.any(::isEditLineSeparator) -> selected to false
+                    else -> {
+                        val (afterSelection, reached) = probeAfterChunked(ic)
+                        (if (afterSelection == null) selected else selected + afterSelection) to
+                            (afterSelection != null && reached)
+                    }
+                }
+            }
+            direction > 0 -> probeAfterChunked(ic)
+            else -> probeAfter(ic, 2) to false
+        }
+        val start = lineStartProbe(beforeActive, reachedStart, afterActive)
+        return LineProbeResult(
+            start.firstChar, start.atFirstLine,
+            atLastLineProbe(afterActive, reachedEnd),
+        )
     }
 
     /** 统计：共 X 个字符加光标位置（第 N 个插入点/开头/结尾，有选区念已选取 X 字或已全选）。 */
@@ -929,6 +1297,16 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             editorCursor.observeSelection(it, start, end)
             selectAllGuard.selectionReported(it, start, end)
         }
+        // 上下移动在等宿主处理方向键：选区回报变了就提前复探播报，不等满延迟。
+        pendingVerticalAnnounce?.let { pending ->
+            val before = pending.before.offsets
+            if (!pending.fastPathed && start >= 0 && end >= 0 && before != null &&
+                (before.first != minOf(start, end) || before.second != maxOf(start, end))
+            ) {
+                pending.fastPathed = true
+                scheduleVerticalAnnounce(pending, VERTICAL_REPORT_DELAY_MS)
+            }
+        }
         // 编辑面板开着时选区/文本变化（点输入框、宿主自己改字）也要刷新禁用状态；防抖合并连发回报。
         if (editPanelActive && !editStateRefreshPending) {
             editStateRefreshPending = true
@@ -1065,6 +1443,9 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     // 以前全选/复制/剪切/粘贴/撤销直接作用于当前连接，排在前面的扩选还没执行就剪了旧选区）。
     // 每个动作后刷新 20 键禁用状态；读屏模式下按用户口径播报结果（见 announceEditFeedback 一带）。
     internal fun handleToolbarEditingAction(action: String) {
+        // 新动作先取消上一条待播（长按连发上下只念最后落点，旧待播不许盖掉新动作的播报）；
+        // 本动作若要延迟播报，会在执行时重新排。
+        cancelPendingEditAnnounce()
         if (service.currentInputConnection == null &&
             !service.uiState.value.inputTarget.isInternal
         ) return
@@ -1194,15 +1575,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 announceEditFeedback(if (hadSelection) "已清除选择" else "已取消选择")
             }
             "doc_start", "doc_end" -> editAction { ic ->
-                val toEnd = action == "doc_end"
-                editorCursor.moveToDocumentBoundary(ic, toEnd, selecting = false)
-                announceCursorPosition(ic, if (toEnd) 1 else -1, docBoundary = true)
+                performDocumentBoundary(ic, toEnd = action == "doc_end", selecting = false)
             }
             "select_doc_start", "select_doc_end" -> editAction { ic ->
-                val toEnd = action == "select_doc_end"
-                val before = probeSelection(ic)
-                editorCursor.moveToDocumentBoundary(ic, toEnd, selecting = true)
-                announceSelectionChange(ic, before, if (toEnd) 1 else -1)
+                performDocumentBoundary(ic, toEnd = action == "select_doc_end", selecting = true)
             }
             "home", "end" -> editAction { ic ->
                 val toEnd = action == "end"
@@ -1238,15 +1614,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 announceSelectionChange(ic, before, if (toEnd) 1 else -1)
             }
             "arrow_up", "arrow_down" -> editAction { ic ->
-                val direction = if (action.endsWith("up")) -1 else 1
-                editorCursor.moveLine(ic, direction, selecting = false, multiLine = editorIsMultiLine(), lines = internalEditorLines())
-                announceCursorPosition(ic, direction, vertical = true)
+                performVerticalMove(ic, direction = if (action.endsWith("up")) -1 else 1, selecting = false)
             }
             "select_arrow_up", "select_arrow_down" -> editAction { ic ->
-                val direction = if (action.endsWith("up")) -1 else 1
-                val before = probeSelection(ic)
-                editorCursor.moveLine(ic, direction, selecting = true, multiLine = editorIsMultiLine(), lines = internalEditorLines())
-                announceSelectionChange(ic, before, direction)
+                performVerticalMove(ic, direction = if (action.endsWith("up")) -1 else 1, selecting = true)
             }
         }
     }
@@ -1593,6 +1964,15 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         const val PENDING_POLL_MS = 300L
         /** 统计/朗读/撤销对比拼全文时光标两侧各读多少字；超过就按至少多少字降级播报。 */
         const val EDIT_SNAPSHOT_LIMIT = 100_000
+        /** 开头/结尾同步复探没确认到边界时，延迟这么久复探再按意图播报。 */
+        const val DOC_BOUNDARY_REPROBE_MS = 150L
+        /** 上下移动宿主异步处理方向键，延迟这么久复探落点再播报（长按连发只念最后落点）。 */
+        const val VERTICAL_ANNOUNCE_DELAY_MS = 160L
+        /** 上下移动等到宿主回报选区变化后，再留这么久让文字探针跟上就播报。 */
+        const val VERTICAL_REPORT_DELAY_MS = 30L
+        /** 落点行首分块探的起始/上限字数：段落再长也只探到这个上限，探不到就不猜首字。 */
+        const val LINE_PROBE_START = 2_048
+        const val LINE_PROBE_MAX = 65_536
     }
 }
 

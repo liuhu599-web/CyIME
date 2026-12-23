@@ -214,6 +214,16 @@ fun SpeechToTextSettingsContent(
                     })
             }
 
+            // 第二十八版恢复模型管理入口：联网组下方醒目一行，下载/删除/切换模型都从这里进
+            // （第二十七版删首页扩展入口后，模型管理页只剩搜索能到、删除模型搜不到）。
+            SettingsSection(title = "模型") {
+                val jump = LocalSettingsJump.current
+                ModelManagementEntryRow(onClick = {
+                    jump?.invoke(SettingsSearchEntry("模型管理", "智能 › 语音转文本 › 模型管理",
+                        SettingsRoutes.ModelLocal, anchor = null))
+                })
+            }
+
             if (OfflineAsrSettings.isSupported()) {
                 OfflineAsrSettings.ModelSection()
             }

@@ -255,6 +255,29 @@ class AsrModelManager(private val context: Context) {
         else { require(id in dictationChoices(language)) { "不支持的组合：$id" }; preferences.edit().putString(key, id).apply() }
     }
 
+    /**
+     * 模型管理里删掉一个中文语音模型后清失效选择（第二十八版）：手动组合用到它就回到自动，
+     * 旧版保存的识别模式依赖它也一并清掉，下次说话按剩余已下载模型自动安排，不落到已删模型上报错。
+     * 只写模型选择设置，不动识别链路本身。
+     */
+    internal fun onSpeechModelDeleted(modelId: String) {
+        val shortName = com.kingzcheung.xime.model.ModelManagementPlan.speechShortName(modelId) ?: return
+        val manual = manualDictation(InputLanguage.CHINESE)
+        if (manual != null && modelId in
+            com.kingzcheung.xime.model.ModelManagementPlan.speechIdsInChoice(manual)) {
+            setManualDictation(InputLanguage.CHINESE, null)
+        }
+        val editor = preferences.edit()
+        var changed = false
+        for (key in listOf("selected_model_${InputLanguage.CHINESE.id}", "selected_model")) {
+            val mode = preferences.getString(key, null)
+            if (com.kingzcheung.xime.model.ModelManagementPlan.modeNeedsSpeech(mode, shortName)) {
+                editor.remove(key); changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
     /** 录音转文字、实时字幕要不要千问再听一遍：[QWEN_ON] / [QWEN_OFF]；null = 自动（按调度表）。 */
     internal fun manualQwen(scenario: SpeechScenario): String? =
         preferences.getString(KEY_CHOICE + scenario.id, null)?.takeIf { it == QWEN_ON || it == QWEN_OFF }

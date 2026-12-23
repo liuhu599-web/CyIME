@@ -88,10 +88,14 @@ object SentenceModelGuarantee {
     fun keepsTier(id: String): Boolean = keepsTier(required(), id)
     internal fun keepsTier(required: Boolean, id: String): Boolean = required && id in CandidateModelCatalog.NGRAM_TIERS
 
-    /** 删 [id] 会不会让手机上一档整句模型都不剩；会就不删（[ModelManager.deleteModel] 的总闸）。 */
+    /** 删 [id] 会不会让手机上一档整句模型都不剩；会就不删（[ModelManager.deleteModel] 的总闸）。
+     *  第二十八版：存着下载副本的非当前档也算一档（删当前档后模型管理会把它装上生效）。 */
     fun blocksDelete(context: Context, id: String): Boolean = keepsTier(id) &&
         ModelManager.isModelDownloaded(context, id) &&
-        CandidateModelCatalog.NGRAM_TIERS.none { it != id && ModelManager.isModelDownloaded(context, it) }
+        CandidateModelCatalog.NGRAM_TIERS.none { other ->
+            other != id && (ModelManager.isModelDownloaded(context, other) ||
+                ModelManager.getModel(other)?.let { ModelManager.hasStoredModel(context, it) } == true)
+        }
 
     /**
      * 手机上有能用的整句模型：装着某一档；或者 rime/ 里有自己放的 t9_ngram.lm（认不出版本，引擎照样读它），

@@ -139,6 +139,7 @@ fun EditKeyboardLayout(
         var selecting by remember { mutableStateOf(false) }
         val latestAction by rememberUpdatedState(onAction)
         val latestRefresh by rememberUpdatedState(onRefreshEditorState)
+        val screenReaderTyping = LocalScreenReaderTyping.current
         val scope = rememberCoroutineScope()
         var refreshJob by remember { mutableStateOf<Job?>(null) }
         // 打开面板先刷新一次禁用状态；离开面板只清本地锚点，复制等操作后仍可保留宿主中的选区。
@@ -205,8 +206,9 @@ fun EditKeyboardLayout(
                     } else 200L,
                     onPastePlain = onPastePlain?.let { plain -> { plain(); refreshAfterAction() } },
                     // 长按结尾打 Tab、长按开头打 Shift+Tab（沿用旧面板段尾/段首的长按，没有实体键盘也能打 Tab）。
-                    // 选择模式里开头/结尾是扩选，不接长按；读屏模式摸住不触发，免得摸键确认时误打。
-                    tab = if (selecting) null else tab,
+                    // 选择模式里开头/结尾是扩选，不接长按；读屏模式开头/结尾只做跳首尾、不挂 Tab 长按
+                    // （含无障碍长按语义），免得摸键确认或读屏长按误打 Tab、跳首尾被长按抢走。
+                    tab = if (selecting || screenReaderTyping) null else tab,
                     onTab = { fire(it.action) },
                 )
             }
