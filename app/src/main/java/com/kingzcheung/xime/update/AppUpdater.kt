@@ -61,7 +61,9 @@ object AppUpdater {
      * 老人版是单独打的包，换成公开包会丢掉老人版的界面，不给更新入口。
      * 从 F-Droid 装的也不给：更新走商店（[storeManaged]）。
      */
-    val supported: Boolean get() = !BuildConfig.ELDER && !storeManaged
+    // 第二十七版用户定：关于页只留版本信息，检查更新/自动检查入口删；底层一并强制关，
+    // 设置首页残留的 checkIfDue 调用、旧自动检查偏好都发不出请求（联网开着也一样）。
+    val supported: Boolean get() = false
 
     /** 由 F-Droid 一类商店安装，见 [AppUpdateCatalog.isStoreInstaller]；进程启动时由 [init] 读一次。 */
     @Volatile
@@ -113,17 +115,22 @@ object AppUpdater {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun isAutoCheckEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO, true)
+    @Suppress("UNUSED_PARAMETER")
+    fun isAutoCheckEnabled(context: Context): Boolean = false
 
     fun setAutoCheckEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_AUTO, enabled).apply()
-        if (enabled) checkIfDue(context)
+        // 自动检查已停用：只把旧偏好写回关，不触发检查。
+        @Suppress("UNUSED_EXPRESSION") enabled
+        prefs(context).edit().putBoolean(KEY_AUTO, false).apply()
     }
 
     /** 打开设置时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过一天才去查。 */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         scope.launch { cleanupInstalled(app) }
+        // 第二十七版：自动检查更新已停用，这里只清旧安装包，绝不发请求。
+        return
+        @Suppress("UNREACHABLE_CODE")
         if (!supported || !isAutoCheckEnabled(app)) return
         val last = prefs(app).getLong(KEY_LAST_CHECK, 0L)
         val elapsed = System.currentTimeMillis() - last
@@ -133,8 +140,9 @@ object AppUpdater {
 
     /** 自动检查失败时不打扰，保持原状态；手动检查把失败原因显示出来。 */
     fun check(context: Context, manual: Boolean = true) {
+        if (!supported) return // 第二十七版检查更新已停用，手动残留调用也不发请求
         if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
-        if (!supported || job?.isActive == true) return
+        if (job?.isActive == true) return
         val app = context.applicationContext
         job = scope.launch {
             if (manual) _state.value = AppUpdateState.Checking
@@ -207,6 +215,7 @@ object AppUpdater {
 
     /** 下载安装包；断了再点会接着上次的进度下。 */
     fun download(context: Context, release: AppRelease) {
+        if (!supported) return // 第二十七版检查更新已停用，不下载安装包
         if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
         val asset = release.asset ?: return
         if (job?.isActive == true) return

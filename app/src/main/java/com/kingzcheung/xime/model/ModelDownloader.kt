@@ -123,6 +123,12 @@ object ModelDownloader {
             onProgress(ModelDownloadState.Error("模型没有可用版本"))
             return@withContext
         }
+        // 第二十七版：目录外模型（手写/日语/翻译/Qwen3/声纹/拍照等）即使有人直传对象也不下载；
+        // 明文 http、无 sha256 的来源一律拒绝（以前空哈希在 verifyModelDigest 里直接放行）。
+        ModelCatalogPolicy.downloadRejection(modelInfo, target)?.let { reason ->
+            onProgress(ModelDownloadState.Error(reason))
+            return@withContext
+        }
 
         val storageDir = getStorageDir(context, modelInfo)
         // 断点续传：下到一半的文件放在 models/.partial/，两周没动的清掉（见 ResumableDownload.kt）。
@@ -260,6 +266,7 @@ object ModelDownloader {
 
     /** 发请求；[offset] > 0 时带 Range。 */
     private fun open(url: String, offset: Long): RangeResponse {
+        require(url.startsWith("https://", ignoreCase = true)) { "模型只从 HTTPS 下载" }
         val builder = modelDownloadRequest(url)
         if (offset > 0) builder.header("Range", "bytes=$offset-")
         val response = client.newCall(builder.build()).execute()
@@ -375,6 +382,7 @@ object ModelDownloader {
     suspend fun getDownloadSize(modelInfo: ModelInfo, version: ModelVersion? = null): Long {
         val target = version ?: modelInfo.resolvedVersion()
         val url = target?.archiveUrl ?: target?.files?.firstOrNull()?.downloadUrl ?: return -1
+        if (!url.startsWith("https://", ignoreCase = true)) return -1
         return try {
             val request = modelDownloadRequest(url).head().build()
             val response = client.newCall(request).execute()

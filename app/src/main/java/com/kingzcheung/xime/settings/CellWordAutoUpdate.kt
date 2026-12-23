@@ -27,10 +27,8 @@ object CellWordAutoUpdate {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
 
-    fun isEnabled(context: Context): Boolean =
-        SettingsPreferences.isNetworkEnabled(context) &&
-            CellDictionaryManager.canDownload(context) &&
-            SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_ENABLED, true)
+    // 第二十七版：自动更新词库入口删，强制关——开联网开关下载语音模型时不顺带联网更新词库。
+    fun isEnabled(context: Context): Boolean = false
 
     fun setEnabled(context: Context, enabled: Boolean) {
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(KEY_ENABLED, enabled).apply()

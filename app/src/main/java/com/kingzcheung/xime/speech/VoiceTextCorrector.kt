@@ -185,6 +185,7 @@ object VoiceTextCorrectionApi {
         offlineBuild: Boolean = BuildConfig.BUILD_TYPE == "offline",
     ): VoiceTextCorrector? {
         if (!isSupported(offlineBuild)) return null
+        if (!SettingsPreferences.isNetworkEnabled(context)) return null
         if (!SettingsPreferences.isSttUseLocal(context)) return null
         if (!SettingsPreferences.isSttOnlineCorrection(context)) return null
         val cfg = config(context)
@@ -274,6 +275,7 @@ object VoiceTextCorrectionApi {
         offlineBuild: Boolean = BuildConfig.BUILD_TYPE == "offline",
     ): String {
         if (!isSupported(offlineBuild)) return "离线版不支持在线校正"
+        if (!SettingsPreferences.isNetworkEnabled(context)) return "联网开关关着，先打开联网开关再检测"
         val time = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
         val tested = config(context)
         val endpoint = resolveEndpointUrl(tested.baseUrl)

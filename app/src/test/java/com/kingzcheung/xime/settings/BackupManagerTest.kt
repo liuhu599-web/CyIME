@@ -140,37 +140,53 @@ class BackupManagerTest {
     }
 
     @Test
-    fun `restore routes plugin config json to prefs restorer`() {
+    fun `restore skips plugin config json and restores other entries`() {
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(
-            mapOf(
-                "${BackupManager.META_PREFIX}plugin_configs/com.example.plugin.json" to """{"url":{"t":"s","v":"secret"}}"""
+            linkedMapOf(
+                "${BackupManager.META_PREFIX}plugin_configs/com.example.plugin.json" to """{"url":{"t":"s","v":"secret"}}""",
+                "${BackupManager.META_PREFIX}settings.json" to """{"ascii_mode":{"t":"b","v":true}}""",
+                "default.yaml" to "config:"
             )
         )
 
         val result = restore(filesDir, bytes)
 
         assertTrue(result.isSuccess)
-        assertEquals("plugin_cfg_com.example.plugin", restoredPrefs.keys.single())
+        // 第二十七版插件已停用：旧备份的插件配置跳过，不进 prefs restorer、不落盘；
+        // 其余设置与文件照常恢复。
+        assertEquals(setOf("kime_settings"), restoredPrefs.keys)
+        assertTrue(restoredPrefs.getValue("kime_settings").contains("ascii_mode"))
+        assertTrue(restoredPrefs.values.none { it.contains("secret") })
+        assertTrue(!File(filesDir, "plugin_configs/com.example.plugin.json").exists())
+        assertTrue(!File(filesDir, "rime/plugin_configs/com.example.plugin.json").exists())
+        assertEquals("config:", File(filesDir, "rime/default.yaml").readText())
     }
 
     @Test
-    fun `restore rejects plugin config id with path separators`() {
+    fun `restore skips plugin config id with path separators and restores other entries`() {
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(
-            mapOf("${BackupManager.META_PREFIX}plugin_configs/../evil.json" to "{}")
+            linkedMapOf(
+                "${BackupManager.META_PREFIX}plugin_configs/../evil.json" to "{}",
+                "${BackupManager.META_PREFIX}settings.json" to """{"ascii_mode":{"t":"b","v":true}}""",
+                "default.yaml" to "config:"
+            )
         )
 
         val result = restore(filesDir, bytes)
 
-        // Malformed metadata aborts the entire staged archive.
-        assertTrue(result.isFailure)
-        assertTrue(restoredPrefs.isEmpty())
+        // 插件配置整类跳过：id 里带路径分隔符也不报错、不落盘，更不影响其余条目恢复。
+        assertTrue(result.isSuccess)
+        assertEquals(setOf("kime_settings"), restoredPrefs.keys)
+        assertTrue(restoredPrefs.getValue("kime_settings").contains("ascii_mode"))
         assertTrue(!File(filesDir, "evil.json").exists())
+        assertTrue(!File(filesDir, "rime/evil.json").exists())
+        assertEquals("config:", File(filesDir, "rime/default.yaml").readText())
     }
 
     @Test
-    fun `restore writes plugins xml and plugin packages`() {
+    fun `restore skips plugins xml and plugin packages`() {
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(
             mapOf(
@@ -183,14 +199,15 @@ class BackupManagerTest {
         val result = restore(filesDir, bytes)
 
         assertTrue(result.isSuccess)
-        assertEquals("<plugins/>", File(filesDir, "plugins.xml").readText())
-        assertEquals("return {}", File(filesDir, "plugins/com.example.plugin/main.lua").readText())
+        // 第二十七版插件已停用：旧备份里的插件条目跳过不落盘，其余条目照常恢复。
+        assertTrue(!File(filesDir, "plugins.xml").exists())
+        assertTrue(!File(filesDir, "plugins/com.example.plugin/main.lua").exists())
         // 未知元数据条目被跳过（向前兼容），且不落入 rime 目录
         assertTrue(!File(filesDir, "rime/unknown.json").exists())
     }
 
     @Test
-    fun `restore rejects plugin package traversal`() {
+    fun `restore skips plugin package traversal entry`() {
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(
             mapOf("${BackupManager.META_PREFIX}plugins/../evil.lua" to "boom")
@@ -198,7 +215,8 @@ class BackupManagerTest {
 
         val result = restore(filesDir, bytes)
 
-        assertTrue(result.isFailure)
+        // 插件条目整类跳过：穿越路径也不会落盘。
+        assertTrue(result.isSuccess)
         assertTrue(!File(filesDir, "evil.lua").exists())
     }
 
@@ -228,24 +246,26 @@ class BackupManagerTest {
     fun `failed preference commit rolls back earlier files and settings`() {
         val files = tempDir.newFolder()
         val original = File(files, "rime/default.yaml").apply { parentFile.mkdirs(); writeText("original") }
-        val settings = mutableMapOf("kime_settings" to "old", "plugin_cfg_demo" to "secret")
+        // 失败改由仍会恢复的 prefs/caption_mode.json 触发（插件配置第二十七版起跳过，触发不了提交失败）：
+        // 主设置先提交成功、caption_mode 提交时出错，之前写的文件与两份设置都应回滚。
+        val settings = mutableMapOf("kime_settings" to "old", "caption_mode" to "old-caption")
         val store = object : BackupPreferenceStore {
             override fun validate(json: ByteArray) { BackupManager.parsePrefs(json) }
             override fun snapshot(name: String) = settings.getValue(name).toByteArray()
             override fun restore(name: String, json: ByteArray, replace: Boolean, replaceKeyPrefs: Boolean) {
                 settings[name] = json.decodeToString()
-                if (!replace && name == "plugin_cfg_demo") error("disk full")
+                if (!replace && name == "caption_mode") error("disk full")
             }
         }
         val result = BackupRestoreTransaction.restore(files, store, zipOfText(linkedMapOf(
             "default.yaml" to "replacement", "new.yaml" to "new",
             BackupManager.META_PREFIX + "settings.json" to "{}",
-            BackupManager.META_PREFIX + "plugin_configs/demo.json" to "{}",
+            BackupManager.META_PREFIX + "prefs/caption_mode.json" to "{}",
         )))
         assertTrue(result.isFailure)
         assertEquals("original", original.readText())
         assertTrue(!File(files, "rime/new.yaml").exists())
-        assertEquals(mapOf("kime_settings" to "old", "plugin_cfg_demo" to "secret"), settings)
+        assertEquals(mapOf("kime_settings" to "old", "caption_mode" to "old-caption"), settings)
     }
 
     @Test

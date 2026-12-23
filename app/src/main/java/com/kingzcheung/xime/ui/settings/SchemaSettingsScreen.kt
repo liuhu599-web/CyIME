@@ -211,14 +211,8 @@ fun SchemaSettingsContent(
             showImportWarning = true
         }
     }
-    // 只在刚进来时开一次；选完文件回到这页、转屏都不再弹。
-    var startImportHandled by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(startImport) {
-        if (startImport && !startImportHandled) {
-            startImportHandled = true
-            requireImportWarning { importLauncher.launch(arrayOf("*/*")) }
-        }
-    }
+    // 第二十七版导入方案已删：startImport 参数保留兼容旧调用，进来也不再选文件。
+    @Suppress("UNUSED_EXPRESSION") startImport
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { message ->
@@ -324,11 +318,7 @@ fun SchemaSettingsContent(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                actions = {
-                    TextButton(onClick = { requireImportWarning { importLauncher.launch(arrayOf("*/*")) } }) {
-                        Text("导入方案", style = MaterialTheme.typography.labelMedium)
-                    }
-                },
+                // 第二十七版方案固定全拼+小鹤双拼，导入方案入口删。
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
@@ -420,7 +410,7 @@ fun SchemaSettingsContent(
                         onToggle = { if (!isEnglish) viewModel.toggleSchema(schema) },
                         onSelect = { if (!isEnglish) viewModel.selectSchema(schema) },
                         onChooseLanguage = { languageFor = schema },
-                        isBuiltIn = isEnglish,
+                        isBuiltIn = isEnglish || id == "rime_ice" || id == "double_pinyin_flypy",
                         isDragging = dragOrder.dragging == id,
                         isDropTarget = false,
                         reorderModifier = dragOrderItem(dragOrder, id, orderedEnabledIds.size > 1),
@@ -637,7 +627,7 @@ internal fun SchemaToggleItem(
                     Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (isBuiltIn) {
-                    Text("内置英文模式 · 始终开启", style = MaterialTheme.typography.labelSmall,
+                    Text(if (schema.schemaId == InputModes.ENGLISH) "内置英文模式 · 始终开启" else "始终开启 · 在「语言与方案」里切换", style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.outline)
                 } else Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

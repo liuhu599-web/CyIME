@@ -169,9 +169,9 @@ class ClipboardGroupStore private constructor(context: Context) {
         return entry?.takeIf { System.currentTimeMillis() - it.second < KEYBOARD_ENTRY_MS }?.first
     }
 
-    /** 工具栏「常用语」：这次打开剪贴板落在排在最前的分组上；没有分组时照常是「全部」。 */
+    /** 工具栏「常用语」第二十七版落在「收藏」标签上（分组已删，收藏标记保留）。 */
     fun openFirstGroup() {
-        clipboardTabs(state.value).firstOrNull { it is ClipboardTab.Group }?.let { setReturnTab(it.key) }
+        setReturnTab(ClipboardFilter.FAVORITES.name)
     }
 
     fun setReturnTab(key: String) {

@@ -20,13 +20,11 @@ import androidx.compose.material.icons.twotone.Download
 import androidx.compose.material.icons.twotone.Person
 import androidx.compose.material.icons.twotone.Palette
 import androidx.compose.material.icons.twotone.Keyboard
-import androidx.compose.material.icons.twotone.Sync
 import androidx.compose.material.icons.twotone.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.settings.BackupManager
 import com.kingzcheung.xime.settings.KeySettingsBackup
@@ -64,7 +61,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
+fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOpenWebDav: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 和其他开关一样记住选择（以前只存在页面状态里，退出再进来就变回关）。
@@ -353,7 +350,7 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                             }
                         }
                         Text(
-                            text = "备份只存到你选的位置；要传到网盘，用下面的 WebDAV。",
+                            text = "备份只存到你选的位置，不上传。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -368,105 +365,9 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                 }
             )
 
-            SettingsSection(
-                title = "自定义按键备份",
-                content = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            "单独保存上下角标符号、滑动动作、固定符号栏和符号预设，不影响词库、主题及其他设置。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                                    keyExport.launch("CyIME-按键配置-$date${KeySettingsBackup.FILE_SUFFIX}")
-                                },
-                                modifier = Modifier.weight(1f).testTag("backup-keys-export"),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                enabled = !busy,
-                            ) {
-                                BusyIcon(busyOp == "exportKeys") {
-                                    Icon(Icons.TwoTone.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                                Text("导出按键", modifier = Modifier.padding(start = 6.dp))
-                            }
-                            OutlinedButton(
-                                onClick = { keyImport.launch(arrayOf("*/*")) },
-                                modifier = Modifier.weight(1f).testTag("backup-keys-import"),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                enabled = !busy,
-                            ) {
-                                BusyIcon(busyOp == "readKeys" || busyOp == "importKeys") {
-                                    Icon(Icons.TwoTone.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                                Text("导入按键", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
-                        keyMessage?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("backup-keys-message"),
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                    KeyEditorJumpRow(
-                        title = "管理符号预设",
-                        detail = "在「$KEY_EDITOR_TITLE」查看、保存和载入符号预设",
-                        tag = "backup-key-editor-jump",
-                        modifier = Modifier.settingsSearchAnchor("管理符号预设"),
-                    )
-                },
-            )
-
-            SettingsSection(
-                title = "跨端备份（JSON）",
-                content = {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            "与其他设备共享输入偏好、配色和候选显示。开启「包含词库和学习记录」后，还会导出拼音词库、短语、联想和兼容的 Rime 选词记录。导入时可分项选择，保留本机布局。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { portableExport.launch("CyIME-Android.json") },
-                                modifier = Modifier.weight(1f), enabled = !busy) {
-                                Text(if (busyOp == "writeJson") "导出中…" else "导出 JSON")
-                            }
-                            OutlinedButton(onClick = { portableImport.launch(arrayOf("*/*")) },
-                                modifier = Modifier.weight(1f), enabled = !busy) {
-                                Text(if (busyOp == "readJson" || busyOp == "merge") "处理中…" else "导入 JSON")
-                            }
-                        }
-                        portableMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            )
-
-            SettingsSection(
-                title = "云端",
-                content = {
-                    val configured = remember { com.kingzcheung.xime.webdav.WebDav.isConfigured(context) }
-                    SettingsItem(
-                        icon = Icons.TwoTone.Sync,
-                        title = "WebDAV 云端备份",
-                        subtitle = "填一次服务器，备份传到网盘，剪贴板同步也能用",
-                        onClick = onOpenWebDav,
-                        showArrow = true,
-                        status = if (configured) "已设置" else "未设置",
-                    )
-                }
-            )
+            // 第二十七版用户定：备份只留本地导出/导入。「自定义按键备份」「跨端备份（JSON）」导出入口已删
+            // （旧文件仍可从上面的「从备份恢复」选进来识别）；「云端 / WebDAV 云端备份」整组删，
+            // 云端上传/恢复/删除入口不再出现，WebDavSettings 页也已改停用说明，底层 WebDavBackup 已封死。
         }
     }
 }

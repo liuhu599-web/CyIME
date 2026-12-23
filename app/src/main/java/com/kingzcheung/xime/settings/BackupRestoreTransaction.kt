@@ -105,13 +105,7 @@ internal object BackupRestoreTransaction {
                     val metadata = name.startsWith(BackupManager.META_PREFIX)
                     val prefsName = when {
                         metadata && rel == "settings.json" -> BackupManager.PREFS_NAME_SETTINGS
-                        metadata && rel.startsWith("plugin_configs/") && rel.endsWith(".json") -> {
-                            val id = rel.removePrefix("plugin_configs/").removeSuffix(".json")
-                            require(id.isNotBlank() && !id.contains('/') && !id.contains('\\') && id != "..") {
-                                "插件配置标识无效"
-                            }
-                            "plugin_cfg_$id"
-                        }
+                        // 第二十七版插件已停用：旧备份里的 plugin_configs/ 不再恢复（落到下面 discard 计字节跳过）。
                         metadata && rel.startsWith("prefs/") && rel.endsWith(".json") ->
                             rel.removePrefix("prefs/").removeSuffix(".json")
                                 .takeIf { it in BackupManager.SETTINGS_PREFS || it in BackupManager.PARTIAL_PREFS }
@@ -135,8 +129,8 @@ internal object BackupRestoreTransaction {
                         val filesRelPath = if (metadata && rel.startsWith("files/")) rel.removePrefix("files/") else null
                         val destination = when {
                             !metadata -> target(File(filesDir, "rime"), if (newerCustom) KeysConfigHelper.XIME_CUSTOM_CONFIG_FILE else name)
-                            rel == "plugins.xml" -> File(filesDir, "plugins.xml")
-                            rel.startsWith("plugins/") -> target(File(filesDir, "plugins"), rel.removePrefix("plugins/"))
+                            // 第二十七版：旧备份的 plugins.xml、plugins/ 插件包不再写回本机（discard 跳过）。
+                            rel == "plugins.xml" || rel.startsWith("plugins/") -> null
                             filesRelPath != null -> filesRelPath.let { path ->
                                 require(BackupManager.isFilesEntry(path, personal = true)) { "备份包包含未知文件: $path" }
                                 target(filesDir, path)

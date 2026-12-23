@@ -277,6 +277,8 @@ fun KeyboardView(
     // Docking defaults also depend on reloaded gaps when the visible size stays unchanged.
     KeysConfigHelper.configVersion.collectAsStateWithLifecycle().value
     val pageKeyboardState by viewModel.keyboardState.collectAsStateWithLifecycle()
+    // 编辑面板 20 键禁用状态（服务层推送）；没接状态流时全可用。
+    val editPanelState = callbacks.editPanel.state?.collectAsStateWithLifecycle()?.value ?: EditPanelState()
     // The host publishes language and scheme together. Navigation can still carry the previous
     // letter keyboard for a frame after a switch. Use the host for both key routing and rendering.
     val hostLetterLayout = inputSessionManagedByHost && state.currentSchemaId.isNotEmpty() &&
@@ -3460,18 +3462,23 @@ fun KeyboardView(
                             else Modifier.onGloballyPositioned { arrangePreview.positioned(it, false, onPreviewArrangePositioned) })
                     )
                     is OverlayRoute.Edit -> {
+                        // 读屏模式抬手生效已由 screenReaderLift 给震动音效，不再走按下反馈，免得响两遍。
+                        val srTyping = LocalScreenReaderTyping.current
                         val editAction: (String) -> Unit = { action ->
-                            if (action != "select_reset") callbacks.onKeyPressDown?.invoke(action)
+                            if (action != "select_reset" && !srTyping) callbacks.onKeyPressDown?.invoke(action)
                             when (action) {
-                                "delete" -> callbacks.onKeyPress("delete", false)
-                                "enter" -> callbacks.onKeyPress("enter", false)
+                                // 空格、回车、删除走主键盘既有逻辑（空格上屏首选、回车发送/换行、删除两段等）。
+                                "delete", "enter", "space" -> callbacks.onKeyPress(action, false)
                                 else -> callbacks.onToolbarEditingAction?.invoke(action)
                             }
                         }
                         EditKeyboardLayout(
                             onAction = editAction,
                             showBackKey = false,
-                            onBack = { toolbarFeedback(); viewModel.closeOverlay() },
+                            onBack = { if (!srTyping) toolbarFeedback(); viewModel.closeOverlay() },
+                            onSymbol = { if (!srTyping) toolbarFeedback(); viewModel.showOverlay(OverlayRoute.Symbol) },
+                            editorState = editPanelState,
+                            onRefreshEditorState = { callbacks.editPanel.onRefreshState?.invoke() },
                             backgroundColor = keyboardBgColor,
                             textColor = keyTextColor,
                             accentColor = accentColor,

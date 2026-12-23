@@ -222,6 +222,8 @@ object PluginManager {
     }
 
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean): Boolean {
+        // 第二十七版插件已停用：不许再启用（禁用/卸载照常，旧插件彻底不运行）。
+        if (enabled) return false
         return try {
             val pluginInfo = requireContext().xmlManager.getPluginById(pluginId) ?: return false
             com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.setEnabled(requireContext().application, pluginId, enabled)
@@ -236,6 +238,10 @@ object PluginManager {
     }
 
     suspend fun installPluginFromAssets(assetsPath: String, forceOverwrite: Boolean = true): Boolean {
+        // 第二十七版插件已停用：随包/debug 安装一并封死。
+        @Suppress("UNUSED_EXPRESSION") assetsPath; @Suppress("UNUSED_EXPRESSION") forceOverwrite
+        return false
+        @Suppress("UNREACHABLE_CODE")
         Log.d(TAG, "installPluginFromAssets: $assetsPath")
         return try {
             val context = requireContext().application

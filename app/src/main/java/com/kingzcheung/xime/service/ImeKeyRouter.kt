@@ -243,9 +243,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.lastClearedDocument = null
                 service.lastSwipeDelete = null
                 service.currentInputConnection?.let { connection ->
-                    if (com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(service).getBoolean(
-                            com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CLEAR_BEFORE_CURSOR_ONLY_KEY, false)) {
-                        // 「只清空光标前的内容」：不读密码，删掉选中的和光标前的，光标后的留着。
+                    // 第二十七版：「只清空光标前的内容」强制关，密码框清空也清整个框（下面 selectAll 分支）。
+                    if (false) {
+                        // 原「只清空光标前的内容」分支保留备查：不读密码，删掉选中的和光标前的，光标后的留着。
                         connection.beginBatchEdit()
                         try {
                             connection.commitText("", 1)
@@ -2206,13 +2206,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 上滑清空 = 多次退格快捷方式（对标主流输入法）：输入态只清输入态，空闲态清空全部已上屏。
                     // 引擎繁忙时不把未知状态当成空闲，更不能清正文。
                     if (service.rimeEngine.compositionActiveForDeletion() == null) return@command
-                    // 「打字中清空整个输入框」（默认关）：打字中也直接清整个输入框，没上屏的拼音丢掉，撤回只放回输入框原来的字。
-                    val clearPrefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(service)
-                    val wholeField = clearPrefs.getBoolean(
-                        com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CLEAR_ALL_WHILE_COMPOSING_KEY, false)
-                    // 「只清空光标前的内容」（默认关）：清输入框时光标后的字留着。
-                    val beforeOnly = clearPrefs.getBoolean(
-                        com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CLEAR_BEFORE_CURSOR_ONLY_KEY, false)
+                    // 第二十七版：「打字中清空整个输入框」「只清空光标前的内容」删入口、强制关——
+                    // 打字中清空只清拼音/候选不动输入框，空闲清空清整个框（工具栏「清除全部文字」照此）。
+                    // 这里原来直读偏好键，强制值必须落在这里，旧值不算。
+                    val wholeField = false
+                    val beforeOnly = false
                     // 「退格直接删字」同时管滑动清空（原「滑动清空时跳过联想」11-08 并入）。
                     val skipAssociation = SettingsPreferences.isDeleteSkipsAssociation(service)
                     // 打开「退格不删建议条」后建议条不算输入内容：上滑清空该清框里的字，不能只收起条（#929）。

@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.twotone.Devices
 import androidx.compose.material.icons.twotone.Notifications
 import androidx.compose.material.icons.twotone.Sms
 import androidx.compose.material3.MaterialTheme
@@ -40,8 +39,6 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     var status by remember { mutableStateOf(com.kingzcheung.xime.clipboard.SmsCodeInbox.status(context)) }
     // 朗读提示行：开关/权限状态一变就写一句并以 liveRegion 念出来，读屏用户不用摸着找变化。
     var announcement by remember { mutableStateOf<String?>(null) }
-    val deliveryStatus by com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.lastStatus.collectAsState()
-    LaunchedEffect(context) { com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.status(context) }
     fun openNotificationAccess() {
         val guide = "正在打开系统通知读取设置，请找到 CyIME 验证码通知读取，打开允许读取通知的开关，再返回这里。"
         announcement = guide
@@ -54,7 +51,6 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         status = com.kingzcheung.xime.clipboard.SmsCodeInbox.status(context)
-        com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.status(context)
         val wasAccess = access
         access = notificationAccess()
         sms = smsGranted()
@@ -62,17 +58,6 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
         if (prefEnabled && access && !wasAccess) {
             announcement = "通知读取权限已开启，验证码自动获取已打开。收到验证码通知后会朗读提示已获取，点粘贴验证码按钮上屏。"
         }
-    }
-    // 「同步剪贴板」在上面的设备面板里开关，这里跟着变。
-    fun syncOn() = SettingsPreferences.isClipboardSyncEnabled(context) &&
-        SettingsPreferences.getClipboardSyncPluginId(context) == com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID
-    var syncEnabled by remember { mutableStateOf(syncOn()) }
-    var sendToDevices by remember { mutableStateOf(SettingsPreferences.isSmsCodeSyncEnabled(context)) }
-    DisposableEffect(context) {
-        val prefs = SettingsPreferences.getPrefsPublic(context)
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> syncEnabled = syncOn() }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     // 开关显示的是用户意愿（prefEnabled）：权限还没开时开关是开着的、下面有引导行，
     // 用户也能拨回去取消；真正生效与否看 enabled（意愿 + 通知读取/短信权限）。
@@ -90,13 +75,7 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
                 else -> openNotificationAccess()
             }
         },
-        onOpenNotificationAccess = ::openNotificationAccess,
-        sendToDevices = sendToDevices, sendLock = verificationCodeSendLock(enabled, syncEnabled),
-        sendStatus = verificationCodeSendStatus(enabled, sendToDevices, syncEnabled, deliveryStatus),
-        onSendToDevices = {
-            SettingsPreferences.setSmsCodeSyncEnabled(context, it)
-            sendToDevices = it
-        })
+        onOpenNotificationAccess = ::openNotificationAccess)
 }
 
 /**
@@ -145,22 +124,20 @@ internal fun verificationCodeSendStatus(
 internal fun VerificationCodeSettingsCard(checked: Boolean, notificationAccess: Boolean = false,
     showGuide: Boolean = false, announcement: String? = null,
     receiveStatus: List<String> = emptyList(),
-    sendToDevices: Boolean = false, sendLock: String? = null, sendStatus: List<String> = emptyList(),
-    onSendToDevices: (Boolean) -> Unit = {},
     onOpenNotificationAccess: () -> Unit = {},
     inSection: Boolean = true,
     onToggle: (Boolean) -> Unit) {
+    // 「验证码发到其他设备」第二十七版已删入口，读取处强制关（SettingsPreferences.isSmsCodeSyncEnabled）。
     if (inSection) SettingsSection(title = "验证码", content = {
         VerificationCodeRows(checked, notificationAccess, showGuide, announcement, receiveStatus,
-            sendToDevices, sendLock, sendStatus, onSendToDevices, onOpenNotificationAccess, onToggle)
+            onOpenNotificationAccess, onToggle)
     }) else VerificationCodeRows(checked, notificationAccess, showGuide, announcement, receiveStatus,
-        sendToDevices, sendLock, sendStatus, onSendToDevices, onOpenNotificationAccess, onToggle)
+        onOpenNotificationAccess, onToggle)
 }
 
 @Composable
 private fun VerificationCodeRows(checked: Boolean, notificationAccess: Boolean, showGuide: Boolean,
-    announcement: String?, receiveStatus: List<String>, sendToDevices: Boolean, sendLock: String?,
-    sendStatus: List<String>, onSendToDevices: (Boolean) -> Unit,
+    announcement: String?, receiveStatus: List<String>,
     onOpenNotificationAccess: () -> Unit, onToggle: (Boolean) -> Unit) {
         Column {
             SettingsToggleItem(Icons.TwoTone.Sms, "验证码自动获取",
@@ -181,11 +158,5 @@ private fun VerificationCodeRows(checked: Boolean, notificationAccess: Boolean, 
                 onClick = onOpenNotificationAccess, showArrow = true,
                 status = if (notificationAccess) "已开启" else "未开启",
                 statusTone = if (notificationAccess) SettingsStatusTone.OK else SettingsStatusTone.WARNING)
-            SettingsToggleItem(Icons.TwoTone.Devices, "验证码发到其他设备",
-                "只发给已配对的设备，不进历史，3 分钟后清除",
-                sendToDevices && sendLock == null, onSendToDevices, lockMessage = sendLock)
-            for (line in sendStatus) Text(line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (line.contains("失败")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
 }

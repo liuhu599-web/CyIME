@@ -4,16 +4,19 @@ package com.kingzcheung.xime.clipboard
 internal const val RECENT_CLIPBOARD_IMAGE_LIMIT = 50
 
 /**
- * 「图片占用上限」（用户 11-17：剪贴板图片限制大小，默认 200 MB，可以调），存在 clipboard_board 里，单位 MB。
- * 以前写死 500 MB。
+ * 「图片占用上限」第二十七版入口删，固定默认值 200 MB（存在 clipboard_board 里的旧值只作下限，见下），单位 MB。
  */
 internal const val CLIPBOARD_IMAGE_CACHE_MB_KEY = "image_cache_mb"
 internal const val DEFAULT_CLIPBOARD_IMAGE_CACHE_MB = 200
 internal val CLIPBOARD_IMAGE_CACHE_MB_OPTIONS = listOf(100, 200, 500, 1000)
 
-/** 存着的值不在选项里（没设过、旧版本写的）时用默认。 */
+/**
+ * 生效上限：固定默认 200 MB，但不低于用户以前选过的值（最高 1000 MB，有界、不无限涨）。
+ * 这样删入口本身不会因为上限变小而清理任何已有图片条目；没选过/旧值不在选项里就是 200 MB。
+ */
 internal fun clipboardImageCacheMb(stored: Int): Int =
-    stored.takeIf { it in CLIPBOARD_IMAGE_CACHE_MB_OPTIONS } ?: DEFAULT_CLIPBOARD_IMAGE_CACHE_MB
+    maxOf(DEFAULT_CLIPBOARD_IMAGE_CACHE_MB,
+        stored.takeIf { it in CLIPBOARD_IMAGE_CACHE_MB_OPTIONS } ?: DEFAULT_CLIPBOARD_IMAGE_CACHE_MB)
 
 internal fun clipboardImageCacheMbLabel(mb: Int): String = if (mb >= 1000) "${mb / 1000} GB" else "$mb MB"
 

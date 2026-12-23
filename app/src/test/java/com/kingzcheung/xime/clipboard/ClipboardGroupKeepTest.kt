@@ -113,17 +113,18 @@ class ClipboardGroupKeepTest {
             assertEquals("ls", byText("历史内容").code)
             assertTrue(rows.all { it.grouped })
             assertFalse(byText("其他分组").isPinned)
-            val returnTab = store.takeReturnTab()
-            val reopened = clipboardTabs(store.state.value).single { it.key == returnTab }
-            assertEquals(tab, reopened)
+            // 第二十七版：旧分组 tabKey 不再成页，收藏标签收固定+原分组成员，记录一条不删。
+            store.takeReturnTab()
+            val reopened = clipboardTabs(store.state.value).single { it.key == "FAVORITES" }
             val items = rows.map { ClipboardItem(it.id, it.text, timestamp = it.timestamp, isPinned = it.isPinned, grouped = it.grouped) }
             val pins = clipboardPinnedKeys(items, emptySet())
             val shown = clipboardCards(items, emptyList(), ClipboardFilter.ALL, pins).filter {
-                clipboardMatches(it, reopened, store.state.value)
+                clipboardMatches(it, reopened, store.state.value, pins)
             }
-            val content = clipboardBoardContent(shown, pins, columns = 1, pinsExpanded = false)
+            assertEquals(3, shown.size)
+            val content = clipboardBoardContent(shown, pins, columns = 1, pinsExpanded = true)
             assertEquals(listOf("新收藏", "历史内容"), content.pinned.map { (it as ClipboardCard.Text).item.text })
-            assertTrue(content.recent.isEmpty())
+            assertEquals(listOf("其他分组"), content.recent.map { (it as ClipboardCard.Text).item.text })
         } finally {
             store.delete(favorites)
             store.delete(other)

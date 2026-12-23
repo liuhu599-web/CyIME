@@ -96,6 +96,7 @@ data class KeyboardCallbacks(
     val toolPanel: ToolPanelCallbacks = ToolPanelCallbacks(),
     val floating: FloatingCallbacks = FloatingCallbacks(),
     val undo: UndoCallbacks = UndoCallbacks(),
+    val editPanel: EditPanelCallbacks = EditPanelCallbacks(),
 ) {
     // UndoCallbacks
     val startDeleteHold: (() -> DeleteHoldSession)? get() = undo.startDeleteHold
@@ -508,4 +509,12 @@ data class FloatingCallbacks(
     val onOneHandedToggle: (() -> Unit)? = null,
     val onOneHandedSwitchSide: (() -> Unit)? = null,
     val onOneHandedExpand: (() -> Unit)? = null,
+)
+
+/** 编辑面板 20 键：禁用状态流和状态刷新请求。见 [KeyboardCallbacks]。 */
+data class EditPanelCallbacks(
+    /** 服务层推送的 20 键可用状态（无选中复制/剪切禁用、剪贴板空粘贴禁用等）。 */
+    val state: kotlinx.coroutines.flow.StateFlow<EditPanelState>? = null,
+    /** 打开面板、删除/空格/回车之后请求服务层重读编辑框状态。 */
+    val onRefreshState: (() -> Unit)? = null,
 )

@@ -75,13 +75,7 @@ fun OtherSettingsContent(onBack: () -> Unit, onNavigateToRoute: (String) -> Unit
                     onClick = { onNavigateToRoute(SettingsRoutes.Performance) },
                     showArrow = true
                 )
-                // 界面语言：默认跟随系统；选英文时设置各页按 assets/i18n/en.tsv 显示英文。
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AppLanguageItem()
+                // 读屏版：界面语言入口删（只用中文，误切英文后读屏设置全变英文找不回）。
             })
         }
     }

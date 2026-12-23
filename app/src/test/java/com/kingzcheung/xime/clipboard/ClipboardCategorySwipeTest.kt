@@ -60,8 +60,8 @@ class ClipboardCategorySwipeTest {
 
     @Test fun categoryOrderIsStableAndEdgesDoNotWrap() {
         assertEquals(ClipboardFilter.ALL, ClipboardFilter.ALL.afterSwipe(-1))
-        assertEquals(ClipboardFilter.TEXT, ClipboardFilter.ALL.afterSwipe(1))
-        assertEquals(ClipboardFilter.LINK, ClipboardFilter.TEXT.afterSwipe(1))
+        assertEquals(ClipboardFilter.FAVORITES, ClipboardFilter.ALL.afterSwipe(1))
+        assertEquals(ClipboardFilter.ALL, ClipboardFilter.FAVORITES.afterSwipe(-1))
         assertEquals(ClipboardFilter.TEXT, ClipboardFilter.LINK.afterSwipe(-1))
         assertEquals(ClipboardFilter.IMAGE, ClipboardFilter.EMAIL.afterSwipe(1))
         assertEquals(ClipboardFilter.EMAIL, ClipboardFilter.IMAGE.afterSwipe(-1))

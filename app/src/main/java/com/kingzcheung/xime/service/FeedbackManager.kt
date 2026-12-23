@@ -322,8 +322,9 @@ class FeedbackManager(private val context: Context) {
     }
 
     private fun readDeleteRepeatSpeed() {
-        deleteRepeatSpeed = com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.fromName(
-            SettingsPreferences.getPrefsPublic(context).getString(com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.KEY, null))
+        // 第二十七版：「长按删除速度」滑杆删入口、强制标准档（读屏连删看 srDeleteRepeatMs 三档）。
+        // 这里原来直读偏好键，强制值落在这里，旧值不算。
+        deleteRepeatSpeed = com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.DEFAULT
     }
 
     /** 「移动光标时振动 / 播放按键音」两个开关，键名与 KeyboardInputPreferences 一致。 */

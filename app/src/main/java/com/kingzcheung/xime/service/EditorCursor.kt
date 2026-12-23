@@ -64,6 +64,57 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         snapshot(ic)?.let { syncSelection(it) }
     }
 
+    /** 编辑面板统计/朗读/撤销对比用的全文快照；[complete] 为 false 时只是光标附近的一段，总长不可信。 */
+    internal data class TextSnapshot(
+        val text: String,
+        val selectionStart: Int,
+        val selectionEnd: Int,
+        val complete: Boolean,
+    )
+
+    fun textSnapshot(ic: InputConnection): TextSnapshot? {
+        bind(ic)
+        val extracted = freshSnapshot(ic) ?: return null
+        val text = extracted.text?.toString() ?: return null
+        return TextSnapshot(
+            text = text,
+            selectionStart = extracted.startOffset + extracted.selectionStart,
+            selectionEnd = extracted.startOffset + extracted.selectionEnd,
+            complete = extracted.startOffset == 0 &&
+                extracted.partialStartOffset < 0 && extracted.partialEndOffset < 0,
+        )
+    }
+
+    /** 编辑面板「开头/结尾」：跳整个编辑框的首尾（不是段首段尾）；读不到全文时发 Ctrl+Home/End 交给宿主。 */
+    fun moveToDocumentBoundary(ic: InputConnection, toEnd: Boolean, selecting: Boolean = false): Boolean {
+        bind(ic)
+        if (!selecting) resetSelection()
+        val extracted = snapshot(ic)
+        if (extracted != null && extracted.startOffset == 0 && extracted.partialEndOffset < 0) {
+            if (selecting) syncSelection(extracted)
+            val target = if (toEnd) extracted.text.length else 0
+            if (setSelection(ic, target, selecting)) return true
+        }
+        return sendDirection(
+            ic, if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME,
+            selecting, KeyEvent.META_CTRL_ON,
+        )
+    }
+
+    /** 取消选择：光标收拢到选区末端（较大的那一端），不保留活动端。读不到选区返回 false，调用方退回 [endSelection]。 */
+    fun collapseToSelectionEnd(ic: InputConnection): Boolean {
+        bind(ic)
+        val extracted = snapshot(ic) ?: return false
+        val end = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+        val collapsed = runCatching { ic.setSelection(end, end) }.getOrDefault(false)
+        if (collapsed) {
+            reportedStart = end
+            reportedEnd = end
+            resetSelection()
+        }
+        return collapsed
+    }
+
     fun resetSelection() { anchor = null; active = null; pendingAnchor = null }
 
     /** 取消选择保留活动端的位置，反向选择不能误折叠到较大的端点。 */

@@ -41,9 +41,15 @@ object UiTexts {
         }.getOrElse { UiTranslations.EMPTY }.also { loaded = it }
     }
 
-    /** 界面语言是英文时的表，否则 null（简体、繁体、日语界面不换：它们走各自的 strings.xml）。 */
-    fun forConfiguration(context: Context, configuration: Configuration = context.resources.configuration): UiTranslations? =
-        if (configuration.locales[0]?.language == "en") english(context) else null
+    /**
+     * 第二十七版界面语言固定简体中文：英文表不再启用，一律 null，中文原文照样显示。
+     * 旧值切过英文、或系统语言是英文时，硬编码中文也不再被换成英文；
+     * 应用语言本身由 AppLanguages.enforceSimplifiedChinese 纠回 zh-CN。
+     */
+    fun forConfiguration(
+        @Suppress("UNUSED_PARAMETER") context: Context,
+        @Suppress("UNUSED_PARAMETER") configuration: Configuration = context.resources.configuration,
+    ): UiTranslations? = null
 
     /** 不在 Compose 里的文字（Toast 等）用：英文界面换成英文，其余原样。 */
     fun text(context: Context, zh: String): String = forConfiguration(context)?.translate(zh) ?: zh
@@ -60,12 +66,15 @@ object UiToast {
     fun makeText(context: Context, resId: Int, duration: Int): Toast = Toast.makeText(context, resId, duration)
 }
 
-/** 设置、字幕等界面的根上包一层：英文界面时其中的 [Text] 显示英文。 */
+/** 设置等界面的根上包一层：第二十七版固定简体中文，进设置先把旧的应用语言纠回 zh-CN，文字不换英文。 */
 @Composable
 fun ProvideUiTranslations(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val table = remember(configuration.locales) { UiTexts.forConfiguration(context, configuration) }
+    val table = remember(configuration.locales) {
+        com.kingzcheung.xime.settings.AppLanguages.enforceSimplifiedChinese(context)
+        UiTexts.forConfiguration(context, configuration)
+    }
     CompositionLocalProvider(LocalUiTranslations provides table, content = content)
 }
 

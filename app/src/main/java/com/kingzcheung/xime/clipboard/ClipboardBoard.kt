@@ -1,7 +1,13 @@
 package com.kingzcheung.xime.clipboard
 
+/**
+ * 第二十七版面板分类只剩「全部」「收藏」两个标签（用户定）。
+ * 其余枚举值只为旧数据/旧代码兼容保留，界面上不再出现，自动分类判断（链接/地址/电话/邮箱正则）
+ * 不再被面板和设置调用；记录一条不删，全部里都能找到。
+ */
 enum class ClipboardFilter(val label: String) {
-    ALL("全部"), TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
+    ALL("全部"), FAVORITES("收藏"),
+    TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
 }
 
 /** 只在进程内记住普通剪贴板的位置。没有卡片内容、搜索词、选中项或解锁状态。 */
@@ -87,7 +93,7 @@ internal fun clipboardTextMatches(text: String, filter: ClipboardFilter): Boolea
     ClipboardFilter.EMAIL -> containsEmail(text)
     ClipboardFilter.ADDRESS -> containsAddress(text)
     ClipboardFilter.PHONE -> containsPhoneNumber(text)
-    ClipboardFilter.UNGROUPED, ClipboardFilter.IMAGE -> false
+    ClipboardFilter.UNGROUPED, ClipboardFilter.IMAGE, ClipboardFilter.FAVORITES -> false
 }
 
 /*
@@ -133,6 +139,9 @@ internal fun containsAddress(text: String): Boolean = addressPattern.containsMat
 
 internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boolean {
     if (filter == ClipboardFilter.ALL) return true
+    // 收藏：文字看固定/原分组/常用语标记；图片的固定标记在 board prefs 里，面板走带 pins 的重载判断。
+    if (filter == ClipboardFilter.FAVORITES)
+        return card is ClipboardCard.Text && card.item.isKept
     if (filter == ClipboardFilter.UNGROUPED) return card !is ClipboardCard.Text || !card.item.grouped
     if (card is ClipboardCard.Image) return filter == ClipboardFilter.IMAGE
     return clipboardTextMatches((card as ClipboardCard.Text).item.text, filter)
@@ -143,7 +152,7 @@ internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boo
  * 自建分组里的记录本来就不随清空删。
  */
 internal val ClipboardFilter.clearable: Boolean
-    get() = this != ClipboardFilter.ALL && this != ClipboardFilter.UNGROUPED
+    get() = this != ClipboardFilter.ALL && this != ClipboardFilter.UNGROUPED && this != ClipboardFilter.FAVORITES
 
 /** Fixed records first, in the order the user dragged them to ([pinOrder]); the rest newest first. */
 internal fun clipboardCards(text: List<ClipboardItem>, images: List<ClipboardImage>, filter: ClipboardFilter,

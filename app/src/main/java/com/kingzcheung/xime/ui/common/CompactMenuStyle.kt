@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +51,11 @@ internal fun CompactMenuRow(
     val foreground = base.copy(alpha = base.alpha * if (enabled) 1f else .38f)
     val interaction = if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
-    Row(modifier.fillMaxWidth().heightIn(min = CompactMenuStyle.MinRowHeight).then(interaction)
+    // 整行一个无障碍节点：摸到念菜单名，双击同一节点执行（删除等操作靠这个，子文本不抢焦点）。
+    Row(modifier.fillMaxWidth().heightIn(min = CompactMenuStyle.MinRowHeight)
+        .semantics(mergeDescendants = true) {
+            contentDescription = if (supportingText.isNullOrBlank()) label else "$label，$supportingText"
+        }.then(interaction)
         .padding(horizontal = CompactMenuStyle.HorizontalPadding, vertical = CompactMenuStyle.VerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompactMenuStyle.ItemGap)) {

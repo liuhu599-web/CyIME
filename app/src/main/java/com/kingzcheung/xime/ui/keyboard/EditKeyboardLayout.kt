@@ -1,54 +1,97 @@
 package com.kingzcheung.xime.ui.keyboard
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.KeyboardTab
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.EmojiSymbols
+import androidx.compose.material.icons.filled.FirstPage
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LastPage
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.hypot
+import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 编辑面板 20 键的可用状态（照天坦禁用规则），由服务层读编辑框/选区/剪贴板后推送：
+ * 打开面板、每个动作之后、宿主回报选区变化时刷新。读不到编辑框时服务层给降级值（尽量可用）。
+ * 默认值是「还没刷新」时的全可用，打开面板立刻请求刷新后以真实状态为准。
+ */
+data class EditPanelState(
+    val hasSelection: Boolean = true,
+    val clipboardHasContent: Boolean = true,
+    val textEmpty: Boolean = false,
+    val allSelected: Boolean = false,
+    val canUndo: Boolean = true,
+    val canRedo: Boolean = true,
+)
 
 private data class EditorKeyShadow(
     val enabled: Boolean = true,
@@ -58,6 +101,16 @@ private data class EditorKeyShadow(
 
 private val LocalEditorKeyShadow = staticCompositionLocalOf { EditorKeyShadow() }
 
+/**
+ * 编辑面板照天坦 20 键重做（第二十七版）：4 行 × 5 列等分网格，不再有扇区方向盘叠放。
+ * 第1行 统计、复制、向上、粘贴、删除；第2行 开头、向左、选择、向右、结尾；
+ * 第3行 朗读、全选、向下、剪切、回车；第4行 撤销、恢复、空格、符号、返回。
+ *
+ * 每键接 [screenReaderLift]：读屏模式摸到朗读中文名加震动音效、抬手执行，
+ * 禁用键摸到念「键名，已停用」抬手不执行；非读屏模式正常点按，方向/删除长按连发。
+ * 空格、回车、删除的动作名与主键盘一致，由调用方走主键盘既有逻辑；
+ * 符号进符号键盘、返回回主键盘，走 [onSymbol]/[onBack]。
+ */
 @Composable
 fun EditKeyboardLayout(
     onAction: (String) -> Unit,
@@ -67,255 +120,168 @@ fun EditKeyboardLayout(
     accentColor: Color,
     keyBgColor: Color,
     bottomPaddingDp: Int = 0,
-    showBackKey: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showBackKey: Boolean = true,
     keyCornerRadius: Dp = 8.dp,
     shadowEnabled: Boolean = true,
     shadowElevation: Dp = 1.dp,
     shadowShapeRadius: Dp = 8.dp,
     modifier: Modifier = Modifier,
-    /** 回车键动作名（换行、发送、搜索等），与主键盘同一来源。 */
+    /** 回车键动作名（换行、发送、搜索等），与主键盘同一来源，键面和朗读都用它。 */
     enterKeyText: String = "回车",
+    /** 20 键禁用状态，服务层推送；没接时全可用。 */
+    editorState: EditPanelState = EditPanelState(),
+    /** 打开面板和每个动作后请求服务层重读编辑框状态。 */
+    onRefreshEditorState: () -> Unit = {},
+    /** 符号键：进符号键盘。 */
+    onSymbol: () -> Unit = {},
 ) {
-    KeyboardKeySpacingScope(modifier, columns = 5f, rows = 3f, horizontalInset = 4.dp, verticalInset = bottomPaddingDp.dp) { bodyModifier ->
-    var selecting by remember { mutableStateOf(false) }
-    val latestAction by rememberUpdatedState(onAction)
-    // 离开面板只清本地锚点，复制等操作后仍可保留宿主中的选区。
-    DisposableEffect(Unit) { onDispose { latestAction("select_reset") } }
-    CompositionLocalProvider(
-        LocalKeyCornerRadius provides keyCornerRadius,
-        LocalEditorKeyShadow provides EditorKeyShadow(shadowEnabled, shadowElevation, shadowShapeRadius),
-    ) {
-        Column(bodyModifier.fillMaxSize()
-            .keyboardPanelBackground(backgroundColor)
-            .padding(horizontal = 2.dp)) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val cellWidth = maxWidth / 5
-                val cellHeight = maxHeight / 3
-                // Fill the space between the outer action columns, or the panel height.
-                // In near-square panels the corner labels can become the tighter limit.
-                val availableDiameter = minOf(cellWidth * 3, maxHeight)
-                fun metricsFor(diameter: Dp) = keyVisualMetrics(
-                    policy = KeyVisualPolicy.Qwerty.copy(maxKeyWidth = Float.MAX_VALUE, minGutter = 0f),
-                    availableWidthDp = cellWidth.value * 5f,
-                    availableHeightDp = diameter.value,
-                    columns = 5f,
-                    rows = 3f,
-                    verticalInsetDp = 0f,
-                ).let { metrics ->
-                    // 键缝有固定上限，平板格子大了就显得窄；按格子短边保持手机上的缝隙比例，手机仍是原值。
-                    val proportional = EDITOR_GAP_FRACTION / 2f * minOf(metrics.cellWidthDp, metrics.cellHeightDp)
-                    metrics.copy(insetX = metrics.insetX?.let { maxOf(it, proportional) },
-                        insetY = metrics.insetY?.let { maxOf(it, proportional) })
-                }
-                val cornerInset = metricsFor(availableDiameter).insetX ?: 2f
-                val cornerScale = KeyboardKeyMetrics.contentScale(
-                    cellWidth.value * .92f, availableDiameter.value / 3 * .92f)
-                val fontScale = LocalDensity.current.fontScale
-                val cornerHalfWidth = maxOf(12f, 10f * fontScale) * cornerScale
-                val cornerHalfHeight = (11f + 6f * fontScale) * cornerScale
-                // Reserve real breathing room before fitting the disc. Corner
-                // labels may move only a little, never all the way to the edge.
-                val cornerMargin = maxOf(8f, cornerInset + 2f)
-                val shiftX = (cellWidth.value / 2 - cornerHalfWidth - cornerMargin)
-                    .coerceIn(0f, cellWidth.value * .2f)
-                val shiftY = (cellHeight.value / 2 - cornerHalfHeight - cornerMargin)
-                    .coerceIn(0f, cellHeight.value * .15f)
-                val clearX = (cellWidth.value + shiftX - cornerHalfWidth).coerceAtLeast(0f)
-                val clearY = (cellHeight.value + shiftY - cornerHalfHeight).coerceAtLeast(0f)
-                val cornerSafeDiameter = (2 * (hypot(clearX, clearY) - cornerInset)).coerceAtLeast(0f).dp
-                val padDiameter = minOf(availableDiameter, cornerSafeDiameter)
-                // 编辑盘自成一格：按 pad 自己的格尺寸算度量（不套主体键宽上限/gutter）
-                val padMetrics = metricsFor(padDiameter)
-                val inset = (padMetrics.insetX ?: 2f).dp
-                val glyphScale = KeyboardKeyMetrics.contentScale(cellWidth.value * .92f, padDiameter.value / 3 * .92f)
-                val padColor = frostedKeyColor(keyBgColor, textColor,
-                    LocalKeyboardInputPreferences.current.frostedGlass)
-                @Composable
-                fun key(command: String, keyModifier: Modifier, cutout: Shape? = null,
-                    offsetX: Dp = 0.dp, offsetY: Dp = 0.dp, compact: Boolean = false) {
-                    val (icon, label) = when (command) {
-                        "undo" -> Icons.AutoMirrored.Filled.Undo to "撤销"
-                        "redo" -> Icons.AutoMirrored.Filled.Redo to "重做"
-                        "cut" -> Icons.Default.ContentCut to "剪切"
-                        "copy" -> Icons.Default.ContentCopy to "复制"
-                        "paste" -> Icons.Default.ContentPaste to "粘贴"
-                        "line_start" -> Icons.Default.KeyboardDoubleArrowLeft to "行首"
-                        "line_end" -> Icons.Default.KeyboardDoubleArrowRight to "行尾"
-                        "home" -> Icons.Default.FirstPage to "段首"
-                        "end" -> Icons.Default.LastPage to "段尾"
-                        "up" -> Icons.Default.KeyboardArrowUp to "向上"
-                        "down" -> Icons.Default.KeyboardArrowDown to "向下"
-                        "left" -> Icons.Default.KeyboardArrowLeft to "向左"
-                        "right" -> Icons.Default.KeyboardArrowRight to "向右"
-                        "delete" -> Icons.AutoMirrored.Filled.Backspace to "删除"
-                        "enter" -> actionKeyIcon(enterKeyText) to enterKeyText
-                        "select_all" -> Icons.Default.SelectAll to "全选"
-                        else -> Icons.Default.TextFields to if (selecting) "取消选择" else "选择"
-                    }
-                    val arrow = command in listOf("up", "down", "left", "right")
-                    val colors = when (command) {
-                        "enter" -> LocalEnterKeyColors.current
-                        "delete" -> LocalFunctionKeyColors.current
-                        else -> null
-                    }
-                    EditorActionKey(icon, label, {
-                        when {
-                            command == "select" -> {
-                                selecting = !selecting
-                                onAction(if (selecting) "select_begin" else "select_end")
-                            }
-                            arrow -> onAction((if (selecting) "select_" else "") + "arrow_$command")
-                            selecting && command == "home" -> onAction("select_paragraph_start")
-                            selecting && command == "end" -> onAction("select_paragraph_end")
-                            selecting && command in listOf("line_start", "line_end") -> onAction("select_$command")
-                            else -> onAction(command)
-                        }
-                    }, when {
-                        command == "select" && selecting -> accentColor
-                        arrow -> Color.Transparent
-                        else -> colors?.background ?: keyBgColor
-                    }, colors?.foreground ?: textColor, keyModifier,
-                        clickLabel = when (command) {
-                            "home" -> "移到段首，已在段首时移到全文开头"
-                            "end" -> "移到段尾，已在段尾时移到全文末尾"
-                            else -> null
-                        },
-                        repeatable = arrow || command in listOf("delete", "enter"),
-                        plain = arrow, visualShape = cutout, compact = compact,
-                        glowSize = if (arrow) androidx.compose.ui.unit.DpSize(padDiameter / 3, padDiameter / 3) else null,
-                        contentOffsetX = offsetX, contentOffsetY = offsetY,
-                        onPastePlain = if (command == "paste") ({ onAction("paste_plain") }) else null,
-                        // 长按段尾打 Tab、长按段首打 Shift+Tab（11-30 他定：没有实体键盘也要能打 Tab，面板排列不动）。
-                        // 选择模式里段首段尾是扩选，不接长按。
-                        tab = when {
-                            selecting -> null
-                            command == "end" -> EditorTab.FORWARD
-                            command == "home" -> EditorTab.BACKWARD
-                            else -> null
-                        },
-                        onTab = { onAction(it.action) })
-                }
-                CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides padMetrics,
-                    LocalKeyboardKeyContentScale provides glyphScale) {
-                    // 行首/行尾在圆盘左右两侧，只在圆盘两边留得出位置时出现（平板、横屏）；手机按原设计不放。
-                    val sideWidth = 1.5f * cellWidth.value - padDiameter.value / 2 - 2 * inset.value
-                    // 放得下当前倍率的图标和两个字（字宽随系统字号），左右再各留角键同样的边距才出现。
-                    val sideScale = minOf(glyphScale,
-                        ((cellHeight.value - 2 * inset.value - 12f) / (20f + 14f * fontScale)).coerceAtLeast(.25f))
-                    val sideNeeded = maxOf(20f, 20f * fontScale) * sideScale + 2 * maxOf(8f, inset.value + 2f)
-                    val rows = listOf(
-                        listOf("undo", "home", "", "end", "delete"),
-                        listOf("redo", "line_start", "", "line_end", "select_all"),
-                        listOf("cut", "copy", "", "paste", "enter"))
-                    Column(Modifier.fillMaxSize().testTag("editor-grid")) {
-                        rows.forEachIndexed { rowIndex, row ->
-                            Row(Modifier.weight(1f).fillMaxWidth()) {
-                                row.forEachIndexed { columnIndex, command ->
-                                    val cellModifier = Modifier.weight(1f).fillMaxHeight()
-                                    if (command.isEmpty()) Spacer(cellModifier)
-                                    else if (columnIndex == 0 || columnIndex == 4) key(command, cellModifier)
-                                    else if (rowIndex == 1 && sideWidth < sideNeeded) Spacer(cellModifier)
-                                    else {
-                                        val circleX = (2.5f - columnIndex) * cellWidth.value
-                                        val circleY = (1.5f - rowIndex) * cellHeight.value
-                                        val contentScale = glyphScale
-                                        // 两侧键的内容居中在圆盘外露出的那一段里。
-                                        val offset = if (rowIndex == 1) Offset((if (columnIndex == 1) -1f else 1f) *
-                                            (cellWidth.value / 2 - inset.value - sideWidth / 2), 0f)
-                                        else editorCornerContentOffset(cellWidth.value, cellHeight.value,
-                                            circleX, circleY, padDiameter.value / 2 + inset.value,
-                                            maxOf(12f, 10f * fontScale) * contentScale,
-                                            (11f + 6f * fontScale) * contentScale, maxOf(8f, inset.value + 2f))
-                                        key(command, cellModifier,
-                                            EditorPadCutout(circleX.dp - inset, circleY.dp - inset, padDiameter / 2 + inset),
-                                            offset.x.dp, offset.y.dp, compact = true)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Box(Modifier.align(Alignment.Center).size(padDiameter).padding(inset)
-                        .testTag("editor-direction-pad").clip(CircleShape).background(padColor)
-                        .visualMaterial(VisualStyles.current, padDiameter / 2 - inset))
-                    Box(Modifier.align(Alignment.Center).size(padDiameter).testTag("editor-pad-controls")) {
-                        val labelDistance = padDiameter / 3
-                        listOf("up", "right", "down", "left").forEach { direction ->
-                            val sector = EditorDirectionSector(direction, inset)
-                            key(direction, Modifier.fillMaxSize().clip(sector),
-                                cutout = sector,
-                                offsetX = when (direction) { "left" -> -labelDistance; "right" -> labelDistance; else -> 0.dp },
-                                offsetY = when (direction) { "up" -> -labelDistance; "down" -> labelDistance; else -> 0.dp })
-                        }
-                        key("select", Modifier.align(Alignment.Center).size(padDiameter / 3))
-                    }
-                }
+    KeyboardKeySpacingScope(modifier, columns = 5f, rows = 4f, horizontalInset = 4.dp, verticalInset = bottomPaddingDp.dp) { bodyModifier ->
+        var selecting by remember { mutableStateOf(false) }
+        val latestAction by rememberUpdatedState(onAction)
+        val latestRefresh by rememberUpdatedState(onRefreshEditorState)
+        val scope = rememberCoroutineScope()
+        var refreshJob by remember { mutableStateOf<Job?>(null) }
+        // 打开面板先刷新一次禁用状态；离开面板只清本地锚点，复制等操作后仍可保留宿主中的选区。
+        LaunchedEffect(Unit) { latestRefresh() }
+        DisposableEffect(Unit) { onDispose { latestAction("select_reset") } }
+        // 动作后延迟一小会儿再刷新：删除/空格/回车走主键盘队列，等它落到编辑框再读状态。
+        fun refreshAfterAction() {
+            refreshJob?.cancel()
+            refreshJob = scope.launch {
+                delay(150L)
+                latestRefresh()
             }
-
-            Spacer(Modifier.height(bottomPaddingDp.dp))
+        }
+        fun fire(action: String) {
+            onAction(action)
+            refreshAfterAction()
+        }
+        CompositionLocalProvider(
+            LocalKeyCornerRadius provides keyCornerRadius,
+            LocalEditorKeyShadow provides EditorKeyShadow(shadowEnabled, shadowElevation, shadowShapeRadius),
+        ) {
+            @Composable
+            fun key(
+                command: String,
+                label: String,
+                icon: ImageVector,
+                enabled: Boolean,
+                keyModifier: Modifier,
+                repeatable: Boolean = false,
+                background: Color = keyBgColor,
+                foreground: Color = textColor,
+                onPastePlain: (() -> Unit)? = null,
+                tab: EditorTab? = null,
+            ) {
+                EditorActionKey(
+                    icon = icon,
+                    label = label,
+                    onAction = {
+                        when (command) {
+                            "select" -> {
+                                selecting = !selecting
+                                fire(if (selecting) "select_begin" else "select_end")
+                            }
+                            "symbol" -> {
+                                onSymbol()
+                                refreshAfterAction()
+                            }
+                            "back" -> onBack()
+                            "up", "down", "left", "right" ->
+                                fire((if (selecting) "select_" else "") + "arrow_$command")
+                            "doc_start", "doc_end" ->
+                                fire((if (selecting) "select_" else "") + command)
+                            else -> fire(command)
+                        }
+                    },
+                    background = if (command == "select" && selecting) accentColor else background,
+                    foreground = foreground,
+                    modifier = keyModifier,
+                    repeatable = repeatable,
+                    enabled = enabled,
+                    // 删除连删间隔跟主键盘读屏三档；方向键连发 200ms 一步，每步有朗读反馈，太快听不清。
+                    srRepeatMs = if (command == "delete") {
+                        LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
+                    } else 200L,
+                    onPastePlain = onPastePlain?.let { plain -> { plain(); refreshAfterAction() } },
+                    // 长按结尾打 Tab、长按开头打 Shift+Tab（沿用旧面板段尾/段首的长按，没有实体键盘也能打 Tab）。
+                    // 选择模式里开头/结尾是扩选，不接长按；读屏模式摸住不触发，免得摸键确认时误打。
+                    tab = if (selecting) null else tab,
+                    onTab = { fire(it.action) },
+                )
+            }
+            val enterColors = LocalEnterKeyColors.current
+            val functionColors = LocalFunctionKeyColors.current
+            Column(
+                bodyModifier.fillMaxSize()
+                    .keyboardPanelBackground(backgroundColor)
+                    .padding(horizontal = 2.dp)
+                    .testTag("editor-grid"),
+            ) {
+                // 第1行：统计、复制、向上、粘贴、删除
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    key("statistics", "统计", Icons.Default.BarChart, enabled = true, Modifier.weight(1f).fillMaxHeight())
+                    key("copy", "复制", Icons.Default.ContentCopy, enabled = editorState.hasSelection, Modifier.weight(1f).fillMaxHeight())
+                    key("up", "向上", Icons.Default.KeyboardArrowUp, enabled = !editorState.textEmpty, Modifier.weight(1f).fillMaxHeight(), repeatable = true)
+                    key(
+                        "paste", "粘贴", Icons.Default.ContentPaste, enabled = editorState.clipboardHasContent,
+                        Modifier.weight(1f).fillMaxHeight(),
+                        onPastePlain = { onAction("paste_plain") },
+                    )
+                    key(
+                        "delete", "删除", Icons.AutoMirrored.Filled.Backspace, enabled = true,
+                        Modifier.weight(1f).fillMaxHeight(), repeatable = true,
+                        background = functionColors?.background ?: keyBgColor,
+                        foreground = functionColors?.foreground ?: textColor,
+                    )
+                }
+                // 第2行：开头、向左、选择、向右、结尾
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    key("doc_start", "开头", Icons.Default.FirstPage, enabled = true, Modifier.weight(1f).fillMaxHeight(), tab = EditorTab.BACKWARD)
+                    key("left", "向左", Icons.Default.KeyboardArrowLeft, enabled = !editorState.textEmpty, Modifier.weight(1f).fillMaxHeight(), repeatable = true)
+                    key(
+                        "select", if (selecting) "取消选择" else "选择", Icons.Default.TextFields,
+                        // 文本空时选择禁用；已在选择模式时取消选择始终可用。
+                        enabled = !editorState.textEmpty || selecting, Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    key("right", "向右", Icons.Default.KeyboardArrowRight, enabled = !editorState.textEmpty, Modifier.weight(1f).fillMaxHeight(), repeatable = true)
+                    key("doc_end", "结尾", Icons.Default.LastPage, enabled = true, Modifier.weight(1f).fillMaxHeight(), tab = EditorTab.FORWARD)
+                }
+                // 第3行：朗读、全选、向下、剪切、回车
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    key("read_aloud", "朗读", Icons.Default.VolumeUp, enabled = !editorState.textEmpty, Modifier.weight(1f).fillMaxHeight())
+                    key(
+                        "select_all", "全选", Icons.Default.SelectAll,
+                        enabled = !editorState.textEmpty && !editorState.allSelected, Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    key("down", "向下", Icons.Default.KeyboardArrowDown, enabled = !editorState.textEmpty, Modifier.weight(1f).fillMaxHeight(), repeatable = true)
+                    key("cut", "剪切", Icons.Default.ContentCut, enabled = editorState.hasSelection, Modifier.weight(1f).fillMaxHeight())
+                    key(
+                        "enter", enterKeyText, actionKeyIcon(enterKeyText), enabled = true,
+                        Modifier.weight(1f).fillMaxHeight(),
+                        background = enterColors?.background ?: keyBgColor,
+                        foreground = enterColors?.foreground ?: textColor,
+                    )
+                }
+                // 第4行：撤销、恢复、空格、符号、返回
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    key("undo", "撤销", Icons.AutoMirrored.Filled.Undo, enabled = editorState.canUndo, Modifier.weight(1f).fillMaxHeight())
+                    key("redo", "恢复", Icons.AutoMirrored.Filled.Redo, enabled = editorState.canRedo, Modifier.weight(1f).fillMaxHeight())
+                    key("space", "空格", Icons.Default.SpaceBar, enabled = true, Modifier.weight(1f).fillMaxHeight())
+                    key("symbol", "符号", Icons.Default.EmojiSymbols, enabled = true, Modifier.weight(1f).fillMaxHeight())
+                    key("back", "返回", Icons.Default.Keyboard, enabled = true, Modifier.weight(1f).fillMaxHeight())
+                }
+                Spacer(Modifier.height(bottomPaddingDp.dp))
+            }
         }
     }
-    }
 }
 
-/** 手机上键缝约为格子短边的 15%；更大的格子按这个比例放宽。 */
-private const val EDITOR_GAP_FRACTION = 0.15f
-
-/** Keep labels centred in the usable part of a corner, clear of the circle and outer edge. */
-internal fun editorCornerContentOffset(width: Float, height: Float, circleX: Float, circleY: Float,
-    radius: Float, halfWidth: Float, halfHeight: Float, margin: Float): Offset {
-    val start = Offset(width / 2, height / 2)
-    val shiftX = (width / 2 - halfWidth - margin).coerceIn(0f, width * .2f)
-    val shiftY = (height / 2 - halfHeight - margin).coerceIn(0f, height * .15f)
-    val target = start + Offset(
-        if (circleX > width / 2) -shiftX else shiftX,
-        if (circleY > height / 2) -shiftY else shiftY)
-    fun fits(point: Offset): Boolean {
-        val dx = (kotlin.math.abs(point.x - circleX) - halfWidth).coerceAtLeast(0f)
-        val dy = (kotlin.math.abs(point.y - circleY) - halfHeight).coerceAtLeast(0f)
-        return dx * dx + dy * dy >= radius * radius
-    }
-    if (fits(start)) return Offset.Zero
-    var low = 0f; var high = 1f
-    repeat(16) {
-        val mid = (low + high) / 2
-        if (fits(start + (target - start) * mid)) high = mid else low = mid
-    }
-    return (target - start) * high
-}
-
-/** A 90-degree direction sector, excluding the centre selection key's square. */
-internal data class EditorDirectionSector(val direction: String, val inset: Dp = 0.dp) : Shape {
-    override fun createOutline(size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density): Outline {
-        val diameter = size.minDimension
-        val center = Offset(size.width / 2, size.height / 2)
-        val radius = (diameter / 2 - with(density) { inset.toPx() }).coerceAtLeast(0f)
-        val start = when (direction) { "up" -> 225f; "right" -> 315f; "down" -> 45f; else -> 135f }
-        val wedge = Path().apply {
-            moveTo(center.x, center.y)
-            arcTo(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius), start, 90f, false)
-            close()
-        }
-        val halfCenter = diameter / 6
-        val hole = Path().apply { addRect(Rect(center.x - halfCenter, center.y - halfCenter,
-            center.x + halfCenter, center.y + halfCenter)) }
-        return Outline.Generic(Path.combine(PathOperation.Difference, wedge, hole))
-    }
-}
-
-private data class EditorPadCutout(val x: Dp, val y: Dp, val radius: Dp) : Shape {
-    override fun createOutline(size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density): Outline = with(density) {
-        val cell = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
-        val pad = Path().apply { addOval(Rect(x.toPx() - radius.toPx(), y.toPx() - radius.toPx(),
-            x.toPx() + radius.toPx(), y.toPx() + radius.toPx())) }
-        Outline.Generic(Path.combine(PathOperation.Difference, cell, pad))
-    }
-}
-
-/** 松手/移出/面板销毁都会取消重复任务，长按结束不再补一次点击。 */
+/**
+ * 编辑面板单个按键：读屏模式接 [screenReaderLift]（摸到朗读、抬手执行，禁用念「键名，已停用」），
+ * 非读屏模式正常点按；[repeatable] 长按连发（松手/移出/面板销毁取消重复，长按结束不再补一次点击）。
+ * 长按粘贴纯文本、长按打 Tab 只在非读屏点按里接，读屏摸住不触发。
+ */
 @Composable
 internal fun EditorActionKey(
     icon: ImageVector,
@@ -328,42 +294,55 @@ internal fun EditorActionKey(
     plain: Boolean = false,
     visualShape: Shape? = null,
     compact: Boolean = false,
-    glowSize: androidx.compose.ui.unit.DpSize? = null,
-    contentOffsetX: Dp = 0.dp,
-    contentOffsetY: Dp = 0.dp,
+    glowSize: DpSize? = null,
+    contentOffsetX: DpOffset = DpOffset.Zero,
     onPastePlain: (() -> Unit)? = null,
-    /** 长按打的 Tab（段尾）或 Shift+Tab（段首）；null 时这个键长按不打 Tab。 */
+    /** 长按打的 Tab（结尾）或 Shift+Tab（开头）；null 时这个键长按不打 Tab。 */
     tab: EditorTab? = null,
     onTab: (EditorTab) -> Unit = {},
     clickLabel: String? = null,
+    enabled: Boolean = true,
+    /** 读屏模式长按连发间隔（删除跟主键盘三档，方向键 200ms）。 */
+    srRepeatMs: Long = 200L,
 ) {
     val action by rememberUpdatedState(onAction)
     val tabAction by rememberUpdatedState(onTab)
-    // 长按打 Tab 时键上放一段动画：原图标淡出，换成 →|（Shift+Tab 是 |←）和「Tab」，箭头朝打的方向冲一下再回来，
-    // 键面同时亮一下，约 0.9 秒后换回原样。不小心长按到的人一眼看得出刚才打了一个 Tab（11-30 他要求不用教）。
-    val tabFeedback = remember { Animatable(0f) }
-    var tabTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tabTick) {
-        if (tabTick == 0) return@LaunchedEffect
-        tabFeedback.snapTo(0f)
-        tabFeedback.animateTo(1f, tween(EditorTab.FEEDBACK_MILLIS, easing = LinearEasing))
-        tabFeedback.snapTo(0f)
+    val fire = { if (enabled) action() }
+    // 长按打 Tab 后键面短暂换成 Tab 图标和字样，明眼人一眼看得出刚才打了一个 Tab。
+    var tabShown by remember { mutableStateOf(false) }
+    LaunchedEffect(tabShown) {
+        if (tabShown) {
+            delay(900L)
+            tabShown = false
+        }
     }
-    val longPress: (() -> Unit)? = onPastePlain ?: tab?.let { t -> { tabAction(t); tabTick += 1 } }
-    val plainPaste by rememberUpdatedState(longPress)
-    val hasPlainPaste = longPress != null
+    val longPress: (() -> Unit)? = when {
+        !enabled -> null
+        onPastePlain != null -> onPastePlain
+        tab != null -> {
+            {
+                tabAction(tab)
+                tabShown = true
+            }
+        }
+        else -> null
+    }
+    val currentLongPress by rememberUpdatedState(longPress)
+    val hasLongPress = longPress != null
     val longPressLabel = if (onPastePlain != null) "粘贴纯文本" else tab?.label
     val scope = rememberCoroutineScope()
     var keyDown by remember { mutableStateOf(false) }
-    val pressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
+    val pressed = enabled && LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val shadow = LocalEditorKeyShadow.current
     val density = LocalDensity.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
-    val shadowModifier = remember(shadow, density, background, plain, frostedGlass.enabled) {
-        if (shadow.enabled && !plain && !frostedGlass.enabled) {
+    val shownBackground = if (enabled) background else background.copy(alpha = 0.45f)
+    val shownForeground = if (enabled) foreground else foreground.copy(alpha = 0.38f)
+    val shadowModifier = remember(shadow, density, shownBackground, plain, frostedGlass.enabled, enabled) {
+        if (shadow.enabled && enabled && !plain && !frostedGlass.enabled) {
             val offsetPx = with(density) { shadow.elevation.toPx() }
             val cornerPx = with(density) { shadow.shapeRadius.toPx() }
-            val color = crispShadowColor(background)
+            val color = crispShadowColor(shownBackground)
             Modifier.drawBehind {
                 drawRoundRect(
                     color = color,
@@ -374,119 +353,95 @@ internal fun EditorActionKey(
             }
         } else Modifier
     }
-    BoxWithConstraints(modifier.fillMaxSize()
-        // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
-        .semantics(mergeDescendants = true) {
-            contentDescription = label; role = Role.Button; onClick(clickLabel) { action(); true }
-            if (hasPlainPaste) onLongClick(longPressLabel) { plainPaste?.invoke(); true }
-        }
-        .pointerInput(repeatable, hasPlainPaste) {
-            detectTapGestures(
-                onLongPress = if (hasPlainPaste) ({ plainPaste?.invoke() }) else null,
-                onTap = if (hasPlainPaste) ({ action() }) else null,
-                onPress = {
-                keyDown = true
-                var repeated = false
-                val timer = if (repeatable) scope.launch {
-                    delay(300L)
-                    repeated = true
-                    while (true) { action(); delay(70L) }
-                } else null
-                try {
-                    val released = tryAwaitRelease()
-                    timer?.cancel()
-                    if (released && !repeated && !hasPlainPaste) action()
-                } finally {
-                    timer?.cancel()
-                    keyDown = false
-                }
-            })
-        }
-        .padding(if (plain) PaddingValues(0.dp) else scaledKeyVisualPadding(PaddingValues(2.dp)))
-        .keyGlow(Modifier.then(if (visualShape != null) Modifier.clip(visualShape) else Modifier)
-        .then(shadowModifier)
-        .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
-        .background(frostedKeyColor(
-            if (plain && pressed) foreground.copy(alpha = 0.18f) else background, foreground, frostedGlass,
-            legacyStateColor = if (pressed && !LocalKeyboardInputPreferences.current.keyGlowEnabled) foreground.copy(alpha = 0.18f) else background,
-            pressed = pressed,
-            opacityScale = if (!plain) 1f else if (pressed) 0.18f else 0f,
-            // 打了 Tab 的那一下键面亮起再退回（见 [EditorTab.glow]）。
-        ).let { base -> if (tab == null) base else androidx.compose.ui.graphics.lerp(base, foreground.copy(alpha = base.alpha),
-            0.22f * EditorTab.glow(tabFeedback.value)) }
-        ),
-            applyMaterial = !plain, // The shared disc already paints the direction sectors' material.
-            particleSize = glowSize,
-            particleOffset = if (plain) androidx.compose.ui.unit.DpOffset(contentOffsetX, contentOffsetY) else androidx.compose.ui.unit.DpOffset.Zero), contentAlignment = Alignment.Center) {
-        val scale = (LocalKeyboardKeyContentScale.current ?: 1f).let {
-            // 角键和外列键同倍率放大（平板上不再比外列小一号），只在格子矮时按高度收小。
-            if (compact) minOf(it,
-                ((maxHeight.value - 12f) / (20f + 14f * density.fontScale)).coerceAtLeast(.25f)) else it
-        }
-        val iconSize = (if (compact) 20.dp else 24.dp) * scale
-        val labelHeight = with(density) { (14f * scale).sp.toDp() }
-        // Direction arrows already describe the action; stacked text can cross
-        // the sector's curved edge after the disc is reduced for corner spacing.
-        val showLabel = !plain && maxHeight >= iconSize + labelHeight
-        val fittedIconSize = iconSize.coerceAtMost(maxHeight)
-        val shapeSize = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        val measuredShape = visualShape?.let { RenderedControlShape(it.createOutline(shapeSize,
-            androidx.compose.ui.unit.LayoutDirection.Ltr, density), shapeSize) }
-        val tabShown = if (tab == null) 0f else EditorTab.shown(tabFeedback.value)
-        Column(Modifier.offset(contentOffsetX, contentOffsetY).testTag("editor-label-$label")
-            .semantics { if (measuredShape != null) this[ControlShape] = measuredShape }
-            .graphicsLayer { alpha = 1f - tabShown },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(icon, contentDescription = null, tint = foreground,
-                modifier = Modifier.size(fittedIconSize))
-            if (showLabel) Text(label, color = foreground, fontSize = (10f * scale).sp, maxLines = 1,
-                lineHeight = (12f * scale).sp)
-        }
-        if (tab != null && tabShown > 0f) {
-            val travel = with(density) { (EditorTab.TRAVEL_DP * scale).dp.toPx() } * EditorTab.travel(tabFeedback.value) *
-                if (tab == EditorTab.BACKWARD) -1f else 1f
-            Column(Modifier.offset(contentOffsetX, contentOffsetY).testTag("editor-tab-feedback")
-                .graphicsLayer { alpha = tabShown },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                // 系统没有 |← 图标：Shift+Tab 用 →| 左右翻过来。
-                Icon(Icons.AutoMirrored.Filled.KeyboardTab, contentDescription = null, tint = foreground,
-                    modifier = Modifier.size(fittedIconSize).graphicsLayer {
-                        translationX = travel
-                        if (tab == EditorTab.BACKWARD) scaleX = -1f
-                    })
-                if (showLabel) Text(tab.keyText, color = foreground, fontSize = (10f * scale).sp, maxLines = 1,
-                    lineHeight = (12f * scale).sp)
+    BoxWithConstraints(
+        modifier.fillMaxSize()
+            // 读屏模式：摸到朗读中文名（禁用加「已停用」）加震动音效，抬手执行；方向/删除摸住连发。
+            .screenReaderLift(
+                label = if (enabled) label else "$label，已停用",
+                action = fire,
+                longPressAction = if (enabled && repeatable) fire else null,
+                minDwellMs = 80L,
+                longPressRepeatMs = srRepeatMs,
+            )
+            // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                role = Role.Button
+                if (!enabled) disabled()
+                onClick(clickLabel) { fire(); true }
+                if (hasLongPress) onLongClick(longPressLabel) { currentLongPress?.invoke(); true }
             }
+            .pointerInput(repeatable, hasLongPress, enabled) {
+                detectTapGestures(
+                    onLongPress = if (hasLongPress) ({ currentLongPress?.invoke() }) else null,
+                    onTap = if (hasLongPress) ({ fire() }) else null,
+                    onPress = {
+                        keyDown = true
+                        var repeated = false
+                        val timer = if (repeatable && enabled) scope.launch {
+                            delay(300L)
+                            repeated = true
+                            while (true) {
+                                fire()
+                                delay(70L)
+                            }
+                        } else null
+                        try {
+                            val released = tryAwaitRelease()
+                            timer?.cancel()
+                            if (released && !repeated && !hasLongPress) fire()
+                        } finally {
+                            timer?.cancel()
+                            keyDown = false
+                        }
+                    },
+                )
+            }
+            .padding(if (plain) PaddingValues(0.dp) else scaledKeyVisualPadding(PaddingValues(2.dp)))
+            .then(shadowModifier)
+            .clip(visualShape ?: RoundedCornerShape(LocalKeyCornerRadius.current))
+            .background(
+                frostedKeyColor(
+                    shownBackground, shownForeground, frostedGlass,
+                    legacyStateColor = if (pressed) shownForeground.copy(alpha = 0.18f) else shownBackground,
+                    pressed = pressed,
+                ),
+            )
+            .visualMaterial(VisualStyles.current, LocalKeyCornerRadius.current),
+        contentAlignment = Alignment.Center,
+    ) {
+        val iconSize = when {
+            compact -> 18.dp
+            maxHeight >= 52.dp -> 22.dp
+            else -> 19.dp
+        }
+        Column(
+            Modifier.testTag(if (tabShown && tab != null) "editor-tab-feedback" else "editor-label-$label"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                if (tabShown && tab != null) Icons.AutoMirrored.Filled.KeyboardTab else icon,
+                contentDescription = null,
+                tint = shownForeground,
+                modifier = Modifier.size(iconSize),
+            )
+            Text(
+                if (tabShown && tab != null) tab.keyText else label,
+                color = shownForeground,
+                fontSize = 11.sp,
+                maxLines = 1,
+                lineHeight = 13.sp,
+            )
         }
     }
 }
 
 /**
- * 编辑面板长按段尾、段首打的 Tab / Shift+Tab（11-30）。[action] 交给 ImeSchemaController.handleToolbarEditingAction。
- * 动画进度 0→1 走 [FEEDBACK_MILLIS]：前 12% 原图标淡出、Tab 图标淡入，箭头在前 55% 朝打的方向冲出 [TRAVEL_DP] 再回来，
- * 停一会儿后最后 22% 换回原样；键面亮度跟着同一条曲线。
+ * 编辑面板长按结尾、开头打的 Tab / Shift+Tab（沿用旧面板段尾/段首的长按）。
+ * [action] 交给 ImeSchemaController.handleToolbarEditingAction。
  */
 internal enum class EditorTab(val action: String, val keyText: String, val label: String) {
     FORWARD("tab", "Tab", "打 Tab"),
-    BACKWARD("shift_tab", "⇧Tab", "打 Shift+Tab");
-
-    companion object {
-        const val FEEDBACK_MILLIS = 900
-        const val TRAVEL_DP = 6f
-
-        /** Tab 图标显出的程度（原图标是 1 减它）。 */
-        fun shown(progress: Float): Float = when {
-            progress <= 0f || progress >= 1f -> 0f
-            progress < 0.12f -> progress / 0.12f
-            progress < 0.78f -> 1f
-            else -> (1f - progress) / 0.22f
-        }.coerceIn(0f, 1f)
-
-        /** 箭头冲出去的比例：0 → 1 → 0，只在前 55%。 */
-        fun travel(progress: Float): Float =
-            if (progress <= 0f || progress >= 0.55f) 0f else kotlin.math.sin(progress / 0.55f * Math.PI).toFloat()
-
-        /** 键面亮起：一开始最亮，跟着显出程度退回。 */
-        fun glow(progress: Float): Float = shown(progress) * (1f - 0.6f * progress.coerceIn(0f, 1f))
-    }
+    BACKWARD("shift_tab", "⇧Tab", "打 Shift+Tab"),
 }

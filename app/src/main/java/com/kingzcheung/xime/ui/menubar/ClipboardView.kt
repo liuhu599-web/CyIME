@@ -276,7 +276,10 @@ internal fun LongPressMenuOverlay(
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .then(entry.tag?.let { Modifier.testTag(it) } ?: Modifier)
                             .background(if (index == focusedIndex) cardText.copy(alpha = .12f) else Color.Transparent)
-                            .clickable(enabled = entry.enabled) { onDismiss(); entry.onClick() }
+                            // 整行一个无障碍节点：摸到念菜单名（如删除），双击执行；不和条目双击粘贴冲突。
+                            .semantics(mergeDescendants = true) { contentDescription = entry.label }
+                            .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = entry.label) { onDismiss(); entry.onClick() }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             entry.icon?.let {

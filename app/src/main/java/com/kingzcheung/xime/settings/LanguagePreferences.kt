@@ -11,9 +11,9 @@ object LanguagePreferences {
     fun enabled(context: Context): Set<InputLanguage> {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val stored = prefs.getStringSet(KEY, null)
-        // Imported profiles without language metadata remain usable, without pretending to be Chinese.
-        return (if (stored == null) setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH)
-        else InputLanguage.entries.filterTo(mutableSetOf()) { it.id in stored } + InputLanguage.ENGLISH) + InputLanguage.UNSPECIFIED
+        // 第二十七版只留中文、英文：旧存值里的日语/西班牙语等与未标注语言读时丢弃，词库文件不动。
+        return if (stored == null) setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH)
+        else InputLanguage.supported.filterTo(mutableSetOf()) { it.id in stored } + InputLanguage.ENGLISH
     }
     /**
      * 语言列表里开着日语。没开时日语专用的设置项（日语语音、假名方向提示、长音键、布局管理的日语）都不显示，
@@ -57,6 +57,8 @@ object LanguagePreferences {
     /** English always remains available; language switches never delete dictionaries. */
     fun save(context: Context, language: InputLanguage, enabled: Boolean) {
         require(language != InputLanguage.ENGLISH && language != InputLanguage.UNSPECIFIED)
+        // 已删语言（日语等）不再能被打开；旧调用直接忽略，不写回启用集。
+        if (language !in InputLanguage.supported) return
         val before = this.enabled(context)
         val next = before.toMutableSet().apply { if (enabled) add(language) else remove(language) }
         if (enabled && language !in before) InputModes.moveLanguageLast(context, language)

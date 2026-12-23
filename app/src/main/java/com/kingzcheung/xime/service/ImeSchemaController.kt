@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import com.kingzcheung.xime.MainActivity
@@ -29,7 +30,9 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import com.kingzcheung.xime.ui.keyboard.EditPanelState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -363,6 +366,375 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         },
     )
     private val pendingCursorSteps = PendingCursorSteps()
+
+    /** 编辑面板 20 键禁用状态，服务层读编辑框/选区/剪贴板后推送给界面。 */
+    internal val editPanelState = MutableStateFlow(EditPanelState())
+    /** 编辑面板开着时宿主回报选区变化才刷新状态，平时打字不做无谓的编辑框读取。 */
+    private var editPanelActive = false
+    /** 选择模式（编辑面板「选择」键）：扩选动作的反馈和取消选择靠它区分普通移光标。 */
+    private var editSelecting = false
+    /**
+     * 宿主不提供撤销栈状态，撤销/恢复是否可用只能推断：按一次文本和选区都没变就记为无记录并禁用，
+     * 光标周围文字变化（打字、粘贴、移光标等）后重新可用。初始未知，按可用处理。
+     */
+    private var undoExhausted = false
+    private var redoExhausted = false
+    private var editStateFingerprint: String? = null
+    private var editStateRefreshPending = false
+    private val editStateRefreshRunnable = Runnable {
+        editStateRefreshPending = false
+        if (editPanelActive) refreshEditPanelState()
+    }
+
+    /** 打开编辑面板、删除/空格/回车之后调用：排进同一个编辑队列重读状态。 */
+    internal fun refreshEditPanelState() {
+        editPanelActive = true
+        editCursor(finishComposition = false) { refreshEditPanelStateLocked(it) }
+    }
+
+    private fun refreshEditPanelStateLocked(ic: InputConnection) {
+        val before = probeBefore(ic, 32)
+        val after = probeAfter(ic, 32)
+        val selectionLength = selectionLength(ic)
+        val hasSelection = (selectionLength ?: 0) > 0 ||
+            (selectionLength == null && !selectedText(ic).isNullOrEmpty())
+        // 读不到光标两侧文字时按非空降级：键保持可用，动作本身再降级播报，不误禁用。
+        val textEmpty = before != null && after != null && before.isEmpty() && after.isEmpty() && !hasSelection
+        val allSelected = hasSelection && before?.isEmpty() == true && after?.isEmpty() == true
+        val fingerprint = "$before|$after|$selectionLength"
+        if (editStateFingerprint != null && fingerprint != editStateFingerprint) {
+            undoExhausted = false
+            redoExhausted = false
+        }
+        editStateFingerprint = fingerprint
+        val terminal = !service.uiState.value.inputTarget.isInternal &&
+            runCatching { service.isTerminalEditor() }.getOrDefault(false)
+        editPanelState.value = EditPanelState(
+            hasSelection = hasSelection,
+            clipboardHasContent = clipboardHasContent(),
+            textEmpty = textEmpty,
+            allSelected = allSelected,
+            canUndo = !undoExhausted && !terminal,
+            canRedo = !redoExhausted && !terminal,
+        )
+    }
+
+    private fun clipboardHasContent(): Boolean {
+        val hasClip = runCatching {
+            val clipboard = service.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            val clip = clipboard.primaryClip
+            clip != null && clip.itemCount > 0 && (0 until clip.itemCount).any { index ->
+                val item = clip.getItemAt(index)
+                !item.text.isNullOrEmpty() || !item.htmlText.isNullOrEmpty() ||
+                    item.uri != null || item.intent != null
+            }
+        }.getOrDefault(false)
+        return hasClip || service.clipboardTextForPaste() != null
+    }
+
+    /** 密码框不朗读内容（全文、选中段、光标旁的字、复制回念都不念），只念计数和状态。 */
+    private fun editSecret(): Boolean =
+        !service.uiState.value.inputTarget.isInternal && runCatching { service.isSecretEditor() }.getOrDefault(false)
+
+    /** 编辑反馈走与候选朗读同一套无障碍播报；只在读屏打字模式下播报。 */
+    private fun announceEditFeedback(text: String) {
+        if (text.isBlank()) return
+        runCatching {
+            if (SettingsPreferences.isScreenReaderTyping(service)) {
+                service.keyboardContainer.announceForAccessibility(text)
+            }
+        }
+    }
+
+    private fun internalEditorText(): Triple<CharSequence, Int, Int>? {
+        val target = service.uiState.value.inputTarget
+        if (!target.isInternal) return null
+        val editor = target.editText() ?: return null
+        val text: CharSequence = editor.text ?: return null
+        return Triple(
+            text,
+            editor.selectionStart.coerceIn(0, text.length),
+            editor.selectionEnd.coerceIn(0, text.length),
+        )
+    }
+
+    /** 光标（或选区起点）之前的文字，读不到返回 null。键盘自己的输入框直接读它的文字。 */
+    private fun probeBefore(ic: InputConnection, count: Int): String? {
+        internalEditorText()?.let { (text, start, end) ->
+            val cursor = minOf(start, end)
+            return text.substring((cursor - count).coerceAtLeast(0), cursor)
+        }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        return runCatching { ic.getTextBeforeCursor(count, 0)?.toString() }.getOrNull()
+    }
+
+    /** 光标（或选区终点）之后的文字，读不到返回 null。 */
+    private fun probeAfter(ic: InputConnection, count: Int): String? {
+        internalEditorText()?.let { (text, start, end) ->
+            val cursor = maxOf(start, end)
+            return text.substring(cursor, (cursor + count).coerceAtMost(text.length))
+        }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        return runCatching { ic.getTextAfterCursor(count, 0)?.toString() }.getOrNull()
+    }
+
+    private fun selectedText(ic: InputConnection): String? {
+        internalEditorText()?.let { (text, start, end) ->
+            return text.substring(minOf(start, end), maxOf(start, end))
+        }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        return runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+    }
+
+    /** 选区长度（UTF-16 单位），只问位置不读全文；读不到返回 null。 */
+    private fun selectionLength(ic: InputConnection): Int? {
+        internalEditorText()?.let { (_, start, end) -> return abs(end - start) }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        val extracted = runCatching {
+            ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0)
+        }.getOrNull()
+        if (extracted != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+            return abs(extracted.selectionEnd - extracted.selectionStart)
+        }
+        return null
+    }
+
+    /** 全文快照：先问宿主 ExtractedText，不完整时用光标前后各一段拼；都读不到返回 null。 */
+    private fun readEditSnapshot(ic: InputConnection): EditorCursor.TextSnapshot? {
+        internalEditorText()?.let { (text, start, end) ->
+            return EditorCursor.TextSnapshot(text.toString(), start, end, complete = true)
+        }
+        if (service.uiState.value.inputTarget.isInternal) return null
+        val extracted = editorCursor.textSnapshot(ic)
+        if (extracted?.complete == true) return extracted
+        val before = runCatching { ic.getTextBeforeCursor(EDIT_SNAPSHOT_LIMIT, 0) }.getOrNull()
+        val selected = runCatching { ic.getSelectedText(0) }.getOrNull()
+        val after = runCatching { ic.getTextAfterCursor(EDIT_SNAPSHOT_LIMIT, 0) }.getOrNull()
+        if (before != null && selected != null && after != null) {
+            return EditorCursor.TextSnapshot(
+                text = before.toString() + selected + after,
+                selectionStart = before.length,
+                selectionEnd = before.length + selected.length,
+                complete = before.length < EDIT_SNAPSHOT_LIMIT && after.length < EDIT_SNAPSHOT_LIMIT,
+            )
+        }
+        return extracted
+    }
+
+    private fun charCount(text: String): Int = text.codePointCount(0, text.length)
+
+    private fun firstCodePoint(text: String): String =
+        if (text.isEmpty()) "" else text.substring(0, Character.charCount(text.codePointAt(0)))
+
+    private fun lastCodePoint(text: String): String =
+        if (text.isEmpty()) "" else text.substring(text.length - Character.charCount(Character.codePointBefore(text, text.length)))
+
+    /** 单个字念出名字：换行、空格这类读屏念不出的字给中文名，其余照字面。 */
+    private fun spokenChar(text: String): String = when (text) {
+        "\n", "\r" -> "换行"
+        " " -> "空格"
+        "\t" -> "制表符"
+        "　" -> "全角空格"
+        else -> text
+    }
+
+    /** 反馈里带内容时不超过 20 字念内容，超过只念字数。 */
+    private fun segmentOrCount(segment: String): String {
+        val count = charCount(segment)
+        return when {
+            count > 20 -> "${count}字"
+            count == 1 -> spokenChar(segment)
+            else -> segment
+        }
+    }
+
+    /**
+     * 移光标后念位置：左移右移念光标左边的字，到开头念「开头」加第一个字（空文本只念开头），
+     * 到结尾念最后一个字加「结尾」；上下移动到头只念开头/结尾，落在行首念该行第一个字。
+     * 读不到光标两侧文字时降级：跳首尾只念开头/结尾，其余不念，不崩溃。
+     */
+    private fun announceCursorPosition(ic: InputConnection, direction: Int, vertical: Boolean = false, docBoundary: Boolean = false) {
+        val before = probeBefore(ic, 2)
+        val after = probeAfter(ic, 2)
+        if (before == null || after == null) {
+            if (docBoundary) announceEditFeedback(if (direction < 0) "开头" else "结尾")
+            return
+        }
+        if (before.isEmpty() && after.isEmpty()) {
+            announceEditFeedback(if (direction < 0) "开头" else "结尾")
+            return
+        }
+        if (before.isEmpty()) {
+            announceEditFeedback(
+                if (editSecret() || vertical) "开头"
+                else "开头，${spokenChar(firstCodePoint(after))}",
+            )
+            return
+        }
+        if (after.isEmpty()) {
+            announceEditFeedback(
+                if (editSecret() || vertical) "结尾"
+                else "${spokenChar(lastCodePoint(before))}，结尾",
+            )
+            return
+        }
+        if (editSecret()) return
+        if (vertical && (before.endsWith("\n") || before.endsWith("\r"))) {
+            announceEditFeedback(spokenChar(firstCodePoint(after)))
+        } else {
+            announceEditFeedback(spokenChar(lastCodePoint(before)))
+        }
+    }
+
+    private data class SelectionProbe(val length: Int?, val text: String?)
+
+    private fun probeSelection(ic: InputConnection): SelectionProbe {
+        val length = selectionLength(ic)
+        // 选区不大时才读内容算变化段；大选区只按长度差念字数，免得长按扩选每步搬运全文。
+        val text = if (length == null || length <= 64) selectedText(ic) else null
+        return SelectionProbe(length ?: text?.length, text)
+    }
+
+    /** 两段文字的增减段（公共前后缀之外的中段）；纯增或纯减时返回变化的那段。 */
+    private fun diffSegment(before: String?, after: String?): String? {
+        if (before == null || after == null) return null
+        var prefix = 0
+        while (prefix < minOf(before.length, after.length) && before[prefix] == after[prefix]) prefix++
+        var suffix = 0
+        while (suffix < minOf(before.length, after.length) - prefix &&
+            before[before.length - 1 - suffix] == after[after.length - 1 - suffix]
+        ) suffix++
+        val removed = before.substring(prefix, before.length - suffix)
+        val added = after.substring(prefix, after.length - suffix)
+        return when {
+            added.isNotEmpty() && removed.isEmpty() -> added
+            removed.isNotEmpty() && added.isEmpty() -> removed
+            else -> null
+        }
+    }
+
+    /** 选择模式扩选/缩选后念变化段加已选中/已取消；选区收起到空念已清除选择；到头没变化念开头/结尾。 */
+    private fun announceSelectionChange(ic: InputConnection, before: SelectionProbe, direction: Int) {
+        val after = probeSelection(ic)
+        val beforeLength = before.length ?: return
+        val afterLength = after.length ?: return
+        when {
+            afterLength == 0 && beforeLength > 0 -> announceEditFeedback("已清除选择")
+            afterLength == beforeLength -> {
+                if (direction < 0 && probeBefore(ic, 1)?.isEmpty() == true) announceEditFeedback("开头")
+                else if (direction > 0 && probeAfter(ic, 1)?.isEmpty() == true) announceEditFeedback("结尾")
+            }
+            else -> {
+                val verb = if (afterLength > beforeLength) "已选中" else "已取消"
+                val segment = if (editSecret()) null else diffSegment(before.text, after.text)
+                if (segment != null) announceEditFeedback("${segmentOrCount(segment)}，$verb")
+                else announceEditFeedback("${abs(afterLength - beforeLength)}字，$verb")
+            }
+        }
+    }
+
+    /** 统计：共 X 个字符加光标位置（第 N 个插入点/开头/结尾，有选区念已选取 X 字或已全选）。 */
+    private fun announceStatistics(ic: InputConnection) {
+        val snapshot = readEditSnapshot(ic)
+        if (snapshot == null) {
+            announceEditFeedback("读不到编辑框内容")
+            return
+        }
+        val total = charCount(snapshot.text)
+        val totalText = if (snapshot.complete) "共${total}个字符" else "共至少${total}个字符"
+        val start = minOf(snapshot.selectionStart, snapshot.selectionEnd).coerceIn(0, snapshot.text.length)
+        val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd).coerceIn(0, snapshot.text.length)
+        val selectedCount = charCount(snapshot.text.substring(start, end))
+        when {
+            selectedCount > 0 && start == 0 && end == snapshot.text.length && snapshot.complete ->
+                announceEditFeedback("$totalText，已全选")
+            selectedCount > 0 -> announceEditFeedback("$totalText，已选取${selectedCount}字")
+            start == 0 -> announceEditFeedback("$totalText，光标在开头")
+            end == snapshot.text.length && snapshot.complete ->
+                announceEditFeedback("$totalText，光标在结尾")
+            else -> {
+                val position = charCount(snapshot.text.substring(0, start))
+                announceEditFeedback("$totalText，光标在第${position + 1}个插入点")
+            }
+        }
+    }
+
+    /** 朗读键：有选区念选中文本，否则念全文；空文本念内容为空，读不到降级说明。 */
+    private fun announceReadAloud(ic: InputConnection) {
+        if (editSecret()) {
+            announceEditFeedback("密码框不朗读内容")
+            return
+        }
+        val selected = selectedText(ic)
+        if (!selected.isNullOrEmpty()) {
+            announceEditFeedback(selected)
+            return
+        }
+        val snapshot = readEditSnapshot(ic)
+        when {
+            snapshot == null -> announceEditFeedback("读不到编辑框内容")
+            snapshot.text.isEmpty() -> announceEditFeedback("内容为空")
+            else -> announceEditFeedback(snapshot.text)
+        }
+    }
+
+    /**
+     * 撤销/恢复：沿用 Ctrl+Z / Ctrl+Shift+Z 交给宿主，250ms 后重读全文对比念做了什么；
+     * 文本和选区都没变就是没有可撤销/恢复的内容，并禁用该键直到周围文字变化；
+     * 读不到全文时降级只念已撤销/已恢复。
+     */
+    private fun performUndoRedo(ic: InputConnection, redo: Boolean) {
+        val before = readEditSnapshot(ic)
+        service.sendUndoShortcut(ic, redo = redo)
+        val doneText = if (redo) "已恢复" else "已撤销"
+        if (before == null) {
+            announceEditFeedback(doneText)
+            return
+        }
+        val session = service.uiState.value.inputSessionId
+        val scheduled = runCatching {
+            service.mainHandler.postDelayed({
+                if (service.uiState.value.inputSessionId != session) return@postDelayed
+                if (!service.uiState.value.inputTarget.isInternal &&
+                    service.currentInputConnection !== ic
+                ) return@postDelayed
+                val after = readEditSnapshot(ic)
+                when {
+                    after == null -> announceEditFeedback(doneText)
+                    after.text == before.text &&
+                        after.selectionStart == before.selectionStart &&
+                        after.selectionEnd == before.selectionEnd -> {
+                        if (redo) redoExhausted = true else undoExhausted = true
+                        announceEditFeedback(if (redo) "没有可恢复的内容" else "没有可撤销的内容")
+                    }
+                    else -> {
+                        if (redo) undoExhausted = false else redoExhausted = false
+                        announceEditFeedback(undoRedoFeedback(before.text, after.text, redo))
+                    }
+                }
+                refreshEditPanelStateLocked(ic)
+            }, 250L)
+        }.isSuccess
+        if (!scheduled) announceEditFeedback(doneText)
+    }
+
+    private fun undoRedoFeedback(before: String, after: String, redo: Boolean): String {
+        val base = if (redo) "已恢复" else "已撤销"
+        if (editSecret() || before == after) return base
+        var prefix = 0
+        while (prefix < minOf(before.length, after.length) && before[prefix] == after[prefix]) prefix++
+        var suffix = 0
+        while (suffix < minOf(before.length, after.length) - prefix &&
+            before[before.length - 1 - suffix] == after[after.length - 1 - suffix]
+        ) suffix++
+        val removed = before.substring(prefix, before.length - suffix)
+        val added = after.substring(prefix, after.length - suffix)
+        val parts = mutableListOf<String>()
+        if (removed.isNotEmpty()) parts += "删除了${segmentOrCount(removed)}"
+        if (added.isNotEmpty()) parts += (if (redo) "输入了" else "恢复了") + segmentOrCount(added)
+        return if (parts.isEmpty()) base else base + "，" + parts.joinToString("，")
+    }
     private val japaneseKanaComposer = JapaneseKanaComposer()
     private var japaneseKanaSession = Long.MIN_VALUE
 
@@ -525,6 +897,14 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
     }
 
+    /** 编辑面板动作统一入口：和移光标同一个队列执行，动作后立刻重读 20 键禁用状态。 */
+    private fun editAction(finishComposition: Boolean = true, action: (InputConnection) -> Unit) {
+        editCursor(finishComposition) { ic ->
+            action(ic)
+            refreshEditPanelStateLocked(ic)
+        }
+    }
+
     /**
      * 空格上下滑、实体键盘上下键之外的“上/下”：与编辑面板的上下键同一规则，多行框按宿主排版的视觉行，
      * 单行框只在文本内移动（审计 F11：以前自动折行的长段落一下跳到段首/段尾）。
@@ -548,6 +928,12 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         service.currentInputConnection?.let {
             editorCursor.observeSelection(it, start, end)
             selectAllGuard.selectionReported(it, start, end)
+        }
+        // 编辑面板开着时选区/文本变化（点输入框、宿主自己改字）也要刷新禁用状态；防抖合并连发回报。
+        if (editPanelActive && !editStateRefreshPending) {
+            editStateRefreshPending = true
+            runCatching { service.mainHandler.postDelayed(editStateRefreshRunnable, 120L) }
+                .onFailure { editStateRefreshPending = false }
         }
     }
 
@@ -628,41 +1014,42 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
      * 编辑面板的「复制」。先交给应用；应用不接复制菜单（有的应用自己画的编辑器，选区是应用自己选的，
      * 剪切能用、复制没反应，用户 11-09 转述 MT 管理器）时，键盘把选中的字写进系统剪贴板。
      */
-    private fun copySelection(connection: InputConnection) {
-        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return
-        if (connection.performContextMenuAction(android.R.id.copy)) return
+    private fun copySelection(connection: InputConnection): Boolean {
+        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return false
+        if (connection.performContextMenuAction(android.R.id.copy)) return true
         // 密码框不让复制是应用有意的，键盘不替它复制。
-        if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return
-        val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return
-        runCatching {
+        if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return false
+        val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return false
+        return runCatching {
             val clipboard = service.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText(null, selected))
-        }.onFailure { Log.w("ImeSchemaController", "Could not copy the selection", it) }
+        }.onFailure { Log.w("ImeSchemaController", "Could not copy the selection", it) }.isSuccess
     }
 
     /**
      * 编辑面板的「剪切」。先交给应用；应用不接剪切菜单时，键盘把选中的字写进系统剪贴板再删掉（和 [copySelection] 同一规则）。
      */
-    private fun cutSelection(connection: InputConnection) {
-        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return
-        if (connection.performContextMenuAction(android.R.id.cut)) return
-        if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return
-        val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return
+    private fun cutSelection(connection: InputConnection): Boolean {
+        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return false
+        if (connection.performContextMenuAction(android.R.id.cut)) return true
+        if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return false
+        val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return false
         val copied = runCatching {
             val clipboard = service.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText(null, selected))
         }.onFailure { Log.w("ImeSchemaController", "Could not cut the selection", it) }.isSuccess
         // 没写进剪贴板就不删，免得字丢了。
         if (copied) connection.commitText("", 1)
+        return copied
     }
 
     /** 粘贴：先交给应用，应用不接或没粘上时输入法读剪贴板上屏，见 [EditorPaste]。键盘自己的输入框照旧交给它自己。 */
-    private fun pasteClipboard(connection: InputConnection, plain: Boolean) {
+    private fun pasteClipboard(connection: InputConnection, plain: Boolean): Boolean {
         service.dismissPredictionsForPaste()
         if (service.uiState.value.inputTarget.isInternal) {
             val accepted = connection.performContextMenuAction(if (plain) android.R.id.pasteAsPlainText else android.R.id.paste)
             if (accepted) service.hideClipboardSuggestionsAfterPaste()
-            return
+            return accepted
         }
         val session = service.uiState.value.inputSessionId
         val pasted = editorPaste.paste(connection, plain) {
@@ -671,60 +1058,195 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
         if (pasted) service.hideClipboardSuggestionsAfterPaste()
         else if (plain) Toast.makeText(service, "剪贴板里没有文字", Toast.LENGTH_SHORT).show()
+        return pasted
     }
 
     // 编辑面板的所有动作与选择、移光标同一个按键队列、同一个输入框，按点的顺序执行（审计 F05：
     // 以前全选/复制/剪切/粘贴/撤销直接作用于当前连接，排在前面的扩选还没执行就剪了旧选区）。
+    // 每个动作后刷新 20 键禁用状态；读屏模式下按用户口径播报结果（见 announceEditFeedback 一带）。
     internal fun handleToolbarEditingAction(action: String) {
-        if (service.currentInputConnection == null) return
+        if (service.currentInputConnection == null &&
+            !service.uiState.value.inputTarget.isInternal
+        ) return
         if (action != "select_all") selectAllGuard.cancel()
-        // 编辑面板长按段尾/段首（11-30）：发真的 Tab / Shift+Tab 键，由输入框自己决定是缩进、补全还是跳到下一格。
+        if (action == "select_reset") {
+            // 收起编辑面板：清选择锚点；选择模式里收起要念清除选择。
+            val wasSelecting = editSelecting
+            editSelecting = false
+            editPanelActive = false
+            editCursor(finishComposition = false) { editorCursor.resetSelection() }
+            if (wasSelecting) announceEditFeedback("已清除选择")
+            return
+        }
+        // 编辑面板长按结尾/开头（旧面板段尾/段首，11-30）：发真的 Tab / Shift+Tab 键，由输入框自己决定是缩进、补全还是跳到下一格。
         EditorTabKey.backwardFor(action)?.let { backward ->
             val target = service.uiState.value.inputTarget
             if (target.isInternal) {
                 // 键盘自己的输入框收不到发过去的按键：多行的直接插一个制表符，单行的（搜索框）没有下一格，不做什么。
-                if (!backward && editorIsMultiLine()) editCursor { it.commitText("\t", 1) }
-            } else editCursor { EditorTabKey.send(it, backward) }
+                if (!backward && editorIsMultiLine()) editAction { it.commitText("\t", 1) }
+            } else editAction { EditorTabKey.send(it, backward) }
             return
         }
         if (service.isTerminalEditor() && !selectsInTerminalTypedTextBox(action)) {
             val key = TerminalEditor.keyForEditingAction(action)
             when {
-                key != null -> editCursor { TerminalEditor.sendKeys(it, key) }
-                action == "paste" || action == "paste_plain" -> editCursor { service.pasteIntoTerminal() }
+                key != null -> editAction { TerminalEditor.sendKeys(it, key) }
+                action == "paste" || action == "paste_plain" -> editAction {
+                    val clip = service.clipboardTextForPaste()
+                    service.pasteIntoTerminal()
+                    announceEditFeedback(
+                        if (clip.isNullOrEmpty()) "没有可粘贴的内容"
+                        else "已粘贴${charCount(clip)}字",
+                    )
+                }
                 // 复制交给宿主：有自己选区的终端会处理，不处理也不出错。撤销（Ctrl+Z 会挂起前台程序）、
                 // 剪切、全选和选择模式在终端里没有意义，不发任何东西。
                 // 类型声明错、其实是文本框的（谷歌通讯录 0x2060，缺文本类别）读得出光标：没选字就不发，免得把剪贴板清空（#654）。
-                action == "copy" -> editCursor { if (!it.hasEmptySelection()) it.performContextMenuAction(android.R.id.copy) }
+                action == "copy" -> editAction {
+                    if (!it.hasEmptySelection() && it.performContextMenuAction(android.R.id.copy)) {
+                        announceEditFeedback("已复制")
+                    }
+                }
+                action == "statistics" || action == "read_aloud" ->
+                    announceEditFeedback("读不到编辑框内容")
+                action == "undo" -> announceEditFeedback("没有可撤销的内容")
+                action == "redo" -> announceEditFeedback("没有可恢复的内容")
+                action == "select_begin" -> {
+                    editSelecting = true
+                    announceEditFeedback("开始选择")
+                }
+                action == "select_end" -> {
+                    editSelecting = false
+                    announceEditFeedback("已取消选择")
+                }
             }
             return
         }
         when (action) {
-            "undo", "redo" -> editCursor { service.sendUndoShortcut(it, redo = action == "redo") }
+            "undo", "redo" -> editAction { performUndoRedo(it, redo = action == "redo") }
             // Ctrl+回车：发送（见 EnterKeyAction.ctrlEnter）。
-            "send" -> editCursor { service.keyRouter.performIdleEnter(it, ctrl = true) }
+            "send" -> editAction { service.keyRouter.performIdleEnter(it, ctrl = true) }
             // Shift+回车：换行，不管应用把回车设成什么（见 EnterKeyAction.shiftEnter）。
-            "newline" -> editCursor { service.keyRouter.performIdleEnter(it, shift = true) }
-            "select_all" -> editCursor { selectAllGuard.selectAll(it) }
-            "copy" -> editCursor { copySelection(it) }
-            "cut" -> editCursor { cutSelection(it) }
-            "paste", "paste_plain" -> editCursor { pasteClipboard(it, plain = action == "paste_plain") }
-            "select_begin" -> editCursor { editorCursor.beginSelection(it) }
-            "select_end" -> editCursor(finishComposition = false) { editorCursor.endSelection(it) }
-            "select_reset" -> editCursor(finishComposition = false) { editorCursor.resetSelection() }
-            "home", "end", "select_paragraph_start", "select_paragraph_end" -> editCursor {
-                editorCursor.moveToParagraphBoundary(it, toEnd = action.endsWith("end"), selecting = action.startsWith("select_"))
+            "newline" -> editAction { service.keyRouter.performIdleEnter(it, shift = true) }
+            "statistics" -> editAction { announceStatistics(it) }
+            "read_aloud" -> editAction { announceReadAloud(it) }
+            "select_all" -> editAction { ic ->
+                selectAllGuard.selectAll(ic)
+                // 只问选区长度不搬运全文，大文档全选也不把整段文字读回来数。
+                val selectedLength = selectionLength(ic) ?: selectedText(ic)?.length ?: 0
+                when {
+                    selectedLength > 0 ->
+                        announceEditFeedback("已全选，共${selectedLength}字")
+                    probeBefore(ic, 1)?.isEmpty() == true && probeAfter(ic, 1)?.isEmpty() == true ->
+                        announceEditFeedback("内容为空")
+                    else -> announceEditFeedback("已全选")
+                }
             }
-            "arrow_left", "arrow_right", "select_arrow_left", "select_arrow_right" -> editCursor {
-                editorCursor.move(it, if (action.endsWith("left")) -1 else 1, action.startsWith("select_"))
+            "copy", "cut" -> editAction { ic ->
+                val verb = if (action == "copy") "已复制" else "已剪切"
+                // 选区不大时读内容回念（不超过 20 字念内容）；大选区只按长度念字数，不搬运全文。
+                val selectionLength = selectionLength(ic)
+                val selected = if (editSecret() || (selectionLength != null && selectionLength > 64)) {
+                    null
+                } else {
+                    selectedText(ic)
+                }
+                val count = selected?.let { charCount(it) } ?: selectionLength ?: 0
+                val succeeded = if (action == "copy") copySelection(ic) else cutSelection(ic)
+                when {
+                    succeeded && count > 0 -> announceEditFeedback(
+                        if (selected != null && count <= 20) "$verb，$selected" else "$verb${count}字",
+                    )
+                    succeeded -> announceEditFeedback(verb)
+                    editSecret() -> announceEditFeedback(
+                        if (action == "copy") "密码框不能复制" else "密码框不能剪切",
+                    )
+                    count > 0 -> announceEditFeedback(
+                        if (action == "copy") "复制失败" else "剪切失败",
+                    )
+                }
             }
-            "line_start", "line_end", "select_line_start", "select_line_end" -> editCursor {
-                editorCursor.moveToLineBoundary(it, toEnd = action.endsWith("end"), selecting = action.startsWith("select_"),
-                    lines = internalEditorLines())
+            "paste", "paste_plain" -> editAction { ic ->
+                val clip = service.clipboardTextForPaste()
+                val hasClip = clipboardHasContent()
+                val pasted = pasteClipboard(ic, plain = action == "paste_plain")
+                when {
+                    pasted && !clip.isNullOrEmpty() ->
+                        announceEditFeedback("已粘贴${charCount(clip)}字")
+                    pasted -> announceEditFeedback("已粘贴")
+                    hasClip -> announceEditFeedback("粘贴失败")
+                    else -> announceEditFeedback("没有可粘贴的内容")
+                }
             }
-            "arrow_up", "arrow_down", "select_arrow_up", "select_arrow_down" -> editCursor {
-                editorCursor.moveLine(it, if (action.endsWith("up")) -1 else 1, action.startsWith("select_"), editorIsMultiLine(),
-                    internalEditorLines())
+            "select_begin" -> editAction { ic ->
+                editSelecting = true
+                editorCursor.beginSelection(ic)
+                val length = selectionLength(ic) ?: 0
+                announceEditFeedback(
+                    if (length > 0) "开始选择，已选中${length}字" else "开始选择",
+                )
+            }
+            "select_end" -> editAction(finishComposition = false) { ic ->
+                val hadSelection = (selectionLength(ic) ?: 0) > 0
+                // 取消选择收拢光标到选区末端退出；读不到选区时退回保留活动端的旧收拢。
+                if (!editorCursor.collapseToSelectionEnd(ic)) editorCursor.endSelection(ic)
+                editSelecting = false
+                announceEditFeedback(if (hadSelection) "已清除选择" else "已取消选择")
+            }
+            "doc_start", "doc_end" -> editAction { ic ->
+                val toEnd = action == "doc_end"
+                editorCursor.moveToDocumentBoundary(ic, toEnd, selecting = false)
+                announceCursorPosition(ic, if (toEnd) 1 else -1, docBoundary = true)
+            }
+            "select_doc_start", "select_doc_end" -> editAction { ic ->
+                val toEnd = action == "select_doc_end"
+                val before = probeSelection(ic)
+                editorCursor.moveToDocumentBoundary(ic, toEnd, selecting = true)
+                announceSelectionChange(ic, before, if (toEnd) 1 else -1)
+            }
+            "home", "end" -> editAction { ic ->
+                val toEnd = action == "end"
+                editorCursor.moveToParagraphBoundary(ic, toEnd = toEnd, selecting = false)
+                announceCursorPosition(ic, if (toEnd) 1 else -1)
+            }
+            "select_paragraph_start", "select_paragraph_end" -> editAction { ic ->
+                val toEnd = action.endsWith("end")
+                val before = probeSelection(ic)
+                editorCursor.moveToParagraphBoundary(ic, toEnd = toEnd, selecting = true)
+                announceSelectionChange(ic, before, if (toEnd) 1 else -1)
+            }
+            "arrow_left", "arrow_right" -> editAction { ic ->
+                val direction = if (action.endsWith("left")) -1 else 1
+                editorCursor.move(ic, direction, selecting = false)
+                announceCursorPosition(ic, direction)
+            }
+            "select_arrow_left", "select_arrow_right" -> editAction { ic ->
+                val direction = if (action.endsWith("left")) -1 else 1
+                val before = probeSelection(ic)
+                editorCursor.move(ic, direction, selecting = true)
+                announceSelectionChange(ic, before, direction)
+            }
+            "line_start", "line_end" -> editAction { ic ->
+                val toEnd = action.endsWith("end")
+                editorCursor.moveToLineBoundary(ic, toEnd = toEnd, selecting = false, lines = internalEditorLines())
+                announceCursorPosition(ic, if (toEnd) 1 else -1)
+            }
+            "select_line_start", "select_line_end" -> editAction { ic ->
+                val toEnd = action.endsWith("end")
+                val before = probeSelection(ic)
+                editorCursor.moveToLineBoundary(ic, toEnd = toEnd, selecting = true, lines = internalEditorLines())
+                announceSelectionChange(ic, before, if (toEnd) 1 else -1)
+            }
+            "arrow_up", "arrow_down" -> editAction { ic ->
+                val direction = if (action.endsWith("up")) -1 else 1
+                editorCursor.moveLine(ic, direction, selecting = false, multiLine = editorIsMultiLine(), lines = internalEditorLines())
+                announceCursorPosition(ic, direction, vertical = true)
+            }
+            "select_arrow_up", "select_arrow_down" -> editAction { ic ->
+                val direction = if (action.endsWith("up")) -1 else 1
+                val before = probeSelection(ic)
+                editorCursor.moveLine(ic, direction, selecting = true, multiLine = editorIsMultiLine(), lines = internalEditorLines())
+                announceSelectionChange(ic, before, direction)
             }
         }
     }
@@ -771,7 +1293,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             return
         }
         if (model.page.value == com.kingzcheung.xime.keyboard.KeyboardPage.Main(com.kingzcheung.xime.keyboard.MainType.HANDWRITING)) {
-            switchSchema(service.previousSchemaId.ifEmpty { service.rimeEngine.getCurrentSchema() }.ifEmpty { "pinyin_simp" })
+            switchSchema(service.previousSchemaId.ifEmpty { service.rimeEngine.getCurrentSchema() }.ifEmpty { "rime_ice" })
             return
         }
         val language = service.uiState.value.inputProfile.language
@@ -1069,6 +1591,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         const val PENDING_SWITCH_LIMIT_MS = 180_000L
         /** 等着的方案多久看一次部署停了没有。 */
         const val PENDING_POLL_MS = 300L
+        /** 统计/朗读/撤销对比拼全文时光标两侧各读多少字；超过就按至少多少字降级播报。 */
+        const val EDIT_SNAPSHOT_LIMIT = 100_000
     }
 }
 

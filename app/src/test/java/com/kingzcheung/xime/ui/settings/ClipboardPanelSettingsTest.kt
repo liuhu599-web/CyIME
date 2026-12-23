@@ -61,30 +61,22 @@ class ClipboardPanelSettingsTest {
     @Test fun everyClipboardSettingIsOnThePageAndWritesThePanelsValue() {
         prefs.edit().clear().commit()
         rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
-        listOf("排列", "文字大小", "最近图片", "剪贴板分组", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
+        // 第二十七版保留项：文字大小、候选栏显示、上屏关闭、数量上限、保留时间。
+        listOf("文字大小", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
             rule.onNodeWithText(it).performScrollTo()
         }
-        // 12-07 去掉的三个数字档位不再出现。
-        listOf("卡片显示行数", "图片高度", "显示几张图片").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
-        rule.onNodeWithTag("clipboard-live-preview").assertExists()
-        rule.onNodeWithTag("clipboard-layout-choice:list").performScrollTo().performClick()
-        rule.onNodeWithTag("clipboard-list-preview-lines:4").performScrollTo().performClick()
+        // 第二十七版删掉的入口不再出现。
+        listOf("排列", "最近图片", "剪贴板分组", "列表文字预览", "退格不删建议条", "粘贴后移到最前",
+            "记录下显示可点的片段", "图片占用上限", "按类型清空", "卡片显示行数", "图片高度", "显示几张图片")
+            .forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onNodeWithTag("clipboard-live-preview").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card-text:130").performScrollTo().performClick()
         rule.onNodeWithText("上屏后自动关闭剪贴板").performScrollTo().performClick()
         rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals(true, prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false))
-        assertEquals(4, prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
+        assertEquals(130, prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
         assertFalse(prefs.getBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, true))
         assertFalse(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true))
-        System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotEmpty() }?.let { out ->
-            rule.onNodeWithTag("clipboard-live-preview").performScrollTo()
-            rule.waitForIdle()
-            val root = rule.activity.window.decorView
-            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-            rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
-            File(out).mkdirs()
-            File(out, "clipboard-panel-settings.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
     }
 
     /** 12-07：旧的「1 行」换成列表（#300 要的一条一行），其余旧值删掉；文字大小留着。 */
@@ -106,19 +98,18 @@ class ClipboardPanelSettingsTest {
         assertEquals(true, migrateClipboardDisplayPrefs(prefs))
     }
 
-    /** 用户 11-15：验证码、敏感内容、导出导入从「剪贴板与同步」挪到这一页；同步是插件，这里只有跳过去的入口。 */
-    @Test fun movedItemsAreHereAndSyncIsOneTapAway() {
-        var syncOpened = 0
+    /** 第二十七版：验证码、通知权限、导出导入保留；敏感内容、验证码外发、剪贴板同步入口全删。 */
+    @Test fun verificationAndExportImportStaySensitiveAndSyncAreGone() {
         rule.setContent {
             XimeTheme(darkTheme = false) {
-                ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}, onNavigateToSync = { syncOpened++ })
+                ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}, onNavigateToSync = {})
             }
         }
-        listOf("验证码自动获取", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
+        listOf("验证码自动获取", "通知读取权限", "导出剪贴板", "导入剪贴板").forEach {
             rule.onAllNodesWithText(it).onFirst().performScrollTo()
         }
-        rule.onNodeWithText("剪贴板同步").performScrollTo().performClick()
-        assertEquals(1, syncOpened)
+        listOf("记录密码等敏感内容", "验证码发到其他设备", "剪贴板同步")
+            .forEach { rule.onNodeWithText(it).assertDoesNotExist() }
     }
 
     /** 点击滑条选档位时，onValueChange 与 onValueChangeFinished 同一帧触发，onCommit 必须收到新档位而非旧值。 */
@@ -144,12 +135,11 @@ class ClipboardPanelSettingsTest {
         assertEquals(listOf(100), committed)
     }
 
-    /** 剪贴板文字大小原本为特大（150）时，点选标准（100）后应立即持久化，退出再进不再退回特大。 */
+    /** 剪贴板文字大小原本为特大（150）时，分段按钮点选标准（100）后应立即持久化。 */
     @Test fun textSizeTapSavesToPrefsFromExtraLarge() {
         prefs.edit().clear().putInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 150).commit()
         rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
-        rule.onNodeWithTag("clipboard-card-text").performScrollTo()
-            .performTouchInput { click(Offset(width * 0.04f, centerY)) }
+        rule.onNodeWithTag("clipboard-card-text:100").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(100, prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 150))
     }
@@ -170,16 +160,13 @@ class ClipboardPanelSettingsTest {
                 }
             }
         }
-        fun cardFontScale(): Float {
-            val results = mutableListOf<TextLayoutResult>()
-            val node = rule.onNodeWithTag("clipboard-card:text:1").fetchSemanticsNode()
-            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-            return results.first().layoutInput.density.fontScale
-        }
+        // 整卡是一个无障碍节点（标签=内容），子文本不再单独成节点；字号同步看卡片高度变化。
+        fun cardHeight(): Float =
+            rule.onNodeWithTag("clipboard-card:text:1").fetchSemanticsNode().boundsInRoot.height
         rule.waitForIdle()
-        assertEquals(1.5f, cardFontScale(), 0.01f)
+        val extraLarge = cardHeight()
         prefs.edit().putInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100).commit()
         rule.waitForIdle()
-        assertEquals(1.0f, cardFontScale(), 0.01f)
+        assertEquals(true, cardHeight() < extraLarge)
     }
 }

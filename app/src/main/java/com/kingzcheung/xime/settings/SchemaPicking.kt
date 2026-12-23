@@ -15,12 +15,10 @@ import kotlinx.coroutines.withContext
 object SchemaPicking {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** [installed] 是装着的方案（含关着的），[enabled] 是启用的方案 ID；只返回启用的（连同它们的组合）。 */
-    fun offered(installed: List<SchemaInfo>, enabled: Collection<String>): List<SchemaInfo> {
-        val installedIds = installed.map { it.schemaId }.toSet()
-        val ids = CyimeInputDefaults.withCompanions(enabled.filter { it in installedIds }.distinct(), installedIds).toSet() + enabled
-        return installed.filter { it.schemaId in ids }.distinctBy { it.schemaId }
-    }
+    /** [installed] 是装着的方案（含关着的），[enabled] 是启用的方案 ID；第二十七版只返回启用中的全拼/小鹤/英文单词。 */
+    fun offered(installed: List<SchemaInfo>, enabled: Collection<String>): List<SchemaInfo> =
+        installed.filter { it.schemaId in CyimeInputDefaults.allowedVisible && it.schemaId in enabled }
+            .distinctBy { it.schemaId }
 
     /**
      * 方案一行：只列在当前布局上真能打字的方案（设置页和键盘面板同一个函数）。
@@ -34,9 +32,10 @@ object SchemaPicking {
             .distinctBy { it.schemaId }
     }
 
-    /** 启用关着的方案：组合（如小鹤 14 键）连同它需要的双拼和 14 键一起启用，并打开方案的语言。读写文件，在 IO 线程调用。 */
+    /** 启用关着的方案：只认全拼/小鹤/英文单词，已删方案直接忽略。读写文件，在 IO 线程调用。 */
     fun enable(context: Context, schemaId: String) {
-        val needs = CyimeInputDefaults.companionNeeds(schemaId) ?: listOf(schemaId)
+        if (schemaId !in CyimeInputDefaults.allowedVisible) return
+        val needs = listOf(schemaId)
         val before = SchemaManager.getEnabledSchemas(context)
         InputModes.placeNewlyEnabledLast(context, SchemaManager.discoverSchemas(context).map { it.toSchemaInfo() }, before, needs)
         SchemaManager.setEnabledSchemas(context, (before + needs).distinct())
@@ -48,6 +47,7 @@ object SchemaPicking {
      * （走设置页同一条路 [ImeSchemaRequests]，键盘等准备好再换）。面板已经关了也照样做完。
      */
     fun enableAndPick(context: Context, schemaId: String, language: InputLanguage, onDone: (Boolean) -> Unit) {
+        if (schemaId !in CyimeInputDefaults.allowedVisible) { onDone(false); return }
         val app = context.applicationContext ?: context
         scope.launch {
             val ok = try {

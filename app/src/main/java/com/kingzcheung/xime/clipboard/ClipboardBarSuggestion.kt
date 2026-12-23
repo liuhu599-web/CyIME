@@ -3,14 +3,12 @@ package com.kingzcheung.xime.clipboard
 import android.content.Context
 
 /**
- * 「退格不删建议条」：**默认关 = 和以前一样**，退格先收起候选栏上的建议条。
- * 打开后才是 #929 那套：框里有字只删字、同音字优先、框空了才收条，验证码建议条改成常驻 10 秒。
+ * 「退格不删建议条」第二十七版入口删，固定原行为（旧默认值关）：退格先收起候选栏上的建议条，
+ * 验证码建议条时长照默认。旧值不再读，免得退格、候选、验证码条三处行为分不清状态。
  */
 internal const val CLIPBOARD_BAR_KEEP_ON_DELETE_KEY = "keep_bar_on_delete"
 
-internal fun clipboardBarKeepsOnDelete(context: Context): Boolean =
-    context.getSharedPreferences("clipboard_board", Context.MODE_PRIVATE)
-        .getBoolean(CLIPBOARD_BAR_KEEP_ON_DELETE_KEY, false)
+internal fun clipboardBarKeepsOnDelete(context: Context): Boolean = false
 
 /**
  * 「候选栏显示刚复制的内容」(用户 11-20 转来的反馈：最新复制的内容要能选不显示)。存在 clipboard_board 里，

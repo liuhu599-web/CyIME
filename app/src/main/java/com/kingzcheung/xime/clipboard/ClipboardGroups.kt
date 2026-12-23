@@ -85,16 +85,27 @@ sealed interface ClipboardTab {
     }
 }
 
-/** 全部 stays first. Settings and the board use the same order, including after hide / show. */
+/**
+ * 第二十七版：面板顶上只剩「全部」「收藏」两个标签。自带分类与自建分组标签全删，
+ * 原分组数据不删（成员标记照旧保留，算收藏，见下），只是不再单独成页。
+ */
 internal fun clipboardTabs(state: ClipboardGroupState): List<ClipboardTab> =
-    listOf(ClipboardTab.Category(ClipboardFilter.ALL)) + state.sortableTabs().filterNot {
-        it is ClipboardTab.Category && (it.filter in state.hidden ||
-            (it.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty()))
-    }
+    listOf(ClipboardTab.Category(ClipboardFilter.ALL), ClipboardTab.Category(ClipboardFilter.FAVORITES))
 
-internal fun clipboardMatches(card: ClipboardCard, tab: ClipboardTab, state: ClipboardGroupState): Boolean = when (tab) {
-    is ClipboardTab.Category -> if (tab.filter == ClipboardFilter.UNGROUPED) card.key !in state.members
-        else clipboardMatches(card, tab.filter)
+/**
+ * [pins] 是面板的固定标记（文字固定 + 图片固定）。
+ * 收藏 = 固定，或原分组里的，或常用语：已有收藏/分组标记一条不清，删分组入口不等于删收藏。
+ * 全部 = 所有记录，自动分类正则不再跑。
+ */
+internal fun clipboardMatches(card: ClipboardCard, tab: ClipboardTab, state: ClipboardGroupState,
+    pins: Set<String> = emptySet()): Boolean = when (tab) {
+    is ClipboardTab.Category -> when (tab.filter) {
+        ClipboardFilter.ALL -> true
+        ClipboardFilter.FAVORITES -> card.key in pins || card.key in state.members ||
+            (card is ClipboardCard.Text && card.item.isKept)
+        ClipboardFilter.UNGROUPED -> card.key !in state.members
+        else -> clipboardMatches(card, tab.filter)
+    }
     is ClipboardTab.Group -> state.members[card.key] == tab.group.id
 }
 

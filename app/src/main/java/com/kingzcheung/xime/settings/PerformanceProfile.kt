@@ -163,31 +163,18 @@ object PerformanceProfile {
 
     fun detectedTier(context: Context): PerformanceTier = PerformanceTiers.classify(DeviceCapabilityProbe.read(context))
 
-    /** 选“自动”：按本机配置套用对应档，并记住是自动选的、选的哪档。 */
-    fun applyAuto(context: Context): PerformanceTier {
-        val tier = detectedTier(context)
-        write(context, checkNotNull(presets[tier]))
-        turnOff(context, turnsOff.getValue(tier))
-        SettingsPreferences.getPrefsPublic(context).edit().putBoolean(KEY_AUTO, true).putString(KEY_AUTO_TIER, tier.name).apply()
-        return tier
-    }
-
     /**
-     * CPU 刚测完：还在「自动」、实测定出了档、和自动套上的那档不一样，就改套新的一档。
-     * 没选自动、改过任何一项（已经是自定义）、或分档线还没定，都不动。返回改成的档，没改返回 null。
+     * 第二十七版用户定：档位预设（自动/高/中/低）入口删、固定均衡，不再一点改多项。
+     * 残留调用（旧页面、按设备推荐流程）一律不动任何设置；均衡默认落在读取处：
+     * 没设过时语音二次校正空闲 5 分钟、语音模型空闲 10 分钟释放（见 SettingsPreferences 两个 getter），
+     * 页面上两组单选可单独改。按键动效/炫光等有各自设置页，不被预设连带改掉。
      */
-    fun onCpuMeasured(context: Context): PerformanceTier? {
-        if (!isAuto(context)) return null
-        val verdict = PerformanceTiers.explain(DeviceCapabilityProbe.read(context))
-        if (verdict.cpuTier == null) return null
-        return if (verdict.tier != autoTier(context)) applyAuto(context) else null
-    }
+    fun applyAuto(@Suppress("UNUSED_PARAMETER") context: Context): PerformanceTier = PerformanceTier.MEDIUM
 
-    fun applyPreset(context: Context, tier: PerformanceTier) {
-        write(context, checkNotNull(presets[tier]))
-        turnOff(context, turnsOff.getValue(tier))
-        SettingsPreferences.getPrefsPublic(context).edit().putBoolean(KEY_AUTO, false).apply()
-    }
+    /** CPU 测完不再改套档位（档位预设已删）；保留签名给残留调用。 */
+    fun onCpuMeasured(@Suppress("UNUSED_PARAMETER") context: Context): PerformanceTier? = null
+
+    fun applyPreset(@Suppress("UNUSED_PARAMETER") context: Context, @Suppress("UNUSED_PARAMETER") tier: PerformanceTier) = Unit
 
     /** 单项手动改动：写入后不再算“自动”，页面按值自动显示对应档或“自定义”。 */
     fun applyCustom(context: Context, settings: PerformanceSettings) {

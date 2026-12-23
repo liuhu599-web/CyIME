@@ -232,10 +232,11 @@ object StorageStats {
                 Category(
                     id = ID_PLUGINS,
                     title = "插件",
-                    description = "已安装的扩展插件，点此前往插件管理卸载",
+                    // 第二十七版插件已停用且管理页已删：旧文件不强制删，用户可在这里主动清理。
+                    description = "旧版插件文件，已停用不运行，可清理",
                     sizeBytes = pluginsSize,
-                    clearable = false,
-                    navigable = true,
+                    clearable = true,
+                    navigable = false,
                 ),
                 Category(
                     id = ID_MARKET_PACKAGES,
@@ -315,6 +316,11 @@ object StorageStats {
                 val internalOk = deleteContents(context.cacheDir)
                 val externalOk = context.externalCacheDir?.let(::deleteContents) ?: true
                 internalOk && externalOk
+            }
+            ID_PLUGINS -> {
+                val a = deleteContents(pluginsDir(context))
+                val b = deleteContents(pluginIconsDir(context))
+                a && b
             }
             ID_MARKET_PACKAGES -> clearMarketPackages(context)
             ID_SPEAKER -> deleteContents(speakerDir(context))

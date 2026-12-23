@@ -430,12 +430,9 @@ data class KeyboardInputPreferences(
     val slideStored: StoredCornerFields? get() = cornerSettings.slideStored
     /** 删除键上下滑清空、撤回的触发距离（dp）。 */
     val clearSwipeDistanceDp: Float get() = CLEAR_SWIPE_BASE_DP * normalizeClearSwipePercent(clearSwipePercent) / 100f
-    val effectiveSpaceHold: SpaceHoldAction get() = when (cursorGesture) {
-        CursorGestureMode.SPACE -> SpaceHoldAction.CURSOR
-        // 各键盘「键上滑动」开「移动光标」（cursorGesture=KEYBOARD）与「长按空格」互不排斥，直接照 spaceHold 执行。
-        CursorGestureMode.KEYBOARD -> spaceHold
-        CursorGestureMode.NONE -> spaceHold.takeUnless { it == SpaceHoldAction.CURSOR } ?: SpaceHoldAction.REPEAT
-    }
+    // 第二十七版：长按空格三选一删，固定按住说话松手上屏。存着的旧值（移动光标/连续空格）一律不算，
+    // 读屏空格本来就走 screenReaderSpace 固定语音，这里管没开读屏时长按空格那条路也一样是语音。
+    val effectiveSpaceHold: SpaceHoldAction get() = SpaceHoldAction.VOICE_TOGGLE
     /** 长按空格不再移动光标时，滑动移动光标改成哪种：键盘滑动；滑行输入锁着键盘滑动就关掉。 */
     val cursorGestureAfterLeavingSpace: CursorGestureMode get() =
         // 12-13 起「整个键盘滑动移光标」是各键盘「键上滑动」里的一项（[KeySlide.CURSOR]），不再跟着长按空格自动打开。
@@ -668,6 +665,16 @@ data class KeyboardInputPreferences(
             return readFlags(context, prefs, isDark, pause, languageHold, hold, numberRow).withStoredKeySlides(prefs)
                 .withStoredCornerModes(prefs)
                 .copy(reverseSymbolSwipe = readReverseSymbolSwipe(context, prefs))
+                // 第二十七版：左右滑移动光标删入口且强制关——各键盘 key_slide_* 里存着的 CURSOR 读出来就摘掉，
+                // 键盘上用的那份（forSlideKeyboard）再也开不出键盘滑动移光标；存盘时也按摘掉的写。
+                // 迁移换算（withLegacyFromSlides / migrateCornerModes）可能把 cursorGesture、删除键反向
+                // 按旧值写回来，出口处一并强制，读出来的这一份就是运行时用的这一份。
+                .let { it.copy(keySlides = SlideKeyboard.entries.fold(it.keySlides) { acc, kb ->
+                    acc.set(kb, acc[kb] - KeySlide.CURSOR) },
+                    spaceHold = SpaceHoldAction.VOICE_TOGGLE, cursorGesture = CursorGestureMode.NONE,
+                    bottomLiftCursor = false, voiceSwipeCancel = false, reverseDeleteSwipe = false,
+                    swipeDistanceDelete = false, clearAllWhileComposing = false,
+                    clearBeforeCursorOnly = false, clearSwipePercent = 100f) }
         }
 
         /**
@@ -742,11 +749,8 @@ data class KeyboardInputPreferences(
                 mergedLetters = flag("fourteen_letter_swipe", written.mergedLetters),
                 stroke = flag(STROKE_ASSIST_SLIDE_KEY, written.stroke),
                 handwriting = flag(KEYBOARD_HANDWRITING_KEY, written.handwriting),
-                cursor = when {
-                    cursorMode == CursorGestureMode.KEYBOARD.name -> true
-                    outside && cursorMode != null -> false
-                    else -> written.cursor
-                },
+                // 第二十七版：左右滑移动光标强制关，旧的 cursor_gesture_mode=KEYBOARD 不再把 CURSOR 换算回来。
+                cursor = false,
             )
         }
 
@@ -808,20 +812,21 @@ data class KeyboardInputPreferences(
                 sideSymbols = SideSymbolTarget.entries.mapNotNull { target ->
                     prefs.getString(target.prefKey, null)?.let { target.key to it }
                 }.toMap(),
-                spaceHold = hold,
-                cursorGesture = CursorGestureMode.entries.firstOrNull { it.name == prefs.getString("cursor_gesture_mode", null) }
-                    ?: if (hold == SpaceHoldAction.CURSOR) CursorGestureMode.SPACE else CursorGestureMode.NONE,
-                cursorStepDp = prefs.getFloat("cursor_step_dp", 10f).takeIf { it.isFinite() }?.coerceIn(6f, 24f) ?: 10f,
-                cursorSwipeLines = normalizeCursorSwipeLines(prefs.getFloat("cursor_swipe_lines", 1f)),
-                cursorHoldSeconds = normalizeCursorHoldSeconds(prefs.getFloat("cursor_hold_seconds", 0.2f)),
+                // 第二十七版强制值（「按键与手势」删组，旧值不算）：长按空格固定语音、滑动移光标关，
+                // 光标灵敏度/行数回默认、没开读屏时长按空格延迟固定 0.2 秒（读屏按住说话时长看 spaceVoiceHoldMs 三档）。
+                spaceHold = SpaceHoldAction.VOICE_TOGGLE,
+                cursorGesture = CursorGestureMode.NONE,
+                cursorStepDp = 10f,
+                cursorSwipeLines = 1f,
+                cursorHoldSeconds = 0.2f,
                 cursorStepHaptic = prefs.getBoolean("cursor_step_haptic", true),
                 cursorStepSound = prefs.getBoolean("cursor_step_sound", false),
-                bottomLiftCursor = prefs.getBoolean(BOTTOM_LIFT_CURSOR_KEY, false),
-                voiceSwipeCancel = prefs.getBoolean(VOICE_SWIPE_CANCEL_KEY, false),
+                bottomLiftCursor = false, // 第二十七版：底部留白滑动移光标删，强制关
+                voiceSwipeCancel = false, // 第二十七版：上滑取消删，强制关（防误滑取消整句）
                 edgeGestureExclusion = prefs.getBoolean(EDGE_GESTURE_EXCLUSION_KEY, false),
-                languageMenuHoldSeconds = normalizeLanguageMenuHoldSeconds(languageHold),
-                languageKeyImePicker = prefs.getBoolean(LANGUAGE_KEY_IME_PICKER_KEY, false),
-                symbolKeyHoldSeconds = normalizeSymbolKeyHoldSeconds(prefs.getFloat("symbol_key_hold_seconds", 1f)),
+                languageMenuHoldSeconds = 0.15f, // 第二十七版：长按语言键删入口，固定默认（读屏点按语言键轮换中英）
+                languageKeyImePicker = false, // 第二十七版：长按语言键弹系统输入法列表删，强制关
+                symbolKeyHoldSeconds = 1f, // 第二十七版：符号键变 Ctrl 时长删入口，固定默认 1 秒
                 candidateDragPercent = normalizeCandidateDragPercent(prefs.getFloat("t9_candidate_drag_percent", 50f)),
                 neighborCorrection = prefs.getBoolean("neighbor_correction", true),
                 t9TypingCorrection = prefs.getBoolean(T9_TYPING_CORRECTION_KEY, false),
@@ -830,18 +835,18 @@ data class KeyboardInputPreferences(
                 doublePinyinKeyHintsWithCorners = prefs.getBoolean(DOUBLE_PINYIN_KEY_HINTS_WITH_CORNERS_KEY, false),
                 swipeUpHints = SettingsPreferences.isSwipeUpHintsEnabled(context),
                 swipeDownHints = SettingsPreferences.isSwipeDownHintsEnabled(context),
-                doublePinyinSemicolonOnShift = prefs.getBoolean(DOUBLE_PINYIN_SEMICOLON_ON_SHIFT_KEY, false),
-                doublePinyinAuxCode = com.kingzcheung.xime.settings.SpellingPatches.AuxCode.of(
-                    prefs.getString(com.kingzcheung.xime.settings.SpellingPatches.AUX_CODE_KEY, null)) != null,
-                auxCodeEnabled = com.kingzcheung.xime.service.AuxCodeController.enabled(prefs),
-                auxCodeStroke = com.kingzcheung.xime.service.AuxCodeController.strokeEnabled(prefs),
-                auxCodeTone = com.kingzcheung.xime.service.AuxCodeController.toneEnabled(prefs),
-                auxCodeToneDigits = prefs.getBoolean(com.kingzcheung.xime.service.AuxCodeController.TONE_DIGITS_KEY, false),
-                auxCodeDirect = com.kingzcheung.xime.service.AuxCodeController.directEnabled(prefs),
-                auxCodeFullPinyinDirect = prefs.getBoolean(com.kingzcheung.xime.service.AuxCodeController.FULL_PINYIN_AUTO_KEY, false),
-                auxCodeSemicolon = com.kingzcheung.xime.service.AuxCodeController.semicolonEnabled(prefs),
-                auxCodeUppercase = prefs.getBoolean(com.kingzcheung.xime.service.AuxCodeController.UPPERCASE_KEY, false),
-                auxCodeShowChip = prefs.getBoolean(com.kingzcheung.xime.service.AuxCodeController.CHIP_KEY, false),
+                // 第二十七版：微软双拼 ing 上 Shift 与辅助码全删，旧存值强制关（分词键固定在 Z 旁）。
+                doublePinyinSemicolonOnShift = false,
+                doublePinyinAuxCode = false,
+                auxCodeEnabled = false,
+                auxCodeStroke = false,
+                auxCodeTone = false,
+                auxCodeToneDigits = false,
+                auxCodeDirect = false,
+                auxCodeFullPinyinDirect = false,
+                auxCodeSemicolon = false,
+                auxCodeUppercase = false,
+                auxCodeShowChip = false,
                 mixedInput = prefs.getBoolean(MIXED_INPUT_KEY, false),
                 rareCharacters = prefs.getBoolean(RARE_CHARACTERS_KEY, false),
                 japaneseKanji = splitFromRare(prefs, JAPANESE_KANJI_KEY),
@@ -871,13 +876,15 @@ data class KeyboardInputPreferences(
                         prefs.getFloat("symbol_long_press_seconds", 0.3f).let { if (it == 0.3f) 0.5f else it })),
                 longPressScalesAll = prefs.getBoolean(LONG_PRESS_SCALES_ALL_KEY, false),
                 reverseSymbolSwipe = prefs.getBoolean("reverse_symbol_swipe", false),
-                clearAllWhileComposing = prefs.getBoolean(CLEAR_ALL_WHILE_COMPOSING_KEY, false),
-                clearBeforeCursorOnly = prefs.getBoolean(CLEAR_BEFORE_CURSOR_ONLY_KEY, false),
-                swipeDistanceDelete = prefs.getBoolean(SWIPE_DISTANCE_DELETE_KEY, true),
-                deleteRepeatSpeed = com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.fromName(
-                    prefs.getString(com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.KEY, null)),
-                reverseDeleteSwipe = prefs.getBoolean(REVERSE_DELETE_SWIPE_KEY, false),
-                clearSwipePercent = normalizeClearSwipePercent(prefs.getFloat(CLEAR_SWIPE_PERCENT_KEY, 100f)),
+                // 第二十七版删除键组删入口、强制安全值：打字中清空只清拼音不清输入框、清空清整个框
+                // （工具栏「清除全部文字」照此）、左右滑动删除关、没开读屏的长按连删回标准档
+                // （读屏连删看 srDeleteRepeatMs 三档）、删除键不反向（下滑清空上滑撤回）、清空距离标准。
+                clearAllWhileComposing = false,
+                clearBeforeCursorOnly = false,
+                swipeDistanceDelete = false,
+                deleteRepeatSpeed = com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.DEFAULT,
+                reverseDeleteSwipe = false,
+                clearSwipePercent = 100f,
                 kanaDirectionHints = prefs.getBoolean("kana_direction_hints", false),
                 // 10.11 的默认关已写进旧键；v2 一次性恢复为开，之后用户手动关闭的保留。
                 flickDirectionDisc = prefs.getBoolean("flick_direction_disc_v2", true),
@@ -909,7 +916,9 @@ data class KeyboardInputPreferences(
                 spaceNameFade = prefs.getBoolean(SPACE_NAME_FADE_KEY, true),
                 blindTyping = prefs.getBoolean(BLIND_TYPING_KEY, false),
                 screenReaderTyping = prefs.getBoolean("screen_reader_typing", true),
-                spaceVoiceHoldMs = prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000),
+                // 按住空格说话时长三档 500/1000/1500（默认 1000）；旧滑杆值就近落档，平局取慢一档防误触。
+                spaceVoiceHoldMs = listOf(500, 1000, 1500).minWithOrNull(
+                    compareBy({ kotlin.math.abs(it - prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000)) }, { -it })) ?: 1000,
                 srToolbarDwellMs = prefs.getInt("sr_toolbar_dwell_ms", 300).takeIf { it in listOf(200, 300, 400) } ?: 300,
                 srDeleteRepeatMs = prefs.getInt("sr_delete_repeat_ms", 200).takeIf { it in listOf(100, 200, 300) } ?: 200,
                 uppercaseKeyLabels = prefs.getBoolean(UPPERCASE_KEY_LABELS_KEY, false),
@@ -938,17 +947,16 @@ data class KeyboardInputPreferences(
             .withLegacyFromSlides()
         if (settled != this) return settled.save(context)
         SettingsPreferences.getPrefsPublic(context).edit()
-            .also { editor -> SlideKeyboard.entries.forEach { editor.putString(it.prefKey, keySlides[it].encode()) } }
+            .also { editor -> SlideKeyboard.entries.forEach { editor.putString(it.prefKey, (keySlides[it] - KeySlide.CURSOR).encode()) } }
             .putBoolean(KeySlides.SETS_KEY, true)
-            .putString("space_hold_action", spaceHold.name)
-            // 「移动光标」是哪个键盘的键上滑动记在 key_slide_*；这里只存长按空格那一层（SPACE / NONE）
-            .putString("cursor_gesture_mode", (if (cursorGesture == CursorGestureMode.KEYBOARD)
-                (if (spaceHold == SpaceHoldAction.CURSOR) CursorGestureMode.SPACE else CursorGestureMode.NONE) else cursorGesture).name)
-            .putFloat("cursor_hold_seconds", normalizeCursorHoldSeconds(cursorHoldSeconds))
-            .putFloat("language_key_hold_seconds_v2", normalizeLanguageMenuHoldSeconds(languageMenuHoldSeconds))
-            .putFloat("language_key_hold_seconds", normalizeLanguageMenuHoldSeconds(languageMenuHoldSeconds))
-            .putBoolean(LANGUAGE_KEY_IME_PICKER_KEY, languageKeyImePicker)
-            .putFloat("symbol_key_hold_seconds", normalizeSymbolKeyHoldSeconds(symbolKeyHoldSeconds))
+            // 第二十七版强制值存盘也写死，免得别处 copy 旧值存回来又生效（读取处同样强制，双保险）。
+            .putString("space_hold_action", SpaceHoldAction.VOICE_TOGGLE.name)
+            .putString("cursor_gesture_mode", CursorGestureMode.NONE.name)
+            .putFloat("cursor_hold_seconds", 0.2f)
+            .putFloat("language_key_hold_seconds_v2", 0.15f)
+            .putFloat("language_key_hold_seconds", 0.15f)
+            .putBoolean(LANGUAGE_KEY_IME_PICKER_KEY, false)
+            .putFloat("symbol_key_hold_seconds", 1f)
             .putFloat("t9_candidate_drag_percent", normalizeCandidateDragPercent(candidateDragPercent))
             .putBoolean("neighbor_correction", neighborCorrection)
             .putBoolean(com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_LAYOUT_KEY, zhuyinAligned)
@@ -982,12 +990,13 @@ data class KeyboardInputPreferences(
             .putFloat("symbol_long_press_seconds_v2", normalizeSymbolLongPressSeconds(symbolLongPressSeconds))
             .putBoolean(LONG_PRESS_SCALES_ALL_KEY, longPressScalesAll)
             .putBoolean("reverse_symbol_swipe", reverseSymbolSwipe)
-            .putBoolean(CLEAR_ALL_WHILE_COMPOSING_KEY, clearAllWhileComposing)
-            .putBoolean(CLEAR_BEFORE_CURSOR_ONLY_KEY, clearBeforeCursorOnly)
-            .putBoolean(SWIPE_DISTANCE_DELETE_KEY, swipeDistanceDelete)
-            .putString(com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.KEY, deleteRepeatSpeed.name)
-            .putBoolean(REVERSE_DELETE_SWIPE_KEY, reverseDeleteSwipe)
-            .putFloat(CLEAR_SWIPE_PERCENT_KEY, normalizeClearSwipePercent(clearSwipePercent))
+            .putBoolean(CLEAR_ALL_WHILE_COMPOSING_KEY, false)
+            .putBoolean(CLEAR_BEFORE_CURSOR_ONLY_KEY, false)
+            .putBoolean(SWIPE_DISTANCE_DELETE_KEY, false)
+            .putString(com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.KEY,
+                com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.DEFAULT.name)
+            .putBoolean(REVERSE_DELETE_SWIPE_KEY, false)
+            .putFloat(CLEAR_SWIPE_PERCENT_KEY, 100f)
             .putBoolean("kana_direction_hints", kanaDirectionHints)
             .putBoolean("flick_direction_disc_v2", flickDirectionDisc)
             .putBoolean("flick_direction_disc", flickDirectionDisc)
@@ -1007,12 +1016,12 @@ data class KeyboardInputPreferences(
             .putBoolean(T9_MERGE_ZERO_ENTER_KEY, t9MergeZeroIntoEnter)
             .putBoolean(STROKE_MERGE_ZERO_ENTER_KEY, strokeMergeZeroIntoEnter)
             .putBoolean(T9_SPACE_UP_ZERO_KEY, t9SpaceSwipeUpZero)
-            .putFloat("cursor_step_dp", cursorStepDp.coerceIn(6f, 24f))
-            .putFloat("cursor_swipe_lines", normalizeCursorSwipeLines(cursorSwipeLines))
+            .putFloat("cursor_step_dp", 10f)
+            .putFloat("cursor_swipe_lines", 1f)
             .putBoolean("cursor_step_haptic", cursorStepHaptic)
             .putBoolean("cursor_step_sound", cursorStepSound)
-            .putBoolean(BOTTOM_LIFT_CURSOR_KEY, bottomLiftCursor)
-            .putBoolean(VOICE_SWIPE_CANCEL_KEY, voiceSwipeCancel)
+            .putBoolean(BOTTOM_LIFT_CURSOR_KEY, false)
+            .putBoolean(VOICE_SWIPE_CANCEL_KEY, false)
             .putBoolean(EDGE_GESTURE_EXCLUSION_KEY, edgeGestureExclusion)
             .putFloat("key_text_scale", keyTextScale.coerceIn(0.8f, 1.6f))
             .putFloat(CORNER_HINT_OPACITY_KEY, normalizeCornerHintOpacity(cornerHintOpacity))

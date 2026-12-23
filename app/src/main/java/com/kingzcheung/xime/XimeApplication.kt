@@ -148,27 +148,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
             PluginManager.PluginConfigStoreFactory { app, pluginId ->
                 PluginConfigStoreImpl(app, pluginId)
             }
-        PluginManager.wsHostApiFactory = { pluginId ->
-            com.kingzcheung.xime.plugin.ws.WsHostApiImpl(this, pluginId)
-        }
-        PluginManager.httpHostApiFactory = { pluginId ->
-            com.kingzcheung.xime.plugin.http.HttpHostApiImpl(this, pluginId)
-        }
-        PluginManager.sseHostApiFactory = { pluginId ->
-            com.kingzcheung.xime.plugin.http.SseHostApiImpl(this, pluginId)
-        }
-        PluginManager.cryptoHostApiFactory = {
-            com.kingzcheung.xime.plugin.crypto.CryptoHostApiImpl()
-        }
-        PluginManager.quickSendHostApiFactory = { _ ->
-            com.kingzcheung.xime.plugin.QuickSendHostApiImpl()
-        }
-        PluginManager.clipboardHostApiFactory = { _ ->
-            com.kingzcheung.xime.plugin.ClipboardHostApiImpl(this)
-        }
-        PluginManager.offlineTranslateHostApiFactory = { _ ->
-            com.kingzcheung.xime.translate.OfflineTranslateHostApiImpl(this)
-        }
+        // 第二十七版纵深防御：不再注入 ws/http/sse/crypto/quickSend/剪贴板/离线翻译 HostApi 工厂。
+        // 插件本就不加载（生命周期早返回）；即使那层被误改，Lua 也拿不到网络和剪贴板全文接口。
+        // PluginManager.initialize 保留：多处未判 isInitialized 直接查已装列表，不初始化会崩。
         com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this)
         PluginManager.initialize(this) {
             // 第二十六版插件/字幕已删：不安装、不加载插件。

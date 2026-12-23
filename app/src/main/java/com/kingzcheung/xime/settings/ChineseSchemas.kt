@@ -147,7 +147,8 @@ object ChineseSchemas {
     private fun addDoublePinyinDefaults(context: Context, enabled: List<String>): List<String> {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         if (prefs.getBoolean(DOUBLE_PINYIN_ADDED, false) || !prefs.getBoolean(ADDED, false)) return enabled
-        val guideWillAsk = !com.kingzcheung.xime.BuildConfig.ELDER && !com.kingzcheung.xime.model.SetupGuide.isShown(context)
+        // 第二十七版首次引导整页跳过，不再问双拼方案：小鹤直接补进方案栏。
+        val guideWillAsk = false
         if (!CyimeInputDefaults.addsDoublePinyinToBar(isFreshInstall(context), guideWillAsk)) {
             prefs.edit().putBoolean(DOUBLE_PINYIN_ADDED, true).apply()
             return enabled
@@ -170,12 +171,13 @@ object ChineseSchemas {
         if (!available.containsAll(CyimeInputDefaults.recommended)) return normalized
         if (prefs.getBoolean(ADDED, false)) {
             // Persist canonical IDs too: a stale custom.yaml patch otherwise overrides default.yaml at deploy time.
-            val repaired = CyimeInputDefaults.withCompanions(
+            // 第二十七版：旧启用列表里的已删方案已由 canonicalIds 迁移/丢弃，全拼与小鹤恒补齐。
+            val repaired = CyimeInputDefaults.withRequiredChinese(
                 normalized.ifEmpty { CyimeInputDefaults.recommended.filter { it in available } }, available)
             if (repaired != enabled) SchemaManager.setEnabledSchemas(context, repaired)
             return repaired
         }
-        val updated = CyimeInputDefaults.withCompanions((normalized +
+        val updated = CyimeInputDefaults.withRequiredChinese((normalized +
             CyimeInputDefaults.firstDefaults(isFreshInstall(context)).filter { it in available }).distinct(), available)
         if (updated != enabled) SchemaManager.setEnabledSchemas(context, updated)
         val current = SettingsPreferences.getCurrentSchema(context)
@@ -192,13 +194,9 @@ object ChineseSchemas {
         info.firstInstallTime == info.lastUpdateTime
     }.getOrDefault(false)
 
-    fun displayName(id: String, original: String): String = CustomKeyboardLayouts.find(id)?.name ?: when (id) {
-        "rime_ice" -> "中文26键"
-        QwjrtkLayout.ID -> "QWJRTK（双拇指）"
-        Cyletix10Layout.ID -> "Cyletix10（实验）"
-        "pinyin_simp" -> "旧版简体拼音"
-        "t9_pinyin", "t9" -> "中文九键"
-        "pinyin_14jian" -> "中文14键"
+    fun displayName(id: String, original: String): String = when (id) {
+        "rime_ice" -> "全拼"
+        "double_pinyin_flypy" -> "小鹤双拼"
         else -> original
     }
 }

@@ -33,6 +33,10 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
     init { refresh() }
 
     fun refresh() {
+        // 第二十七版插件市场已删（路由已删）：残留实例化也不列目录、不拉远程。
+        state.update { it.copy(plugins = emptyList(), refreshing = false, message = "插件已停用") }
+        return
+        @Suppress("UNREACHABLE_CODE")
         if (state.value.refreshing) return
         state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
@@ -70,6 +74,10 @@ class PluginMarketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun install(item: MarketPluginItem, version: PluginVersion) {
+        @Suppress("UNUSED_EXPRESSION") item; @Suppress("UNUSED_EXPRESSION") version
+        state.update { it.copy(installing = null, message = "插件已停用，不再安装插件包") }
+        return
+        @Suppress("UNREACHABLE_CODE")
         if (state.value.installing != null || !item.compatible) return
         state.update { it.copy(installing = item.plugin.id) }
         viewModelScope.launch {

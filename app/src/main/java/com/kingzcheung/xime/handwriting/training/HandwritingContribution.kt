@@ -203,6 +203,7 @@ object HandwritingContribution {
      * 服务器收不了的条目（[Limits]）不放进请求，记下 id 留着，不再让一条卡住后面所有的；接收端放宽后下次补传。
      */
     fun upload(context: Context, samples: File, appVersion: String): UploadResult {
+        check(com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) { "联网开关关着，先打开联网开关再上传" }
         check(uploadAvailable()) { "还不能上传" }
         check(consented(context)) { "还没同意" }
         val lines = if (samples.isFile) samples.readLines(Charsets.UTF_8).filter { it.isNotBlank() } else emptyList()

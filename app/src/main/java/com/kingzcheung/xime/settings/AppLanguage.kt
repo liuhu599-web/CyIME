@@ -44,17 +44,27 @@ object AppLanguages {
     /** 这台设备能不能在应用里单独选语言（Android 13 起）。 */
     val supported: Boolean get() = AndroidPlatform.perAppLanguage
 
-    fun current(context: Context): AppLanguage {
-        if (!supported) return AppLanguage.SYSTEM
-        val locales = context.getSystemService(LocaleManager::class.java)?.applicationLocales ?: return AppLanguage.SYSTEM
-        return if (locales.isEmpty) AppLanguage.SYSTEM else AppLanguage.fromTag(locales[0].toLanguageTag())
+    /**
+     * 第二十七版用户定：「界面语言」选择入口删，固定简体中文。读取处一律报简体，
+     * 旧值切过英文/繁体/日语/跟随系统都不再算数；系统语言本身不动，只强制应用内语言为 zh。
+     */
+    fun current(@Suppress("UNUSED_PARAMETER") context: Context): AppLanguage = AppLanguage.SIMPLIFIED_CHINESE
+
+    /** 残留调用选什么都只写简体中文，不再能切走。 */
+    fun set(context: Context, @Suppress("UNUSED_PARAMETER") language: AppLanguage) {
+        enforceSimplifiedChinese(context)
     }
 
-    /** 选了就由系统换语言、重建界面；选「跟随系统」清掉应用自己的语言。 */
-    fun set(context: Context, language: AppLanguage) {
+    /**
+     * 把系统保存的应用语言纠回 zh-CN（旧值已切英文时升级后界面回中文）。
+     * 已经是 zh-CN 就什么都不做，不反复触发界面重建；Android 12 及更早没有应用语言机制，
+     * 界面文字靠 UiTexts 不再套英文表，stringResource 仍跟随系统（底层跟随机制不破坏）。
+     */
+    fun enforceSimplifiedChinese(context: Context) {
         if (!supported) return
         val manager = context.getSystemService(LocaleManager::class.java) ?: return
-        manager.applicationLocales = if (language == AppLanguage.SYSTEM) LocaleList.getEmptyLocaleList()
-            else LocaleList.forLanguageTags(language.tag)
+        val locales = manager.applicationLocales
+        if (!locales.isEmpty && locales[0].toLanguageTag() == AppLanguage.SIMPLIFIED_CHINESE.tag) return
+        manager.applicationLocales = LocaleList.forLanguageTags(AppLanguage.SIMPLIFIED_CHINESE.tag)
     }
 }

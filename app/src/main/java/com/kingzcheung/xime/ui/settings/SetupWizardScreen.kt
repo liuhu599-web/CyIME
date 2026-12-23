@@ -135,7 +135,6 @@ private fun openImeSettings(context: Context) {
 @Composable
 fun SetupWizardScreen(
     visible: Boolean = true,
-    onNavigateToSchemaSettings: () -> Unit,
     onCompleted: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -197,9 +196,9 @@ fun SetupWizardScreen(
                 }
                 // 用方案文件里的名字（小鹤双拼等），和「语言与方案」页一致；读不到才退回内置名或 ID。
                 val names = SchemaManager.discoverSchemas(context).associate { it.schemaId to it.name }
-                // 双拼的 14 键版本是组合配置（双拼 × 14 键），不单独列一项。
-                SchemaManager.getEnabledSchemas(context).filterNot(com.kingzcheung.xime.settings.CyimeInputDefaults::isCompanion).map { id ->
-                    names[id] ?: DoublePinyinScheme.BUILTINS.firstOrNull { it.id == id }?.name ?: ChineseSchemas.displayName(id, id)
+                // 第二十七版启用列表只有全拼/小鹤（及英文单词），名字统一念全拼/小鹤双拼。
+                SchemaManager.getEnabledSchemas(context).map { id ->
+                    ChineseSchemas.displayName(id, names[id] ?: id)
                 }
             }
             preparationDetail = null
@@ -250,7 +249,6 @@ fun SetupWizardScreen(
         onExportLog = { exportPreparationLog(context) },
         onRestart = { restartForPreparation(context) },
         onEnable = { visitedSystemSettings = true; openImeSettings(context) },
-        onSchemas = onNavigateToSchemaSettings,
         onRetry = { attempt++ },
         onSwitch = {
             visitedSystemSettings = true
@@ -283,7 +281,6 @@ internal fun showSkipDetection(visitedSystemSettings: Boolean, status: SetupStat
 internal fun SetupWizardContent(
     status: SetupStatus,
     onEnable: () -> Unit,
-    onSchemas: () -> Unit,
     onRetry: () -> Unit,
     onSwitch: () -> Unit,
     onFinish: () -> Unit,
@@ -339,10 +336,9 @@ internal fun SetupWizardContent(
                     }
                     else -> Text(status.schemas.joinToString(" · "))
                 }
-                // 老人包不出下一页（按设备推荐配置）。
-                if (!com.kingzcheung.xime.BuildConfig.ELDER) Text("用全拼、双拼还是五笔，26 键、14 键还是九键，完成后下一页会问你。",
+                // 第二十七版中文固定全拼+小鹤双拼，不再问打法/键盘，也没有选择其他方案入口。
+                Text("中文只留全拼和小鹤双拼，完成后在「语言与方案」里切换。",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onSchemas, enabled = !status.preparing) { Text("选择其他方案(可选)") }
             }
             SetupCard(3, "切换到 CyIME", status.imeEnabled && status.imeSelected,
                 if (status.imeEnabled && status.imeSelected) "已切换" else "待切换") {

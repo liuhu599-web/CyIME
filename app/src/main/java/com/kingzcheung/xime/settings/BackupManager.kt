@@ -26,7 +26,7 @@ import java.util.zip.ZipOutputStream
  *   同一份备份恢复几次不会重复加（[com.kingzcheung.xime.stats.TypingStats.restoreBackup]）；旧版恢复会跳过
  * - 包根的 rime 文件：`*.custom.yaml`、自定义布局方案、themes/ 背景图；
  *   勾选个人数据时另含 userdb（自造词与调频）、自定义短语与个人词库
- * - v1 的插件条目（plugin_configs/、plugins.xml、plugins/）仍可恢复，本地备份不再生成
+ * - v1 的插件条目（plugin_configs/、plugins.xml、plugins/）第二十七版起恢复时跳过不落盘，本地备份也不生成
  * - 以后的版本换了前缀和几个名字（[NewerBackupNames]）：读备份包的地方都先经过 [incomingEntry]，那样的备份包这一版也恢复得了
  *
  * 恢复走 [BackupRestoreTransaction]：先完整校验再落盘，失败回滚。

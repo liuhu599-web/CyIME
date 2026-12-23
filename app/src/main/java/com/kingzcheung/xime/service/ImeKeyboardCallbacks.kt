@@ -315,6 +315,10 @@ internal fun rememberImeKeyboardCallbacks(
                 imm.showInputMethodPicker()
             },
             onToolbarEditingAction = { action -> service.schemaController.handleToolbarEditingAction(action) },
+            editPanel = com.kingzcheung.xime.ui.keyboard.EditPanelCallbacks(
+                state = service.schemaController.editPanelState,
+                onRefreshState = { service.schemaController.refreshEditPanelState() },
+            ),
             onCommitImage = { imagePath ->
                 val success = service.textCommit.commitImage(imagePath)
                 if (!success) {

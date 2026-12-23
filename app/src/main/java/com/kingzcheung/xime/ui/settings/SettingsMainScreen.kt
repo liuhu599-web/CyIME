@@ -132,7 +132,6 @@ fun SettingsMainContent(
         topBar = {
             MediumTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
-                actions = { TypingStatsTitleEntry { onNavigateToRoute(SettingsRoutes.TypingStats) } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
@@ -213,9 +212,9 @@ fun SettingsMainContent(
             }
             if (searchQuery.isNotBlank()) item {
                 SettingsSearchResults(searchQuery) { entry ->
-                    if (entry.target == SEARCH_TARGET_CUSTOM_LAYOUT) {
-                        context.startActivity(Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java))
-                    } else if (isKeyEditorTarget(entry.target)) openKeyEditorTarget(context, entry.target)
+                    // 第二十七版布局管理已删（布局固定 26 键）：旧搜索词条点了不进，索引待父级统一清。
+                    if (isBlockedSettingsRoute(entry.target)) Unit
+                    else if (isKeyEditorTarget(entry.target)) openKeyEditorTarget(context, entry.target)
                     else onNavigateToRoute(entry.target)
                 }
             }
@@ -352,13 +351,7 @@ fun SettingsMainContent(
                             SettingsPreferences.setSttEnabled(context, enabled)
                         }
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    // 读屏版：手写已删，设置里不再放手写入口。
-                    TypingStatsSmartRow { onNavigateToRoute(SettingsRoutes.TypingStats) }
+                    // 读屏版：手写已删、打字统计删（视觉统计、还记数据），设置里不再放这两行。
                 })
             }
 
@@ -376,18 +369,7 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
-                    SettingsItem(
-                        icon = Icons.TwoTone.Storefront,
-                        title = stringResource(R.string.item_extensions_title), searchKey = "扩展",
-                        subtitle = stringResource(R.string.item_extensions_summary),
-                        onClick = onNavigateToMarket,
-                        showArrow = true
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                    // 读屏版：扩展（方案/插件市场）入口删，插件已封死、方案固定全拼+小鹤，模型下载在语音转文本页。
                     // 读屏版去掉「按设备推荐配置」入口（第八版用户定）：配置固定，免得误点改乱设置。
                     // 备份、性能与省电、界面语言收进「其他设置」（11-02「系统塞得太多了」）。
                     SettingsItem(

@@ -9,8 +9,8 @@ object SettingsPreferences {
     fun setSmsCodeEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("sms_code_enabled", enabled).apply()
     }
-    /** 验证码发到已配对的电脑、手机、平板（默认关）。 */
-    fun isSmsCodeSyncEnabled(context: Context): Boolean = getPrefs(context).getBoolean("sms_code_sync_enabled", false)
+    /** 第二十七版：「验证码发到其他设备」入口删（剪贴板同步已删），旧值强制关，验证码不出本机。 */
+    fun isSmsCodeSyncEnabled(context: Context): Boolean = false
     fun setSmsCodeSyncEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("sms_code_sync_enabled", enabled).apply()
     }
@@ -225,7 +225,8 @@ object SettingsPreferences {
     const val KEY_SPLIT_KEYBOARD = "split_keyboard_enabled"
 
     /** 完整键盘为默认；仅用户在调节界面选择后启用26键分体。 */
-    fun isSplitKeyboardEnabled(context: Context): Boolean = getPrefs(context).getBoolean(KEY_SPLIT_KEYBOARD, false)
+    // 第二十七版：分体键盘入口删（视觉布局），旧值强制关，免得横屏键盘裂成两半摸不准。
+    fun isSplitKeyboardEnabled(context: Context): Boolean = false
 
     fun setSplitKeyboardEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SPLIT_KEYBOARD, enabled).apply()
@@ -307,7 +308,8 @@ object SettingsPreferences {
      * 键和顺序在「按键符号 → 数字行」里改（10-31 用户反馈：平板想要一排数字、数字键位置能自己排）。
      * 键盘总高度不变，五排分高度；注音（大千）首排本身就是数字位，不加。
      */
-    fun isNumberRowEnabled(context: Context): Boolean = getPrefs(context).getBoolean(KEY_NUMBER_ROW, false)
+    // 第二十七版：数字行入口删，旧值强制关，免得字母上方多一排改变摸键行数。
+    fun isNumberRowEnabled(context: Context): Boolean = false
 
     fun setNumberRowEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_NUMBER_ROW, enabled).apply()
@@ -603,8 +605,8 @@ object SettingsPreferences {
      */
     private const val KEY_CLIPBOARD_SENSITIVE_CAPTURE = "clipboard_sensitive_capture"
 
-    fun isClipboardSensitiveCaptureEnabled(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_CLIPBOARD_SENSITIVE_CAPTURE, false)
+    // 第二十七版：「记录密码等敏感内容」入口删，旧值强制关，敏感内容一律不记录。
+    fun isClipboardSensitiveCaptureEnabled(context: Context): Boolean = false
 
     fun setClipboardSensitiveCaptureEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_SENSITIVE_CAPTURE, enabled).apply()
@@ -774,15 +776,8 @@ object SettingsPreferences {
         edit.apply()
     }
 
-    fun candidateCommentMode(context: Context): CandidateCommentMode {
-        val prefs = getPrefs(context)
-        val stored = prefs.getString(KEY_CANDIDATE_COMMENT_MODE, null)
-        CandidateCommentMode.entries.firstOrNull { it.name == stored }?.let { return it }
-        // Existing explicit ON means ON, never silently reinterpret it as AUTO.
-        return if (prefs.contains(KEY_SHOW_CANDIDATE_COMMENTS)) {
-            if (prefs.getBoolean(KEY_SHOW_CANDIDATE_COMMENTS, true)) CandidateCommentMode.SHOW else CandidateCommentMode.HIDE
-        } else CandidateCommentMode.AUTO
-    }
+    // 第二十七版：候选注释整组删（视觉标注），旧值强制隐藏，也不再触发释义/辅助码词典下载。候选组词解释是另一条路，不受影响。
+    fun candidateCommentMode(context: Context): CandidateCommentMode = CandidateCommentMode.HIDE
 
     fun setCandidateCommentMode(context: Context, mode: CandidateCommentMode) {
         getPrefs(context).edit().putString(KEY_CANDIDATE_COMMENT_MODE, mode.name)
@@ -826,8 +821,8 @@ object SettingsPreferences {
      * 首选上按住拖选一段改局部。默认开（11-24 他先说默认关，当晚改成「局部修改开开默认打开 你只能在6个字以上生效」），
      * 只在首选满 5 个字时接拖选（11-26 从超过 6 个字放宽），按住不拖照旧出调词频、固定、删除的卡片；关着时长按首选和别的候选一样。
      */
-    fun isSentenceDragEdit(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_SENTENCE_DRAG_EDIT, true)
+    // 第二十七版：拖选长句入口删（拖动手势，摸选候选时易误触），旧值强制关。
+    fun isSentenceDragEdit(context: Context): Boolean = false
 
     fun setSentenceDragEdit(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SENTENCE_DRAG_EDIT, enabled).apply()
@@ -867,15 +862,8 @@ object SettingsPreferences {
         setCandidateRightKey(context, if (closes) CandidateRightKey.CLOSE else CandidateRightKey.EXPAND)
 
     /** 候选栏三种用法，见 [CandidateRightKey]。 */
-    fun candidateRightKey(context: Context): CandidateRightKey {
-        val prefs = getPrefs(context)
-        if (!prefs.getBoolean(KEY_CANDIDATE_SWIPE_EXPAND, false)) return CandidateRightKey.EXPAND
-        return when {
-            prefs.getBoolean(KEY_CANDIDATE_CLOSE_ON_RIGHT, false) -> CandidateRightKey.CLOSE
-            prefs.getBoolean(KEY_CANDIDATE_RIGHT_HIDES, false) -> CandidateRightKey.HIDE
-            else -> CandidateRightKey.EXPAND
-        }
-    }
+    // 第二十七版：候选栏右键用法三选一删、左右滑早已强制关，右键固定默认（展开/收起），旧值不读。
+    fun candidateRightKey(context: Context): CandidateRightKey = CandidateRightKey.EXPAND
 
     /**
      * 选候选栏用法：「收键盘」「经典」右边不放 ▾/▴，只能靠滑展开，所以把「左右滑展开候选」打开，
@@ -951,7 +939,7 @@ object SettingsPreferences {
         // 双写标记已置：本地值是新版本写入的最新方案，进程重建后 rime 未初始化也能恢复
         if (prefs.getBoolean(KEY_CURRENT_SCHEMA_DUAL, false)) {
             val local = prefs.getString(KEY_CURRENT_SCHEMA, null)
-            if (!local.isNullOrBlank()) return local
+            if (!local.isNullOrBlank()) return migrateStoredSchema(context, local)
         }
         // 未双写（旧版本升级/首次）：rime user.yaml 为权威，本地仅作迁移兜底
         val fromRime = try {
@@ -968,25 +956,38 @@ object SettingsPreferences {
                 .putString(KEY_CURRENT_SCHEMA, fromRime)
                 .putBoolean(KEY_CURRENT_SCHEMA_DUAL, true)
                 .apply()
-            return fromRime
+            return migrateStoredSchema(context, fromRime)
         }
         val legacy = prefs.getString(KEY_CURRENT_SCHEMA, null)
-        if (!legacy.isNullOrBlank()) return legacy
+        if (!legacy.isNullOrBlank()) return migrateStoredSchema(context, legacy)
         return "rime_ice"
     }
 
+    /**
+     * 第二十七版：存着的当前方案若是已删方案（其他双拼/九键/五笔/日语等），读取时迁移到全拼
+     * （小鹤的 14 键/九键版回到小鹤 26 键），并写回本地与引擎，避免选了没键盘。见 [CyimeInputDefaults.migrateSchemaId]。
+     */
+    private fun migrateStoredSchema(context: Context, stored: String): String {
+        val migrated = CyimeInputDefaults.migrateSchemaId(stored)
+        if (migrated != stored) setCurrentSchema(context, migrated)
+        return migrated
+    }
+
     fun setCurrentSchema(context: Context, schemaId: String, language: InputLanguage = InputLanguage.forSchema(schemaId)) {
-        InputModes.rememberMode(context, schemaId, language)
+        // 已删方案一律不落盘：迁移后再存，语言按迁移后的方案算。
+        val migrated = CyimeInputDefaults.migrateSchemaId(schemaId)
+        val effectiveLanguage = if (migrated != schemaId) InputLanguage.forSchema(migrated) else language
+        InputModes.rememberMode(context, migrated, effectiveLanguage)
         // 双写：SharedPreferences 保证进程重建后不依赖 rime 即可恢复，
         // librime user.yaml 保持引擎侧状态一致（switchSchema 后由 librime 持久化）
         getPrefs(context).edit()
-            .putString(KEY_CURRENT_SCHEMA, schemaId)
+            .putString(KEY_CURRENT_SCHEMA, migrated)
             .putBoolean(KEY_CURRENT_SCHEMA_DUAL, true)
             .apply()
         try {
             if (com.kingzcheung.xime.rime.RimeEngine.isInitialized()) {
                 com.kingzcheung.xime.rime.RimeEngine.getInstance()
-                    .setUserConfigString("var/previously_selected_schema", schemaId)
+                    .setUserConfigString("var/previously_selected_schema", migrated)
             }
         } catch (_: Throwable) {
         }
@@ -1033,9 +1034,8 @@ object SettingsPreferences {
     }
 
     /** 启动广告彩蛋（「关于 CyIME」）：开着时每次打开设置先放一页假广告。默认关。 */
-    fun isLaunchAdEggEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_LAUNCH_AD_EGG, false)
-    }
+    // 第二十七版：开屏广告入口删（视觉彩蛋），旧值强制关。
+    fun isLaunchAdEggEnabled(context: Context): Boolean = false
 
     fun setLaunchAdEggEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_LAUNCH_AD_EGG, enabled).apply()
@@ -1267,13 +1267,14 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_CHINESE_PREDICTION, enabled).apply()
     }
 
-    fun isDirectWordCompletionEnabled(context: Context): Boolean {
-        val prefs = getPrefs(context)
-        if (prefs.contains(KEY_DIRECT_COMPLETION)) return prefs.getBoolean(KEY_DIRECT_COMPLETION, true)
-        // The old master switch, and the optional #712 preference in builds which had it.
-        return prefs.getBoolean(KEY_SMART_PREDICTION_ENABLED, true) &&
-            prefs.getBoolean("english_completion_enabled", true)
-    }
+    /**
+     * 第二十七版用户定：「英文补全建议」入口删（智能联想页与英文输入页都不再出现），旧值强制关。
+     * 英文基础打字照常（字母直接上屏）；@邮箱后缀走 EmailSuffixes 独立路径，不受影响；
+     * 「拼错时给正确的词」「单独的 i 改成 I」「英文出短语」在补全关着时仍按各自开关走
+     * （ImeKeyRouter.requestEnglishCompletions 的 spelling/capitalI/phrases 分支）。
+     * 中文上屏联想是 isSmartPredictionEnabled，另一条路，不动。
+     */
+    fun isDirectWordCompletionEnabled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
 
     fun setDirectWordCompletionEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_DIRECT_COMPLETION, enabled).apply()
@@ -1310,24 +1311,21 @@ object SettingsPreferences {
      * 并删掉旧键，之后只看这一项。没开过旧项的人不受影响，默认值不变。
      */
     fun isDeleteSkipsAssociation(context: Context): Boolean {
-        val prefs = getPrefs(context)
-        if (prefs.contains(KEY_CLEAR_SWIPE_SKIPS_ASSOCIATION)) {
-            val oldOn = prefs.getBoolean(KEY_CLEAR_SWIPE_SKIPS_ASSOCIATION, false)
-            val edit = prefs.edit().remove(KEY_CLEAR_SWIPE_SKIPS_ASSOCIATION)
-            if (oldOn) edit.putBoolean(KEY_DELETE_SKIPS_ASSOCIATION, true)
-            edit.apply()
-            if (oldOn) return true
-        }
-        return prefs.getBoolean(KEY_DELETE_SKIPS_ASSOCIATION, false)
+        // 第二十七版：「退格直接删字」删入口、强制关。读屏既定规格本就是有候选/联想先清候选
+        // （ImeKeyRouter 读屏分支不受此开关影响），关着时没开读屏也照此：第一下先收联想、第二下删字，
+        // 滑动清空同理。旧值（含更早的「滑动清空时跳过联想」）一律不算。
+        return false
     }
 
     fun setDeleteSkipsAssociation(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_DELETE_SKIPS_ASSOCIATION, enabled).apply()
     }
 
-    /** 默认关。只为单次删字短暂提供其它同音字，不拦截退格。 */
-    fun isDeleteRecovery(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_DELETE_RECOVERY, false)
+    /**
+     * 第二十七版：「删字后给同音字」删入口、强制关。删一字就冒一组同音候选，读屏下一下删除
+     * 会先清这组候选而不是接着删字，和既定删除规格打架；旧值一律不算。
+     */
+    fun isDeleteRecovery(context: Context): Boolean = false
 
     fun setDeleteRecovery(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_DELETE_RECOVERY, enabled).apply()
@@ -1430,18 +1428,15 @@ object SettingsPreferences {
 
     /**
      * 语音内存阶梯（0 = 永不释放）：空闲这么多分钟后只卸掉 SenseVoice 第二遍，保留 Paraformer。
-     * 没设过时沿用旧“保持常驻”开关的效果，升级后行为不变。
+     * 第二十七版档位预设删、固定均衡：没设过时默认 5 分钟（原中配值），不再沿用旧“保持常驻”
+     * 开关推导永不、也不再默认 1 分钟；性能页单选存过的值照旧读（选了永不/1 分钟的人不被偷偷改）。
      */
-    fun getSttRefinerIdleMinutes(context: Context): Int {
-        val prefs = getPrefs(context)
-        return prefs.getInt(KEY_STT_REFINER_IDLE_MINUTES, if (prefs.getBoolean(KEY_STT_KEEP_ENGINE_ALIVE, false)) 0 else 1)
-    }
+    fun getSttRefinerIdleMinutes(context: Context): Int =
+        getPrefs(context).getInt(KEY_STT_REFINER_IDLE_MINUTES, 5)
 
-    /** 空闲这么多分钟后释放全部语音模型（0 = 常驻）。 */
-    fun getSttEngineIdleMinutes(context: Context): Int {
-        val prefs = getPrefs(context)
-        return prefs.getInt(KEY_STT_ENGINE_IDLE_MINUTES, if (prefs.getBoolean(KEY_STT_KEEP_ENGINE_ALIVE, false)) 0 else 1)
-    }
+    /** 空闲这么多分钟后释放全部语音模型（0 = 常驻）。没设过时均衡默认 10 分钟（原中配值）。 */
+    fun getSttEngineIdleMinutes(context: Context): Int =
+        getPrefs(context).getInt(KEY_STT_ENGINE_IDLE_MINUTES, 10)
 
     fun setSttIdleLadder(context: Context, refinerMinutes: Int, engineMinutes: Int) {
         getPrefs(context).edit().putInt(KEY_STT_REFINER_IDLE_MINUTES, refinerMinutes.coerceAtLeast(0))
@@ -2184,9 +2179,9 @@ object SettingsPreferences {
     const val KEY_CLIPBOARD_SYNC_ENABLED = "clipboard_sync_enabled"
     const val KEY_CLIPBOARD_SYNC_PLUGIN_ID = "clipboard_sync_plugin_id"
 
-    fun isClipboardSyncEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_CLIPBOARD_SYNC_ENABLED, false)
-    }
+    // 第二十七版：剪贴板同步入口及子项全删，旧值强制关，同步引擎（电脑/网盘/插件）不再启动。
+    // WebDAV 账号与云端备份不读这个值，不受影响。
+    fun isClipboardSyncEnabled(context: Context): Boolean = false
 
     fun setClipboardSyncEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_SYNC_ENABLED, enabled).apply()

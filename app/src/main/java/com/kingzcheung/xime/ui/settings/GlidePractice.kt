@@ -54,6 +54,7 @@ import com.kingzcheung.xime.ui.keyboard.toggleKeySlide
 private val practiceClient by lazy { OkHttpClient() }
 
 private suspend fun uploadPractice(context: Context, samples: List<String>) {
+    if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) throw IOException("联网开关关着，先打开联网开关再上传")
     val bytes = ByteArrayOutputStream()
     GZIPOutputStream(bytes).bufferedWriter(Charsets.UTF_8).use { out ->
         samples.forEach { out.appendLine(HandwritingContribution.licensedSample(it)) }

@@ -95,7 +95,7 @@ fun DictionarySettingsContent(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                actions = { TextButton(onClick = onContribute) { Text("贡献") } },
+                // 读屏版：顶栏「贡献」删（在线贡献词库入口，路由保留）。
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface

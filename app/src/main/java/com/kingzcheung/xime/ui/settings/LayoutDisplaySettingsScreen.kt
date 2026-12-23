@@ -104,12 +104,7 @@ private fun LayoutDisplayPage(
 ) {
     val context = LocalContext.current
     val pageTitle = LayoutDisplayPages.firstOrNull { it.first == page }?.second
-    // 「左右滑展开候选」放在这一层：「候选栏按钮」里开关它，「候选样式」里的「每页候选词数」跟着改说法（11-22 他：两个要配套）。
-    var swipeExpand by remember { mutableStateOf(SettingsPreferences.isCandidateSwipeExpand(context)) }
-    // 候选栏两种用法：默认（1.15.101）／经典（右边一格关）。存的还是两个旧开关，名字不改：经典 = 左右滑展开 + 关闭键放右边。
-    // 11-24 加第三种「收键盘」（= 1.15.103）。
-    var rightKey by remember { mutableStateOf(SettingsPreferences.candidateRightKey(context)) }
-    val rightKeyCloses = rightKey == com.kingzcheung.xime.settings.CandidateRightKey.CLOSE
+    // 读屏版：候选左右滑与右键用法已删，右键固定默认（见 SettingsPreferences.candidateRightKey）。
 
     KeyboardSettingsScaffold(pageTitle ?: "键盘布局", { if (page != null) closePage() else onBack() },
         preview = true, example = if (page == "candidates") com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Candidates
@@ -125,7 +120,8 @@ private fun LayoutDisplayPage(
             if (page == null) item {
                 SettingsSection(title = "各布局", content = {
                     val japanese = com.kingzcheung.xime.settings.LanguagePreferences.japaneseOn(context)
-                    LayoutInputCategory.entries.forEachIndexed { index, category ->
+                    // 读屏版只留 26 键，九键与滑行入口删（路由保留）
+                    listOf(LayoutInputCategory.Qwerty).forEachIndexed { index, category ->
                         if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SettingsItem(category.icon, category.title, category.description(japanese),
                             onClick = { onOpenLayout(category.route) }, showArrow = true)
@@ -137,22 +133,6 @@ private fun LayoutDisplayPage(
             }
             if (page == null) item {
                 SettingsSection(title = "布局与符号", content = {
-                    SettingsItem(Icons.TwoTone.DashboardCustomize, "布局管理", "选择切换栏里的布局，编辑自定义布局",
-                        onClick = { context.startActivity(android.content.Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java)) },
-                        showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    var perOrientation by remember {
-                        mutableStateOf(com.kingzcheung.xime.settings.OrientationLayouts.isEnabled(context))
-                    }
-                    SettingsToggleItem(Icons.TwoTone.ScreenRotation, "横竖屏分开记布局",
-                        "横屏、竖屏和折叠屏的两块屏各用各的布局",
-                        checked = perOrientation, onCheckedChange = {
-                            perOrientation = it; com.kingzcheung.xime.settings.OrientationLayouts.setEnabled(context, it)
-                        })
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingsItem(Icons.TwoTone.EmojiSymbols, KEY_EDITOR_TITLE, "每个键的符号和滑动动作（26 键、九键）、角标输入与反转方向、侧栏和数字行",
-                        onClick = { openKeyEditor(context) }, showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var punctuationCandidate by remember {
                         mutableStateOf(SettingsPreferences.isPunctuationCommitsCandidateEnabled(context))
                     }
@@ -176,14 +156,6 @@ private fun LayoutDisplayPage(
                             digitSmartPunctuation = it; SettingsPreferences.setDigitSmartPunctuationEnabled(context, it)
                         })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    var emojiReturn by remember { mutableStateOf(SettingsPreferences.isEmojiReturnAfterPickEnabled(context)) }
-                    SettingsToggleItem(Icons.TwoTone.EmojiEmotions, "选完 Emoji 自动返回",
-                        "选中表情后回到打字键盘",
-                        checked = emojiReturn, onCheckedChange = {
-                            emojiReturn = it
-                            SettingsPreferences.setEmojiReturnAfterPickEnabled(context, it)
-                        })
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var enterSends by remember { mutableStateOf(SettingsPreferences.isEnterSendsEnabled(context)) }
                     SettingsToggleItem(Icons.AutoMirrored.TwoTone.Send, "回车发送",
                         if (enterSends) "应用支持时点按发送，长按换行" else "回车换行，!@# + 回车发送",
@@ -193,44 +165,13 @@ private fun LayoutDisplayPage(
                 })
             }
             if (page == null) item {
-                SettingsSection(title = "分体与键宽", content = {
-                    val split = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().splitKeyboardEnabled
-                    SettingsToggleItem(SplitKeyboardIcon, "分体键盘",
-                        "26 键和 14 键分成左右两半，九键分成数字和字母两半；竖屏不分，折叠屏展开时可以分",
-                        checked = split, onCheckedChange = { SettingsPreferences.setSplitKeyboardEnabled(context, it) })
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    val rightG = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().splitRightG
-                    SettingsToggleItem(Icons.TwoTone.Keyboard, "右半边也放 G 键",
-                        "分体时右半边也有一个 G 键",
-                        checked = rightG, onCheckedChange = { SettingsPreferences.setSplitRightGEnabled(context, it) },
-                        lockMessage = if (split) null else "打开上面的「分体键盘」后可用")
-                    if (split) SplitRightGLegend(rightG)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    val filled = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().fillBlankAreas
-                    SettingsToggleItem(Icons.TwoTone.FormatColorFill, "填满留空处",
-                        "用键盘背景填满分体中缝和两侧空白",
-                        checked = filled, onCheckedChange = { SettingsPreferences.setKeyboardBlankFilled(context, it) })
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                // 读屏版：分体、右半 G 键、填满留空、合并键均匀、注音排列全删（视觉/已封死布局）；
+                // 只留加宽按键（键更宽、摸键更稳）。分体旧值在读取处强制关。
+                SettingsSection(title = "键宽", content = {
                     val wideKeys = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().wideKeys
                     SettingsToggleItem(Icons.TwoTone.Straighten, "加宽按键",
                         "缩小边距和键缝，按键更宽",
                         checked = wideKeys, onCheckedChange = { SettingsPreferences.setWideKeysEnabled(context, it) })
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    val evenMerged = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().evenMergedKeys
-                    SettingsToggleItem(Icons.TwoTone.ViewWeek, "合并键均匀排布",
-                        "14 键等合并键布局里，各键宽度更均匀",
-                        checked = evenMerged, onCheckedChange = { SettingsPreferences.setEvenMergedKeysEnabled(context, it) },
-                        // 分体按 26 键中线拆左右，均匀排布在分体时不起作用：置灰并说明，不让它看着开着却没用。
-                        lockMessage = if (split) "关闭「分体键盘」后可用" else null)
-                    if (!split) EvenMergedKeysLegend(evenMerged)
-                    // 注音键盘两种排法（#271/#272、注音用户 11-26，同 Gboard「交错排列的注音键盘」开关）：只在开了注音时显示。
-                    if (remember(context) { com.kingzcheung.xime.settings.SchemaManager.isSchemaEnabled(context, "cyime_zhuyin") }) {
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        val input = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
-                        SettingsToggleItem(Icons.TwoTone.ViewWeek, "注音键盘对齐排列",
-                            "注音键上下对齐，ㄦ 和删除键放到最下面一排；关掉是大千的交错排法",
-                            checked = input.zhuyinAligned, onCheckedChange = { input.copy(zhuyinAligned = it).save(context) })
-                    }
                 })
             }
             if (page == null) item {
@@ -314,31 +255,6 @@ private fun LayoutDisplayPage(
                     // 数字位置（11-22 群里有人要，默认 1 2 3 在上不变）：两张小键盘图点选，见 NumberPadOrderChoice.kt。
                     NumberPadOrderChoice()
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    // 数字键盘左栏（用户 11-09）：进「按键符号 → 数字侧栏」改字、加减格子、调顺序。
-                    SettingsItem(Icons.TwoTone.EmojiSymbols, "左栏符号",
-                        "数字键盘左侧一列的符号",
-                        onClick = { com.kingzcheung.xime.ui.keyboard.openSideSymbolEditor(context,
-                            com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.NUMBER) },
-                        showArrow = true, searchKey = "数字键盘左栏符号")
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    // 数字行（默认关）：点开关打开，点这一行进「按键符号 → 数字行」改键和顺序。
-                    val numberRowPrefs = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
-                    val numberRow = numberRowPrefs.numberRow
-                    SettingsToggleItem(Icons.TwoTone.FormatListNumbered, "数字行",
-                        "在 26 键、14 键字母上方加一排数字",
-                        checked = numberRow, onCheckedChange = { SettingsPreferences.setNumberRowEnabled(context, it) },
-                        onClick = { com.kingzcheung.xime.ui.keyboard.openSideSymbolEditor(context,
-                            com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.NUMBER_ROW) },
-                        showArrow = true)
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    // 数字行和字母一样高（#444，默认关）：只在数字行开着时显示。
-                    if (numberRow) {
-                        SettingsToggleItem(Icons.TwoTone.FormatListNumbered, "数字行和字母一样高",
-                            "关着时数字行矮一点。键盘总高不变",
-                            checked = numberRowPrefs.numberRowFullHeight,
-                            onCheckedChange = { SettingsPreferences.setNumberRowFullHeight(context, it) })
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    }
                     // 打数字出短语（别人请求；11-24 起默认开）：见 service/DigitPhrases.kt。
                     var digitPhrases by remember { mutableStateOf(com.kingzcheung.xime.service.DigitPhrases.isEnabled(context)) }
                     SettingsToggleItem(Icons.TwoTone.Dialpad, "数字出短语",
@@ -368,561 +284,61 @@ private fun LayoutDisplayPage(
                         })
                 })
             }
+            // 读屏版：拼音显示整组删（编码位置/气泡/声调/纠错标记都是视觉显示，候选组词解释不受影响）。
             if (page == "candidates") item {
-                // 11-22 他：「拼音位置这么重要的东西还是放最后?」候选词页按常用程度排：拼音显示 → 候选样式 → 候选栏按钮 → 注释；
-                // 各组里也是常用的在前。只换位置，键和默认值都没动。
-                SettingsSection(title = "拼音显示", content = {
-                    var inputTextLocation by remember {
-                        mutableStateOf(SettingsPreferences.getInputTextLocation(context))
+                // 读屏版：候选字大小、突出显示、间距加宽删（视觉）；只留每页候选词数（展开翻屏用）。
+                SettingsSection(title = "候选", content = {
+                    // 读屏版：滑杆改四档单选，展开候选每页放多少个，翻屏次数跟着变。
+                    var pageSize by remember {
+                        mutableIntStateOf(SettingsPreferences.getPageSize(context).takeIf { it in listOf(20, 30, 40, 50) } ?: 20)
                     }
-
-                    Column(Modifier.settingsSearchAnchor("编码显示")) {
-                        Text(
-                            text = "编码显示",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                        )
-                        Text(
-                            text = "未上屏的编码显示在哪里",
+                    Column(Modifier.settingsSearchAnchor("每页候选词数").padding(16.dp)) {
+                        Text("每页候选词数", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("展开候选时每页放多少个，下次打字时生效",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(150.dp)
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CodeDisplayCard(
-                                title = "显示在输入框",
-                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_INPUT_BOX,
-                                showCodeInInputBox = true,
-                                onClick = {
-                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_INPUT_BOX
-                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            CodeDisplayCard(
-                                title = "显示在候选栏",
-                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR,
-                                showCodeInInputBox = false,
-                                onClick = {
-                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
-                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR) {
-                        var showPreview by remember { mutableStateOf(SettingsPreferences.showPreeditPreview(context)) }
-                        SettingsToggleItem(Icons.TwoTone.DataObject, "显示拼音编辑栏", "打字时显示拼音，部分方案可点按修改",
-                            showPreview, { showPreview = it; SettingsPreferences.setShowPreeditPreview(context, it) })
-                        if (showPreview) {
-                            // 拼音位置三选一（11-19）：默认照旧浮在键盘上方的气泡；「紧贴候选上方」是贴在键盘边框上的小签（11-20 他按微信那张图定的）；
-                            // 「候选栏左侧」11-20 他要求去掉，存过的（含老开关「拼音放在键盘内」）按小签读。两张图例卡，和上面「编码显示」一个样（11-20「同样需要设置图例」）。
-                            // 11-21 他：「总共是 4 种样式，每种都能调整位置，左中右」——四张样式卡（两行），下面三张靠哪边的卡。
-                            var preeditStyle by remember { mutableStateOf(SettingsPreferences.preeditStyle(context)) }
-                            var preeditAlign by remember { mutableStateOf(SettingsPreferences.preeditAlign(context)) }
-                            val styles = listOf(
-                                Triple(SettingsPreferences.PREEDIT_STYLE_BUBBLE, "气泡", "浮在键盘上方，会挡住一点输入框"),
-                                Triple(SettingsPreferences.PREEDIT_STYLE_LINE, "小标签", "贴着键盘上边，和拼音一样宽，不挡输入框"),
-                                Triple(SettingsPreferences.PREEDIT_STYLE_BLOCK, "方块", "比小标签更高、字更大，不挡输入框"),
-                                Triple(SettingsPreferences.PREEDIT_STYLE_STRIP, "整行", "键盘加高一行放拼音，和键盘连成一块。"),
-                            )
-                            val aligns = listOf(
-                                SettingsPreferences.PREEDIT_ALIGN_LEFT to "靠左",
-                                SettingsPreferences.PREEDIT_ALIGN_CENTER to "居中",
-                                SettingsPreferences.PREEDIT_ALIGN_RIGHT to "靠右",
-                            )
-                            Column(Modifier.fillMaxWidth().settingsSearchAnchor("拼音位置", bleed = 16.dp, bleedVertical = 6.dp)
-                                .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text("拼音位置", style = MaterialTheme.typography.titleSmall)
-                                styles.chunked(2).forEach { pair ->
-                                    Row(Modifier.fillMaxWidth().height(150.dp).padding(top = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        pair.forEach { (style, label, _) ->
-                                            PreeditStyleCard(title = label, style = style, isSelected = preeditStyle == style,
-                                                onClick = { preeditStyle = style; SettingsPreferences.setPreeditStyle(context, style) },
-                                                modifier = Modifier.weight(1f), align = preeditAlign)
-                                        }
-                                    }
-                                }
-                                styles.firstOrNull { it.first == preeditStyle }?.let { (_, _, description) ->
-                                    Text(description, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                                }
-                            }
-                            Column(Modifier.fillMaxWidth().settingsSearchAnchor("拼音靠哪边", bleed = 16.dp, bleedVertical = 6.dp)
-                                .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text("拼音靠哪边", style = MaterialTheme.typography.titleSmall)
-                                // 140dp：贴边方块比小签高一截（11-21 图例按实际比例画），130dp 时方块会把键盘挤出卡片。
-                                Row(Modifier.fillMaxWidth().height(140.dp).padding(top = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    aligns.forEach { (align, label) ->
-                                        PreeditStyleCard(title = label, style = preeditStyle, isSelected = preeditAlign == align,
-                                            onClick = { preeditAlign = align; SettingsPreferences.setPreeditAlign(context, align) },
-                                            modifier = Modifier.weight(1f), align = align, testTag = "preedit-align:$align")
-                                    }
-                                }
-                            }
-                            // 贴边拼音显示纠正读音（#586，默认开 = 原来的样子）：只在小标签、方块、整行时显示，气泡本来就照打的字母。
-                            if (preeditStyle != SettingsPreferences.PREEDIT_STYLE_BUBBLE) {
-                                var lineCorrected by remember { mutableStateOf(SettingsPreferences.preeditLineCorrected(context)) }
-                                SettingsToggleItem(Icons.TwoTone.Spellcheck, "拼音显示改正后的读音",
-                                    "首选是纠错来的词时，拼音换成改正后的读音，改动的字母标红。关掉时照打的字母显示",
-                                    lineCorrected, { lineCorrected = it; SettingsPreferences.setPreeditLineCorrected(context, it) })
-                            }
-                            // 拼音气泡底色可调透明（用户 11-01「我就喜欢透明度」）；点开的编辑条用同一个值（11-16）。只在键盘上方会浮出气泡时显示。
-                            val bubblePrefs = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
-                            // 选「显示在输入框」时没有气泡；页面上的选择先于键盘偏好刷新，所以也看本页的选择。
-                            if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR &&
-                                bubblePrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_BUBBLE && bubblePrefs.showCodeInCandidateBar) {
-                                var bubbleOpacity by remember(bubblePrefs.preeditBubbleOpacity) { mutableStateOf(bubblePrefs.preeditBubbleOpacity) }
-                                Column(
-                                    modifier = Modifier.settingsSearchAnchor("拼音气泡不透明度")
-                                        .fillMaxWidth()
-                                        .padding(16.dp)
-                                ) {
-                                    Text(
-                                        text = "拼音气泡不透明度：${kotlin.math.round(bubbleOpacity * 100).toInt()}%",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = "调低更透明",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Slider(
-                                        value = bubbleOpacity,
-                                        onValueChange = { bubbleOpacity = SettingsPreferences.normalizePreeditBubbleOpacity(it) },
-                                        onValueChangeFinished = { SettingsPreferences.setPreeditBubbleOpacity(context, bubbleOpacity) },
-                                        valueRange = 0.2f..1f,
-                                        steps = 15
-                                    )
-                                }
-                            }
-                            // 拼音标调（用户 11-20「能不能在拼音上显示声调」）：只改气泡／小签里的显示，默认关。
-                            var preeditTones by remember { mutableStateOf(SettingsPreferences.preeditTones(context)) }
-                            SettingsToggleItem(Icons.TwoTone.RecordVoiceOver, "拼音显示声调",
-                                "按首选字标调，如 jiù'shì'zhè'yàng，只改显示",
-                                preeditTones, { preeditTones = it; SettingsPreferences.setPreeditTones(context, it) })
-                        }
-                    }
-                    // 不常改的两项放在这一组最后（11-22 他：按常用程度排）。
-                    DoublePinyinRawPreeditToggle()
-                    var showCorrectionMarks by remember { mutableStateOf(SettingsPreferences.showCorrectionMarks(context)) }
-                    SettingsToggleItem(Icons.TwoTone.Spellcheck, "显示纠错标记",
-                        "在纠错候选旁显示改正后的拼音",
-                        showCorrectionMarks, { showCorrectionMarks = it; SettingsPreferences.setShowCorrectionMarks(context, it) })
-                })
-            }
-            if (page == "candidates") item {
-                SettingsSection(title = "候选样式", content = {
-                    val candidateTextSizePref = SettingsPreferences.getCandidateTextSize(context)
-                    var candidateTextSize by remember(candidateTextSizePref) {
-                        mutableStateOf(candidateTextSizePref.toFloat())
-                    }
-
-                    Column(
-                        modifier = Modifier.settingsSearchAnchor("候选字大小").padding(16.dp)
-                    ) {
-                        // 当前字号、默认位置和恢复默认（用户 11-22：「没有任何刻度，我甚至都不知道原来默认在哪里」）。
-                        val defaultSp = SettingsPreferences.DEFAULT_CANDIDATE_TEXT_SIZE
-                        val shownSp = kotlin.math.round(candidateTextSize).toInt()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "候选字大小",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "$shownSp sp",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("candidate-text-size-value")
-                            )
-                            if (shownSp == defaultSp) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "默认",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            TextButton(
-                                onClick = {
-                                    candidateTextSize = defaultSp.toFloat()
-                                    SettingsPreferences.setCandidateTextSize(context, defaultSp)
-                                },
-                                enabled = shownSp != defaultSp,
-                                modifier = Modifier.testTag("candidate-text-size-reset")
-                            ) { Text("恢复默认") }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CandidateTextSizeCard(
-                            candidateTextSize = candidateTextSize,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Slider(
-                            value = candidateTextSize,
-                            onValueChange = { candidateTextSize = it },
-                            onValueChangeFinished = {
-                                SettingsPreferences.setCandidateTextSize(context, kotlin.math.round(candidateTextSize).toInt())
-                            },
-                            // 上限 22 → 44（用户 11-22）；超过 22 时候选栏跟着变高，默认 19 不变。
-                            valueRange = com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MIN_SP.toFloat()..
-                                com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MAX_SP.toFloat(),
-                            steps = com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MAX_SP -
-                                com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MIN_SP - 1
-                        )
-                        SliderScaleMarks(
-                            range = com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MIN_SP.toFloat()..
-                                com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MAX_SP.toFloat(),
-                            marks = listOf(
-                                SliderMark(com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MIN_SP.toFloat(), "12"),
-                                SliderMark(defaultSp.toFloat(), "$defaultSp", "默认"),
-                                SliderMark(com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_FIT_SP.toFloat(), "22"),
-                                SliderMark(33f, "33"),
-                                SliderMark(com.kingzcheung.xime.ui.keyboard.CANDIDATE_TEXT_SIZE_MAX_SP.toFloat(), "44"),
-                            ),
-                            highlight = defaultSp.toFloat(),
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "超过 22 时候选栏会变高",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    CandidateWeightSetting()
-                    HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    var wideCandidateSpacing by remember {
-                        mutableStateOf(SettingsPreferences.isWideCandidateSpacing(context))
-                    }
-                    Row(
-                        modifier = Modifier.settingsSearchAnchor("候选词间距加宽")
-                            .fillMaxWidth()
-                            .testTag("wide-candidate-spacing-setting")
-                            .toggleable(
-                                value = wideCandidateSpacing,
-                                role = Role.Switch,
-                                onValueChange = {
-                                    wideCandidateSpacing = it
-                                    SettingsPreferences.setWideCandidateSpacing(context, it)
-                                },
-                            )
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("候选词间距加宽", style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium)
-                            Text("候选之间留宽一些，用竖线隔开",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = wideCandidateSpacing, onCheckedChange = null)
-                    }
-                    CandidateSpacingLegend(wideCandidateSpacing)
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    // 开了「左右滑展开候选」：候选栏只排一屏，露全最后半截那个再往左拉就展开全部，用不上这个数（11-22 他：
-                    // 「一个屏幕就是一页」）。存的数不动，关掉开关后照旧按它。
-                    val pageSizePref = SettingsPreferences.getPageSize(context)
-                    val effectiveValue = if (pageSizePref == 0) 20f else pageSizePref.toFloat()
-                    var pageSizeSlider by remember(effectiveValue) {
-                        mutableStateOf(effectiveValue)
-                    }
-
-                    Column(
-                        modifier = Modifier.settingsSearchAnchor("每页候选词数").padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "每页候选词数",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (swipeExpand) "一屏" else "${pageSizeSlider.toInt()} 个",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Slider(
-                            value = pageSizeSlider,
-                            onValueChange = { pageSizeSlider = it },
-                            onValueChangeFinished = {
-                                val intValue = pageSizeSlider.toInt()
-                                SettingsPreferences.setPageSize(context, intValue)
-                            },
-                            valueRange = 20f..50f,
-                            steps = 29,
-                            enabled = !swipeExpand,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (swipeExpand) "已开启「左右滑展开候选」，每页显示的数量由候选栏宽度决定。滑至末尾后继续拖动可展开全部候选。关闭后可自定义每页数量。"
-                                else "下次打字时生效",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
+                        listOf(20, 30, 40, 50).forEach { count ->
+                            Row(Modifier.fillMaxWidth()
+                                .toggleable(value = pageSize == count, role = Role.RadioButton) {
+                                    pageSize = count
+                                    SettingsPreferences.setPageSize(context, count)
+                                }
+                                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = pageSize == count, onClick = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("每页 $count 个")
+                            }
+                        }
                     }
                 })
             }
-            // 候选栏左右的按钮（11-02 整理：原来 11 行挤在一张「候选词」卡片里，按用途拆成四组）。
-            // 11-24 他：「当时不是让你这样做的吗，为什么做出来不一样」——照 11-23 他认可的效果图做（cand-mode-picker-1123/mock.png）：
-            // 卡片里一行名字＋标签＋圆点，下面是真样子的候选栏和说明；卡片下面三个开关没有图标。
-            // 和效果图不同的只有他后来自己要改的：名字「默认」「经典」、去掉小标题、开关叫「左右滑展开候选」、锁住时能点过去、
-            // 去掉「按压高亮」、两边都能拉（「左右拉」），以及第三张卡「收键盘」（= 1.15.103，同一个样子）。
+            // 读屏版：候选栏用法三选一、左右滑展开及距离、拖选长句全删（滑动/拖动手势，左右滑早已强制关）；
+            // 只留左边取消键与关联想叉号两个开关。右键固定展开/收起，旧值在读取处强制默认。
             if (page == "candidates") item {
-                Column {
                 SettingsSection(title = "候选栏按钮", content = {
-                    // 锚点名「候选栏右边的键」留着不显示，给搜索和「左右滑展开候选」锁定说明里的跳转用。
-                    Column(Modifier.settingsSearchAnchor("候选栏右边的键").fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // 11-25 他：「顺序不对」——默认、经典在前，后加的「右侧收起」放最后。
-                        for (mode in listOf(com.kingzcheung.xime.settings.CandidateRightKey.EXPAND,
-                            com.kingzcheung.xime.settings.CandidateRightKey.CLOSE,
-                            com.kingzcheung.xime.settings.CandidateRightKey.HIDE)) {
-                            CandidateModeCard(mode, candidateRightKeyName(mode), rightKey == mode, onClick = {
-                                // 「收键盘」「经典」右边不放 ▾/▴，展开只能靠滑，所以一并打开左右滑；选回「默认」时恢复成原来的样子。
-                                SettingsPreferences.setCandidateRightKey(context, mode)
-                                rightKey = SettingsPreferences.candidateRightKey(context)
-                                swipeExpand = SettingsPreferences.isCandidateSwipeExpand(context)
-                            })
-                        }
+                    var showCandidateCancel by remember {
+                        mutableStateOf(SettingsPreferences.shouldShowCandidateCancelButton(context))
                     }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    )
-                    // 11-23 他选：左右滑单独一个开关，「默认」也能滑（▾/▴ 照旧在）；默认关。「收键盘」「经典」靠它展开，锁成开着。
-                    CandidateSwitchRow("左右滑展开候选", "滑至末尾后继续拖动可展开，向左或向右滑动可收起", swipeExpand, {
-                        swipeExpand = it
-                        SettingsPreferences.setCandidateSwipeExpand(context, it)
-                    // 锁住时说清是谁锁的，「」里点一下跳到上面那张卡并高亮（11-24 他：找不着在哪改、也跳不过去）。
-                    }, lockMessage = if (rightKey != com.kingzcheung.xime.settings.CandidateRightKey.EXPAND)
-                        "「${candidateRightKeyName(rightKey)}」仅支持滑动展开候选。请将「${candidateRightKeyName(rightKey)}」改为「默认」，再关闭此选项。" else null)
-                    if (swipeExpand) {
-                        var pullThreshold by remember { mutableStateOf(SettingsPreferences.candidatePullThresholdDp(context)) }
-                        val defaultPullDp = SettingsPreferences.DEFAULT_CANDIDATE_PULL_THRESHOLD_DP
-                        Column(Modifier.settingsSearchAnchor("左右滑展开距离").fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("左右滑展开距离", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                Spacer(Modifier.width(12.dp))
-                                Text("${pullThreshold.toInt()} dp", style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("candidate-pull-threshold-value"))
-                                if (pullThreshold == defaultPullDp) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("默认", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Spacer(Modifier.weight(1f))
-                                TextButton(
-                                    onClick = {
-                                        pullThreshold = defaultPullDp
-                                        SettingsPreferences.setCandidatePullThresholdDp(context, defaultPullDp)
-                                    },
-                                    enabled = pullThreshold != defaultPullDp,
-                                    modifier = Modifier.testTag("candidate-pull-threshold-reset"),
-                                ) { Text("恢复默认") }
-                            }
-                            Text("拉出这么远松手就展开或收起，越小越灵敏，越大越不易误触",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Slider(
-                                value = pullThreshold,
-                                onValueChange = { pullThreshold = SettingsPreferences.normalizeCandidatePullThresholdDp(it) },
-                                onValueChangeFinished = { SettingsPreferences.setCandidatePullThresholdDp(context, pullThreshold) },
-                                valueRange = SettingsPreferences.MIN_CANDIDATE_PULL_THRESHOLD_DP..SettingsPreferences.MAX_CANDIDATE_PULL_THRESHOLD_DP,
-                                steps = ((SettingsPreferences.MAX_CANDIDATE_PULL_THRESHOLD_DP - SettingsPreferences.MIN_CANDIDATE_PULL_THRESHOLD_DP) / 4f).toInt() - 1,
-                                modifier = Modifier.testTag("candidate-pull-threshold-slider"),
-                            )
-                        }
+                    var associationCancelCross by remember {
+                        mutableStateOf(SettingsPreferences.isAssociationCancelCross(context))
                     }
-                    // 首选上拖选改局部（11-24 他：默认打开，只给长句；11-26 门槛从超过 6 个字放到 5 个字）；按住不拖、关着时长按首选照旧出固定、删除的卡片。
-                    var sentenceDragEdit by remember { mutableStateOf(SettingsPreferences.isSentenceDragEdit(context)) }
-                    CandidateSwitchRow("拖选长句片段重新选词", "首选词达到 5 个字时，长按并横向拖动可选中片段重新选词。长按不拖动可固定或删除。全拼和双拼的 26 键、14 键及自建布局（含十八键等合并键布局）支持上滑后左右滑动修改单字。九键全拼完整输入后，可上滑选择同音字，点击整句确认，按退格取消。",
-                        sentenceDragEdit, {
-                            sentenceDragEdit = it
-                            SettingsPreferences.setSentenceDragEdit(context, it)
-                        }, tag = "sentence-drag-edit-setting")
-                    // 这两个只管左边的键；「经典」时取消在右边，不显示。两个各管各的（11-24 用户反馈：取消键关了联想就没法关）：
-                    // 「显示 ‹ 取消键」只管打字时的「‹」，「关联想用 ⊗」开着时联想左边就是 ⊗，不看取消键开没开。存的键名不变。
-                    if (!rightKeyCloses) {
-                        var showCandidateCancel by remember {
-                            mutableStateOf(SettingsPreferences.shouldShowCandidateCancelButton(context))
-                        }
-                        var associationCancelCross by remember {
-                            mutableStateOf(SettingsPreferences.isAssociationCancelCross(context))
-                        }
-                        CandidateSwitchRow("显示 ‹ 取消键", "", showCandidateCancel, {
-                            showCandidateCancel = it
-                            SettingsPreferences.setShowCandidateCancelButton(context, it)
-                        }, tag = "candidate-cancel-setting")
-                        CandidateSwitchRow("关联想用 ⊗", "联想时在候选栏左侧显示 ⊗，点击可关闭联想。隐藏取消键时仍显示此按钮。", associationCancelCross, {
-                            associationCancelCross = it
-                            SettingsPreferences.setAssociationCancelCross(context, it)
-                        }, tag = "association-cancel-cross-setting")
-                    }
+                    CandidateSwitchRow("显示 ‹ 取消键", "", showCandidateCancel, {
+                        showCandidateCancel = it
+                        SettingsPreferences.setShowCandidateCancelButton(context, it)
+                    }, tag = "candidate-cancel-setting")
+                    CandidateSwitchRow("关联想用 ⊗", "联想时在候选栏左侧显示 ⊗，点击可关闭联想。隐藏取消键时仍显示此按钮。", associationCancelCross, {
+                        associationCancelCross = it
+                        SettingsPreferences.setAssociationCancelCross(context, it)
+                    }, tag = "association-cancel-cross-setting")
                     Spacer(Modifier.height(4.dp))
-                    // 「候选栏按钮按压高亮」去掉（11-24 他：关着按下去也亮，有没有都一样）。按下时照旧有默认的高亮。
-                })
-                // 效果图卡片下面那一行小字。选了「收键盘」「经典」时开关上已经写着为什么锁住，不再重复。
-                if (rightKey == com.kingzcheung.xime.settings.CandidateRightKey.EXPAND) {
-                    GlyphText("默认关闭。开启后仍保留右侧的 ▾ 按钮。", Modifier.padding(start = 4.dp, top = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-                }
-            }
-            if (page == "candidates") item {
-                SettingsSection(title = "注释", content = {
-                    var commentMode by remember { mutableStateOf(SettingsPreferences.candidateCommentMode(context)) }
-                    Column(Modifier.settingsSearchAnchor("候选注释")) {
-                        Text("候选注释", style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-                        Text("自动：宽时显示，窄时隐藏",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp))
-                        Row(Modifier.fillMaxWidth().choiceCardRowHeight(136.dp).padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            com.kingzcheung.xime.settings.CandidateCommentMode.entries.forEach { mode ->
-                                IllustratedChoiceCard(when (mode) {
-                                    com.kingzcheung.xime.settings.CandidateCommentMode.AUTO -> "自动"
-                                    com.kingzcheung.xime.settings.CandidateCommentMode.SHOW -> "显示"
-                                    com.kingzcheung.xime.settings.CandidateCommentMode.HIDE -> "隐藏"
-                                }, commentMode == mode,
-                                    onClick = {
-                                        commentMode = mode
-                                        SettingsPreferences.setCandidateCommentMode(context, mode)
-                                        com.kingzcheung.xime.gloss.CandidateGlossary.prepare(context)
-                                        com.kingzcheung.xime.rime.AuxCodeComments.prepare(context)
-                                    },
-                                    modifier = Modifier.weight(1f), tag = "candidate-comments:${mode.name}") {
-                                    CandidateCommentIllustration(mode)
-                                }
-                            }
-                        }
-                    }
-
-                    // 注释隐藏时内容选项无意义：整段不显示，也不会触发释义词典下载。
-                    if (commentMode != com.kingzcheung.xime.settings.CandidateCommentMode.HIDE) {
-                        val prefs = SettingsPreferences.getPrefsPublic(context)
-                        var wubiHints by remember { mutableStateOf(prefs.getBoolean(SettingsPreferences.KEY_HANDWRITING_WUBI_HINTS, false)) }
-                        SettingsToggleItem(Icons.TwoTone.FormatColorFill, "手写候选显示五笔编码",
-                            "用五笔方案时，手写候选显示五笔编码", wubiHints, {
-                                wubiHints = it
-                                prefs.edit().putBoolean(SettingsPreferences.KEY_HANDWRITING_WUBI_HINTS, it).apply()
-                            })
-                        var commentContent by remember { mutableStateOf(SettingsPreferences.candidateCommentContent(context)) }
-                        Column(Modifier.settingsSearchAnchor("候选注释内容")) {
-                            Text("候选注释内容", style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
-                            // 九键「去掉 0 键，回车加高」开着时没有「下一项」，不写九键那半句（用户 11-15）。
-                            Text("释义：中文候选显示英文，英文候选显示中文；辅助码：显示形码表或方案编码提示",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp))
-                            var glossDownloadRequest by remember { mutableStateOf(0) }
-                            if (commentContent == com.kingzcheung.xime.settings.CandidateCommentContent.GLOSS) {
-                                GlossDictionaryStatus(glossDownloadRequest)
-                            } else if (commentContent == com.kingzcheung.xime.settings.CandidateCommentContent.AUX_CODE) {
-                                val shapeCode = com.kingzcheung.xime.settings.SpellingPatches.auxCode(context)
-                                Text(
-                                    if (shapeCode != null) "当前使用「${shapeCode.title}」标注候选编码（可在「辅助码 → 形码表」切换）"
-                                    else "未选内置形码表时保留方案自带注释（含 helpcode / hint）；也可在「辅助码 → 形码表」选用自然码或小鹤形码",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                )
-                            }
-                            Row(Modifier.fillMaxWidth().choiceCardRowHeight(136.dp).padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.kingzcheung.xime.settings.CandidateCommentContent.entries.forEach { content ->
-                                    IllustratedChoiceCard(when (content) {
-                                        com.kingzcheung.xime.settings.CandidateCommentContent.PINYIN -> "拼音"
-                                        com.kingzcheung.xime.settings.CandidateCommentContent.GLOSS -> "释义"
-                                        com.kingzcheung.xime.settings.CandidateCommentContent.AUX_CODE -> "辅助码"
-                                    }, commentContent == content,
-                                        onClick = {
-                                            // 刚选释义且词典没下载：直接开始下载，不让用户去商店找。
-                                            if (content == com.kingzcheung.xime.settings.CandidateCommentContent.GLOSS &&
-                                                commentContent != content) glossDownloadRequest++
-                                            // 「自动」在手机竖屏（候选栏不到 480dp）不显示注释，选了释义/辅助码也看不到：
-                                            // 自动改成显示，上面的选择跟着变，想窄屏隐藏可以再改回自动。
-                                            if ((content == com.kingzcheung.xime.settings.CandidateCommentContent.GLOSS ||
-                                                    content == com.kingzcheung.xime.settings.CandidateCommentContent.AUX_CODE) &&
-                                                commentMode == com.kingzcheung.xime.settings.CandidateCommentMode.AUTO) {
-                                                commentMode = com.kingzcheung.xime.settings.CandidateCommentMode.SHOW
-                                                SettingsPreferences.setCandidateCommentMode(context, commentMode)
-                                            }
-                                            commentContent = content
-                                            SettingsPreferences.setCandidateCommentContent(context, content)
-                                            com.kingzcheung.xime.gloss.CandidateGlossary.prepare(context)
-                                            com.kingzcheung.xime.rime.AuxCodeComments.prepare(context)
-                                        },
-                                        modifier = Modifier.weight(1f), tag = "candidate-comment-content:${content.name}") {
-                                        CandidateCommentContentIllustration(content)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
                 })
             }
-
-            if (page == "key_tips") item { KeyTipsSettings() }
-            // 12-18 他批的结构：选键盘 → 键上手势 → 角标输入方式 → 所有键盘共用 → 试一下（KeyGestureSettingsSections）。
-            // 读屏版设置清理（用户 12-21）：滑手势、角标、长按滑动、英文长按、屏幕边缘等读屏用不上的整组去掉，
-            // 只留读屏打字（双指手势开关在这里，置顶好找）、删除键、光标与空格、时长与距离。
+            // 读屏版：候选注释整组删（拼音/释义/辅助码注释与手写五笔编码都是视觉标注）；旧值强制隐藏，不再触发释义词典下载。
+            // 第二十七版：「按键与手势」只剩读屏打字一组。删除键、光标与空格（长按空格三选一、上滑取消、
+            // 左右滑/底部留白移光标）、时长与距离（光标灵敏度等滑杆）、按键技巧教程整组删；
+            // 长按空格固定按住说话、滑动手势强制关，旧值在偏好读取处强制（KeyboardInputPreferences.read）。
             if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.SCREEN_READER), "读屏打字") }
-            if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.DELETE), "删除键") }
-            if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.CURSOR), "光标与空格") }
-            // 大多数人不会去调的时长、距离滑条收在一起，默认收起（用户 10-31）；设置搜索点中会自动展开。
-            if (page == "gestures") item {
-                InputExperienceSettings(setOf(InputExperiencePart.TIMING), "时长与距离",
-                    collapsedSummary = "空格与语言键长按、光标灵敏度")
-            }
-            // 隐藏操作的说明（用户 10-31）：这一页最下面一行，点进去是「按键技巧」；它不是设置，不占上面的位置。
-            if (page == "gestures") item {
-                SettingsSection(title = "说明", searchKey = "按键技巧入口", content = {
-                    SettingsItem(Icons.TwoTone.Lightbulb, "按键技巧",
-                        "Shift、Ctrl、空格、删除键的小技巧", showArrow = true,
-                        onClick = { onOpenLayout("${SettingsRoutes.LayoutDisplay}?page=key_tips") })
-                })
-            }
         }
     }
 }
@@ -1009,10 +425,8 @@ private fun FixedBottomCalibrationSettings() {
 /** 「键盘布局」之外直接从首页进入的两页：route, title, one-line description. */
 internal val LayoutDisplayPages = listOf(
     Triple("bottom_gap", "底部留白校准", "调整键盘底排的高度"),
-    Triple("candidates", "候选词", "字号、注释、按钮、编码显示"),
-    Triple("gestures", "按键与手势", "角标、删除键、空格、光标"),
-    // 不在首页列出，从「按键与手势」最下面进入。
-    Triple("key_tips", "按键技巧", "Shift、Ctrl、空格、删除键的小技巧"),
+    Triple("candidates", "候选词", "每页候选词数、候选栏按钮"),
+    Triple("gestures", "按键与手势", "读屏打字、按住空格说话时长、停留与连删速度"),
 )
 
 /** 按键显示：字号、键帽大小写、角标与双拼键位提示、点按气泡、顶部样式和底部圆角；放在「主题与外观」。 */

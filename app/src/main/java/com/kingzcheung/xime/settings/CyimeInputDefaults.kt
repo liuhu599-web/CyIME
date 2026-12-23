@@ -90,16 +90,41 @@ object CyimeInputDefaults {
     /** 读屏版可见方案白名单：全拼、小鹤双拼、英文单词；其余（五笔/九键/日语/其他双拼等）不启用、不列出。 */
     val allowedVisible = setOf("rime_ice", "double_pinyin_flypy") + InputModes.ENGLISH_WORDS
 
+    const val FULL_PINYIN = "rime_ice"
+    const val FLYPY = "double_pinyin_flypy"
+
+    /**
+     * 第二十七版旧方案值迁移（方案偏好读取/选择层统一走这里）：全拼、小鹤双拼、英文单词原样保留；
+     * 小鹤的 14 键/九键/自建布局版本回到小鹤 26 键；其余一切已删方案（其他双拼、自定义双拼、九键、
+     * 14 键、五笔、仓颉、笔画、注音、日语、导入方案等）一律落到全拼，确保升级后键盘正常出现。
+     * 方案 ID 本身不变（rime_ice / double_pinyin_flypy），候选自学习按（编码，词）记录、不含方案 ID，不受影响。
+     */
+    fun migrateSchemaId(id: String): String = when {
+        id == FULL_PINYIN || id == FLYPY || id == InputModes.ENGLISH_WORDS || id == InputModes.ENGLISH -> id
+        id.startsWith("$FLYPY" + "_") -> FLYPY
+        else -> FULL_PINYIN
+    }
+
+    /** 全拼和小鹤双拼恒在启用列表里（文件在时）：关掉任何一个都找不回入口，方案行永远两个选项。 */
+    fun withRequiredChinese(ids: List<String>, available: Set<String>): List<String> {
+        var result = ids.distinct()
+        if (FULL_PINYIN in available && FULL_PINYIN !in result) {
+            val at = result.indexOf(FLYPY)
+            result = if (at < 0) listOf(FULL_PINYIN) + result else result.take(at) + FULL_PINYIN + result.drop(at)
+        }
+        if (FLYPY in available && FLYPY !in result) {
+            val at = result.indexOf(FULL_PINYIN)
+            result = if (at < 0) result + FLYPY else result.take(at + 1) + FLYPY + result.drop(at + 1)
+        }
+        return result
+    }
+
     fun canonicalIds(ids: List<String>, available: Set<String>): List<String> = ids.mapNotNull { id ->
         when {
-            id !in allowedVisible -> null
-            isDependency(id) || id == InputModes.ENGLISH -> null
-            // 导入组合的文件随布局删除后已不在登记表，不能把旧组合当独立方案重新启用。
-            id !in available && DoublePinyinScheme.splitLayoutVariant(id) != null -> null
-            id == "pinyin_simp" && "rime_ice" in available -> "rime_ice"
-            id == "t9" && "t9_pinyin" in available -> "t9_pinyin"
-            id == "jaroomaji" && "japanese" in available -> "japanese"
-            else -> id
+            id.isBlank() || id == InputModes.ENGLISH -> null
+            // 依赖方案（停顿索引、形码表等）不是输入方式，不迁移成全拼占位。
+            isDependency(id) -> null
+            else -> migrateSchemaId(id)
         }
     }.distinct()
 
@@ -109,8 +134,7 @@ object CyimeInputDefaults {
     fun hasIndependentToggle(id: String, available: Set<String>) = !isCompanion(id) && visibleSchema(id, available)
 
     fun description(id: String): String? = when (id) {
-        "t9_pinyin", "rime_ice", "pinyin_14jian", "double_pinyin_flypy" -> "雾凇词库 · 可从方案市场更新"
-        "japanese", "japanese_kana" -> "共享日语词库 · 可从方案市场更新"
+        "rime_ice", "double_pinyin_flypy" -> "雾凇词库"
         else -> null
     }
 }

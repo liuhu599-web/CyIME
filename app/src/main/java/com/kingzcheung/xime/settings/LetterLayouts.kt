@@ -50,18 +50,14 @@ object LetterLayouts {
 
     fun sectionChoices(language: InputLanguage): List<String> = SECTION_LAYOUTS[language].orEmpty()
 
-    /** 这个语言换用的那套键盘；null 用语言自己的键盘。 */
-    fun chosenSection(language: InputLanguage): String? = chosen[language]?.takeIf { it in sectionChoices(language) }
+    /** 这个语言换用的那套键盘；null 用语言自己的键盘。第二十七版字母排列全删，旧存值一律忽略。 */
+    fun chosenSection(language: InputLanguage): String? = null
 
-    /** null keeps the language's own 26 keys; a deleted custom layout falls back the same way. */
-    fun chosen(language: InputLanguage): CustomKeyboardLayout? =
-        chosen[language]?.let(CustomKeyboardLayouts::find)?.takeIf(::typable)
+    /** 第二十七版只留标准 26 键：旧的 QWJRTK/Colemak/自建排列存值读时忽略，键盘回到摸得到的固定位置。 */
+    fun chosen(language: InputLanguage): CustomKeyboardLayout? = null
 
-    /** Keep enabled presets in order. A saved arrangement needs no enabled Chinese decoder to type letters. */
-    fun choices(entries: List<SchemaInfo>, language: InputLanguage): List<CustomKeyboardLayout> =
-        (entries.filter { it.language == InputLanguage.CHINESE }.mapNotNull { CustomKeyboardLayouts.find(it.schemaId) } +
-            CustomKeyboardLayouts.saved.filterNot { it.id in BuiltinLetterLayouts.ids } +
-            listOfNotNull(chosen(language))).filter(::typable).distinctBy { it.id }
+    /** 布局列表只剩标准 26 键，不再列任何字母排列。 */
+    fun choices(entries: List<SchemaInfo>, language: InputLanguage): List<CustomKeyboardLayout> = emptyList()
 
     fun load(context: Context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
@@ -70,9 +66,9 @@ object LetterLayouts {
         }.toMap()
     }
 
-    /** [layoutId] that is not a typable letter layout (the language's own 26 keys) clears the choice. */
+    /** 第二十七版布局固定标准 26 键：任何选择都只清掉旧排列存值。 */
     fun select(context: Context, language: InputLanguage, layoutId: String) {
-        val id = layoutId.takeIf { it in sectionChoices(language) } ?: CustomKeyboardLayouts.find(layoutId)?.takeIf(::typable)?.id
+        val id: String? = null
         // 横竖屏分开记布局开着时，记到这个方向（用户 11-20）。
         OrientationLayouts.recordLetters(context, language, id, chosen[language])
         SettingsPreferences.getPrefsPublic(context).edit().apply {

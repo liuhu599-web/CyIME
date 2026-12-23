@@ -11,6 +11,7 @@ object SettingsRoutes {
     const val ChineseInput = "chinese_input"
     const val EnglishInput = "english_input"
     const val JapaneseInput = "japanese_input"
+    // 第二十七版已删路由（扩展/插件/市场/WebDAV）：常量仅兼容搜索索引清理前的引用，导航被 isBlockedSettingsRoute 拦落首页。
     const val Market = "market"
     const val MarketPlugins = "market?tab=2"
     const val ModelLocal = "model_local"

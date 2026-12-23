@@ -222,9 +222,9 @@ fun SpaceKeyButton(
                 val tapTolerance = maxOf(viewConfiguration.touchSlop, 24.dp.toPx())
                 // 手机九键从空格中央拖到边缘常常不到面板横滑的 60dp。空格自己判断方向，
                 // 超出点按容差就接手，即使手指在长按计时结束前已经开始拖动。
-                // 12-13：空格是功能键，不归「键上滑动」管：横滑空格一律移光标（长按照「长按空格」的选择）。
-                // 以前长按空格不移光标时要靠「键盘面板滑动光标」开着才有，它现在是各键盘键上滑动的一项，不再顺带开。
-                val swipeCursorOn = true
+                // 第二十七版：左右滑移动光标整组删、强制关，横滑空格也不再移光标（原来写死开）。
+                // 长按空格固定按住说话；摸空格探索、抬手上屏照旧走读屏那条路。
+                val swipeCursorOn = false
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()

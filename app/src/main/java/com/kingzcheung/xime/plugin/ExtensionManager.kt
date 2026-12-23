@@ -207,6 +207,10 @@ object ExtensionManager {
     }
     
     fun reload(context: Context): Boolean {
+        // 第二十七版插件已停用：不再加载任何已启用插件（旧插件文件保留不运行）。
+        @Suppress("UNUSED_EXPRESSION") context
+        return false
+        @Suppress("UNREACHABLE_CODE")
         return try {
             managerScope.launch {
                 PluginManager.loadEnabledPlugins()

@@ -336,6 +336,9 @@ class InstallerManager(
         expectedVersion: String? = null,
         startDisabled: Boolean = false,
     ): InstallResult = withContext(Dispatchers.IO) {
+        // 第二十七版插件已停用：市场下载、随包离线装、分享导入最终都走这里，源头封死。
+        return@withContext InstallResult.Failure("插件已停用，不再安装插件包")
+        @Suppress("UNREACHABLE_CODE")
         if (!pluginFile.exists()) {
             return@withContext InstallResult.Failure("插件文件不存在")
         }
@@ -479,6 +482,9 @@ class InstallerManager(
 
     /** [startDisabled]：装好先关着（别的应用分享进来的，#1036）。 */
     suspend fun installPluginFromUri(uri: Uri, startDisabled: Boolean = false): InstallResult = withContext(Dispatchers.IO) {
+        @Suppress("UNUSED_EXPRESSION") uri; @Suppress("UNUSED_EXPRESSION") startDisabled
+        return@withContext InstallResult.Failure("插件已停用，不再安装插件包")
+        @Suppress("UNREACHABLE_CODE")
         if (uri.scheme == "file") {
             val file = File(uri.path ?: return@withContext InstallResult.Failure("无法解析文件路径"))
             installPlugin(file, forceOverwrite = true, source = PluginSource.FILE, startDisabled = startDisabled)

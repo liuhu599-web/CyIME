@@ -228,6 +228,8 @@ object OnlineSpeechApi {
 
     /** [pcm] 为 16 kHz 单声道 16 位小端 PCM。在后台线程调用。 */
     fun transcribe(context: Context, pcm: ByteArray, language: InputLanguage): Result<String> = runCatching {
+        // 在线语音入口已隐藏、强制本地；函数本身再补联网门控作防御。
+        require(com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) { "联网开关关着，先打开联网开关" }
         val config = config(context)
         require(config.apiKey.isNotBlank()) { "未填写密钥" }
         // 请求头只能是英文字符；密钥里混进中文或符号时 OkHttp 会把整个密钥写进报错，这里先拦下。
@@ -265,6 +267,7 @@ object OnlineSpeechApi {
      * 其他接口、没填密钥或密钥有多余文字时为 null：照旧录完整段上传，错误由 [transcribe] 报。
      */
     internal fun liveSession(context: Context, onPartial: (String) -> Unit): VolcengineSpeechApi.LiveSession? {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return null
         val config = config(context)
         if (config.bodyTemplate.isNotBlank() || config.apiKey.isBlank() || !config.apiKey.all { it in '!'..'~' } || !VolcengineSpeechApi.isLive(config.baseUrl)) return null
         return VolcengineSpeechApi.LiveSession(client, config.baseUrl, config.appId, config.apiKey, config.model, ::httpError, onPartial)

@@ -20,7 +20,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.service.EnglishNextWords
 import com.kingzcheung.xime.settings.SettingsPreferences
-import com.kingzcheung.xime.ui.settings.EnglishSuggestionToggles
 import com.kingzcheung.xime.ui.settings.PredictionSwitches
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -38,20 +37,25 @@ import java.io.File
 class PredictionSwitchesRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun independentRowsShareTheEnglishInputChoices() {
+    /**
+     * 第二十七版：「英文补全建议」「英文下一词」入口已删、读取处强制关，旧存值开着也不算；
+     * 智能联想页只剩「中文上屏联想」一个开关，照常能开关并存值。
+     */
+    @Test fun onlyChinesePredictionSwitchRemainsAndEnglishOnesAreForcedOff() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         KeyboardThemes.initFromConfig(app)
+        // 旧版存值：中文联想关、英文补全与英文下一词都开着。
         SettingsPreferences.getPrefsPublic(app).edit().clear()
-            .putBoolean(SettingsPreferences.KEY_SMART_PREDICTION_ENABLED, false).commit()
+            .putBoolean(SettingsPreferences.KEY_SMART_PREDICTION_ENABLED, false)
+            .putBoolean(SettingsPreferences.KEY_DIRECT_COMPLETION, true)
+            .putBoolean(EnglishNextWords.PREF_KEY, true).commit()
         val chinese = mutableStateOf(SettingsPreferences.isSmartPredictionEnabled(app))
-        val englishPage = mutableStateOf(false)
         val dark = mutableStateOf(false)
         rule.setContent {
             XimeTheme(darkTheme = dark.value) {
                 Surface {
                     Column(Modifier.padding(16.dp)) {
-                        if (englishPage.value) EnglishSuggestionToggles()
-                        else PredictionSwitches(chinese.value, loading = false) {
+                        PredictionSwitches(chinese.value, loading = false) {
                             SettingsPreferences.setSmartPredictionEnabled(app, it)
                             chinese.value = it
                         }
@@ -60,14 +64,15 @@ class PredictionSwitchesRenderTest {
             }
         }
         val switches = rule.onAllNodes(isToggleable(), useUnmergedTree = true)
-        fun verify(zh: Boolean, completion: Boolean, next: Boolean) {
-            switches.assertCountEquals(3)
-            listOf(zh, completion, next).forEachIndexed { index, on ->
-                if (on) switches[index].assertIsOn() else switches[index].assertIsOff()
-            }
+        fun verify(zh: Boolean) {
+            switches.assertCountEquals(1)
+            if (zh) switches[0].assertIsOn() else switches[0].assertIsOff()
+            rule.onNodeWithText("英文补全建议").assertDoesNotExist()
+            rule.onNodeWithText("英文下一词").assertDoesNotExist()
             assertEquals(zh, SettingsPreferences.isSmartPredictionEnabled(app))
-            assertEquals(completion, SettingsPreferences.isDirectWordCompletionEnabled(app))
-            assertEquals(next, EnglishNextWords.isEnabled(app))
+            // 入口删了，旧存值再开着读取处也恒关。
+            assertEquals(false, SettingsPreferences.isDirectWordCompletionEnabled(app))
+            assertEquals(false, EnglishNextWords.isEnabled(app))
         }
         fun capture(name: String) {
             val output = System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotBlank() } ?: return
@@ -77,19 +82,12 @@ class PredictionSwitchesRenderTest {
             File(output).mkdirs()
             File(output, "prediction-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        verify(false, false, false)
-        rule.onNodeWithText("英文补全建议").performClick()
-        verify(false, true, false)
-        rule.onNodeWithText("英文下一词").performClick()
-        verify(false, true, true)
-        capture("english")
-        rule.runOnIdle { englishPage.value = true }
-        switches.assertCountEquals(2)
-        switches[0].assertIsOn().performClick()
-        switches[1].assertIsOn().performClick()
-        rule.runOnIdle { englishPage.value = false; dark.value = true }
+        verify(false)
         rule.onNodeWithText("中文上屏联想").performClick()
-        verify(true, false, false)
+        verify(true)
         capture("chinese")
+        rule.runOnIdle { dark.value = true }
+        rule.onNodeWithText("中文上屏联想").performClick()
+        verify(false)
     }
 }

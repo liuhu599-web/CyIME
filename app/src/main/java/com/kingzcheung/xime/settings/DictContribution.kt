@@ -119,6 +119,7 @@ object DictContribution {
     /** 上传整份文件（接收端按 contributor 只留最新一份）。在 IO 线程调用；接收端返回 2xx 才算成功。 */
     @WorkerThread
     fun upload(context: Context, file: File, appVersion: String) {
+        check(com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) { "联网开关关着，先打开联网开关再上传" }
         check(uploadAvailable()) { "还不能上传" }
         check(consented(context)) { "还没同意" }
         val body = gzip(file.readBytes())

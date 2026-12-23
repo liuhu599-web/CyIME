@@ -176,8 +176,8 @@ object SpellingPatches {
         }
     }
 
-    fun auxCode(context: Context): AuxCode? =
-        AuxCode.of(SettingsPreferences.getPrefsPublic(context).getString(AUX_CODE_KEY, null))
+    /** 第二十七版辅助码全删：旧存值（自然码/小鹤形码等）一律当没选，不再筛字。 */
+    fun auxCode(context: Context): AuxCode? = null
 
     /** null 关掉。改完照别的拼写设置一样调 [apply] 写补丁、重新部署。 */
     fun setAuxCode(context: Context, code: AuxCode?) {
@@ -191,49 +191,40 @@ object SpellingPatches {
      * 模糊音排在最前，仍按拼音派生（fan 先派生出 fang，再合成 14 键的 DAB）。九键另外按自己的数字拼写规则处理。
      * 设置页把模糊音放在「九键与 14 键」页，14 键却一直没写规则，开了也不模糊（11-01 反馈）。
      */
-    internal val builtinFullPinyinSchemas: List<String> = listOf("rime_ice", "pinyin_14jian") + BuiltinLetterLayouts.ids
+    /** 第二十七版全拼只留雾凇 26 键：14 键/字母排列/自建布局不再写模糊音等拼写补丁。 */
+    internal val builtinFullPinyinSchemas: List<String> = listOf("rime_ice")
 
-    internal fun fullPinyinSchemas(context: Context): List<String> = (builtinFullPinyinSchemas +
-        runCatching { CustomKeyboardLayouts.load(context).map { it.id } }.getOrDefault(emptyList())).distinct()
+    internal fun fullPinyinSchemas(context: Context): List<String> = builtinFullPinyinSchemas
 
     /**
      * 别的中文全拼方案（导入的、扩展里装的，如 18 键 pinyin_18jian、朙月拼音）：以前只给上面自带的全拼写模糊音，
      * 这些方案开了模糊音也不生效（11-23 群里反馈 18 键）。认得出是中文全拼、不是九键的，也把模糊音写在原有拼写规则最前面，
      * 和 14 键一样先派生出近音拼音再走方案自己的规则。九键另外处理；只给别的方案查表用的方案不写。
      */
-    internal fun otherFullPinyinSchemas(rimeDir: File, known: Set<String>): List<String> = rimeDir.listFiles().orEmpty()
-        .mapNotNull { file -> file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } }
-        .filter { id ->
-            id !in known && !CyimeInputDefaults.isDependency(id) && DoublePinyinSchemes.importedLayoutBase(id) == null &&
-                InputProfiles.describe(id).let {
-                    it.language == InputLanguage.CHINESE && it.scheme == InputScheme.PINYIN && it.layout.kind != LayoutKind.T9
-                }
-        }.sorted()
+    /** 第二十七版导入全拼方案已删：不再给其他方案写拼写补丁。 */
+    internal fun otherFullPinyinSchemas(rimeDir: File, known: Set<String>): List<String> = emptyList()
 
     /**
      * 双拼 26 键：小鹤和其他内置、自定义双拼。九键另外写模糊音，不打开邻键纠错。
      * 小鹤方案构建时已带 enable_correction 和 cyime_neighbor_correction，其他双拼由它生成，同样带着；开关关着时键盘
      * 只交出带 "~;" 的键位表（只纠拼不成音节的两个键），开着才整串纠错（KeyboardLayout）。
      */
-    internal fun doublePinyinSchemas(context: Context): List<String> = (DoublePinyinScheme.ALL_BUILTINS.map { it.id } +
-        runCatching { DoublePinyinSchemes.load(context).map { it.id } }.getOrDefault(emptyList())).distinct()
+    /** 第二十七版双拼只留小鹤：模糊音/简拼/邻键纠错补丁只写小鹤 26 键。 */
+    internal fun doublePinyinSchemas(context: Context): List<String> = listOf(DoublePinyinScheme.FLYPY.id)
 
     /**
      * 双拼在自建合并键布局（如 20 键）上的版本：拼写规则是 26 键双拼的规则再接合并键派生，模糊音照样排在最前。
      * 这些版本按设计不开邻键纠错（[DoublePinyinScheme.layoutSchema]），只写模糊音。
      */
-    internal fun doublePinyinLayoutVariants(rimeDir: File): List<String> = rimeDir.listFiles().orEmpty()
-        .mapNotNull { file -> file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } }
-        .filter { id -> DoublePinyinScheme.splitLayoutVariant(id)?.first?.let { base ->
-            DoublePinyinSchemes.isCustom(base) || DoublePinyinSchemes.find(base) != null
-        } == true }.sorted()
+    /** 第二十七版布局版本已删：不再写补丁。 */
+    internal fun doublePinyinLayoutVariants(rimeDir: File): List<String> = emptyList()
 
     /**
      * 双拼的 14 键版本（小鹤随应用内置，其余由键位表生成）：和合并键布局一样只写模糊音和简拼，模糊音排在最前，
      * 先派生出近音拼音再换成双拼键、合并键。以前只给 26 键双拼写，14 键双拼开了模糊音、简拼也不生效（11-15 实测）。
      */
-    internal fun doublePinyinK14Schemas(context: Context): List<String> =
-        doublePinyinSchemas(context).filter { DoublePinyinSchemes.find(it)?.ownLayout == null }.map { DoublePinyinScheme.k14Id(it) }
+    /** 第二十七版 14 键已删：不再写补丁。 */
+    internal fun doublePinyinK14Schemas(context: Context): List<String> = emptyList()
 
     /** 模糊音设置据此提醒双拼用户打开「模糊音也用于双拼」。 */
     fun usingDoublePinyin(context: Context): Boolean {

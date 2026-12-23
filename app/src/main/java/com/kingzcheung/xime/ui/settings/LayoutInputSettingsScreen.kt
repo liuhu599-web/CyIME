@@ -2,6 +2,7 @@ package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.twotone.SwapHoriz
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -105,42 +107,10 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                             settings = settings.copy(mixedInput = it); settings.save(context)
                         }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
                 })
-                SettingsSection(title = "按键排列与分词", content = {
-                    val activeSchemaId = remember(context) { SettingsPreferences.getCurrentSchema(context) }
-                    val schemeUsesSemicolon = remember(activeSchemaId) {
-                        com.kingzcheung.xime.settings.DoublePinyinSchemes.usesSemicolon(activeSchemaId)
-                    }
-                    val middleRowSemicolonOn = if (schemeUsesSemicolon) !settings.doublePinyinSemicolonOnShift else settings.qwertySemicolonKey
-                    val semicolonShiftLock = if (schemeUsesSemicolon && middleRowSemicolonOn) {
-                        com.kingzcheung.xime.ui.keyboard.InputGestureLocks.lockFor(
-                            settings, com.kingzcheung.xime.ui.keyboard.InputGestureLock.Option.SEMICOLON_ON_SHIFT, true
-                        )?.message
-                    } else null
-                    QwertyStaggerSettings(
-                        settings = settings,
-                        semicolonAlignedLock = when {
-                            schemeUsesSemicolon && middleRowSemicolonOn -> "当前双拼方案默认在中排显示分号键，第一排与第二排同为 10 键，自动锁定对齐排列"
-                            middleRowSemicolonOn -> "已开启「中排显示分号键」，第一排与第二排同为 10 键，自动锁定对齐排列"
-                            else -> null
-                        },
-                    ) { settings = it; it.save(context) }
-                    HorizontalDivider()
-                    SettingsToggleItem(Icons.TwoTone.SpaceBar, "中排显示分号键",
-                        if (schemeUsesSemicolon)
-                            "微软双拼等需用分号打 ing 的方案默认开启；关闭后将 ing 移至 Shift 键（第二排与第一排同为 10 键时自动锁定对齐排列）"
-                        else
-                            "在 L 右侧增加分号键（第二排与第一排同为 10 键，自动锁定对齐排列；可用于标点、微软双拼或辅助码引导）",
-                        checked = middleRowSemicolonOn,
-                        lockMessage = semicolonShiftLock,
-                        onCheckedChange = { on ->
-                            if (schemeUsesSemicolon) {
-                                com.kingzcheung.xime.settings.KeysConfigHelper.setSemicolonOnShift(!on)
-                                settings = settings.copy(doublePinyinSemicolonOnShift = !on); settings.save(context)
-                            } else {
-                                com.kingzcheung.xime.settings.KeysConfigHelper.setQwertySemicolonKey(on)
-                                settings = settings.copy(qwertySemicolonKey = on); settings.save(context)
-                            }
-                        })
+                // 读屏版：中排分号键、底排标点上滑、逗号/Shift 分词删（滑动手势；分词键固定在 Z 旁）；
+                // 只留字母错位、空格两侧标点、123 对调、单击 Shift 锁定大写。
+                SettingsSection(title = "按键排列", content = {
+                    QwertyStaggerSettings(settings = settings) { settings = it; it.save(context) }
                     HorizontalDivider()
                     Column(Modifier.settingsSearchAnchor("空格两侧的标点").padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text("空格两侧的标点", style = MaterialTheme.typography.titleSmall)
@@ -164,43 +134,12 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                             settings = settings.copy(swapModeKeys = it); settings.save(context)
                         })
                     HorizontalDivider()
-                    SettingsToggleItem(Icons.TwoTone.Gesture, "底排标点固定上滑",
-                        "空格两侧的标点键总是上滑输入角标",
-                        checked = settings.bottomPunctuationSwipeUp, onCheckedChange = {
-                            settings = settings.copy(bottomPunctuationSwipeUp = it); settings.save(context)
-                        })
-                    HorizontalDivider()
-                    // 逗号键分词（默认关）：带分词的标点键不跟角标方向翻，' 画在左下角，分词总是下滑、上滑是副标点
-                    //（KeyboardLayout PunctuationKey 的 swipeDownText）。说明以前按「反转上下滑方向」写成上滑，和键盘不符（#1032）。
-                    SettingsToggleItem(Icons.TwoTone.ContentCut, "逗号键分词",
-                        "打拼音时在逗号键上下滑插入分词符 '",
-                        checked = settings.syllableSplitKey, onCheckedChange = {
-                            settings = settings.copy(syllableSplitKey = it); settings.save(context)
-                        })
-                    SyllableSplitKeyLegend(settings.syllableSplitKey, settings.qwertyCommaKey, settings.qwertyPeriodKey,
-                        reversed = true)
-                    HorizontalDivider()
-                    SettingsToggleItem(Icons.TwoTone.ContentCut, "Shift 键分词",
-                        "打拼音时 Shift 键变成分词键",
-                        checked = settings.shiftSyllableSplit, onCheckedChange = {
-                            settings = settings.copy(shiftSyllableSplit = it); settings.save(context)
-                        },
-                        // 和微软双拼的「ing 放在 Shift 键上」互锁：打字时都要占 Shift 键。
-                        lockMessage = com.kingzcheung.xime.ui.keyboard.InputGestureLocks.lockFor(settings, com.kingzcheung.xime.ui.keyboard.InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true)
-                            ?.takeIf { !settings.shiftSyllableSplit }?.message)
-                    ShiftSyllableSplitLegend(settings.shiftSyllableSplit)
-                    HorizontalDivider()
                     // 用户 11-23 转群友：想点一下 Shift 就一直大写。默认关，关着照旧（点一下大写一个字母，连点两下锁定）。
                     SettingsToggleItem(Icons.TwoTone.KeyboardCapslock, "单击 Shift 锁定大写",
                         if (settings.shiftTapLocks) "单击锁定大写，再次点击切换为小写" else "单击仅大写下一个字母，双击锁定大写",
                         checked = settings.shiftTapLocks, onCheckedChange = {
                             settings = settings.copy(shiftTapLocks = it); settings.save(context)
                         })
-                    // 长音键只有日语 26 键用：没开日语不显示（用户 11-22）。
-                    if (com.kingzcheung.xime.settings.LanguagePreferences.japaneseOn(context)) {
-                        HorizontalDivider()
-                        JapaneseLongVowelKeySettings(settings) { settings = it; it.save(context) }
-                    }
                 })
                 }
                 LayoutInputCategory.Nine -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -332,9 +271,9 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                 SettingsSection(title = "贡献", content = { GlidePracticeItem { onNavigate(SettingsRoutes.GlideContribute) } })
                 }
             }
-            SettingsJumpText((if (category == LayoutInputCategory.Glide) "" else "滑行在「键盘布局 › 滑行输入」；") +
-                "分体见「键盘布局」；改键、角标见「键盘布局 › 自定义按键」；光标见「按键与手势」；字号见「主题与外观 › 按键字号」；纠错、模糊音见「语言与方案 › 中文输入」。",
-                jumps = listOf("键盘布局 › 滑行输入", "键盘布局", "键盘布局 › 自定义按键", "按键与手势", "主题与外观 › 按键字号", "语言与方案 › 中文输入"),
+            // 读屏版：底部指路只留还存在的页（滑行/主题字号/自定义按键入口已删）。
+            SettingsJumpText("纠错、模糊音见「语言与方案 › 中文输入」；读屏打字见「按键与手势」。",
+                jumps = listOf("语言与方案 › 中文输入", "按键与手势"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -414,27 +353,7 @@ internal fun NeighborCorrectionSection() {
                     if (text != null) TypoEffectNote(text, "typo-effect:${typo.key}")
                 })
         }
-        if (support.nineKey) {
-            HorizontalDivider()
-            // 11-30 他要的：做成开关，说明里写打字慢多少（性能表里这一项的中位数，平板实测后更新）。
-            val typingCost = rememberPerformanceCostSource()?.device?.items
-                ?.get(com.kingzcheung.xime.settings.PerformanceCosts.Item.T9_TYPING_CORRECTION.id)?.keyMs
-            SettingsToggleItem(Icons.TwoTone.Spellcheck, "九键打字时纠错",
-                "按到旁边的键、多按一下，不用停下就纠回" +
-                    (typingCost?.let { "；打字约慢 ${kotlin.math.round(it).toInt().coerceAtLeast(1)} ms" } ?: ""),
-                checked = settings.t9TypingCorrection, onCheckedChange = {
-                    settings.copy(t9TypingCorrection = it).save(context)
-                },
-                costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.T9_TYPING_CORRECTION)
-            HorizontalDivider()
-            TypoLevelSlider("九键纠错强度", TypoStrength.Digit.entries, digit, { it.title },
-                "九键停顿后给出纠正的多少",
-                effect = { level -> effects?.let { TypoEffects.digitText(it.nineKey, level) } }, tag = "typo-t9-strength") { chosen ->
-                TypoStrength.setDigit(context, chosen)
-                digit = chosen
-                scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
-            }
-        }
+        // 读屏版：九键打字纠错与九键纠错强度删（九键已删）。
         val summary = if (!support.fullPinyin) emptyList<String>() else effects?.let {
             TypoEffects.summary(it.fullPinyin, settings.neighborCorrection, lead, on)
         }.orEmpty()
@@ -474,26 +393,22 @@ private fun <T> TypoLevelSlider(
     title: String, levels: List<T>, current: T, label: (T) -> String, description: String,
     effect: (T) -> String?, tag: String, onChoose: (T) -> Unit,
 ) {
-    var position by remember(current) { mutableStateOf(levels.indexOf(current).coerceAtLeast(0).toFloat()) }
-    val shown = levels[position.roundToInt().coerceIn(levels.indices)]
+    // 读屏版：滑杆改档位单选，一档一行，摸到哪档念哪档、抬手选哪档。
     Column(Modifier.settingsSearchAnchor(title).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-            Spacer(Modifier.width(8.dp))
-            Text(label(shown), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-        }
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
         Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(value = position, onValueChange = { position = it }, modifier = Modifier.testTag(tag),
-            onValueChangeFinished = {
-                val chosen = levels[position.roundToInt().coerceIn(levels.indices)]
-                if (chosen != current) onChoose(chosen)
-            },
-            valueRange = 0f..(levels.size - 1).toFloat(), steps = levels.size - 2)
-        Row(Modifier.fillMaxWidth()) {
-            Text(label(levels.first()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(label(levels.last()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        levels.forEach { level ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = level == current, role = Role.RadioButton) {
+                    if (level != current) onChoose(level)
+                }
+                .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = level == current, onClick = null)
+                Spacer(Modifier.width(8.dp))
+                Text(label(level))
+            }
         }
+        val shown = current
         effect(shown)?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("$tag-effect"))
@@ -540,36 +455,16 @@ internal fun FuzzyPinyinSection() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(SpellingPatches.fuzzy(context)) }
     var doublePinyin by remember { mutableStateOf(SpellingPatches.fuzzyDoublePinyin(context)) }
-    var t9Digits by remember { mutableStateOf(SpellingPatches.fuzzyT9Digits(context)) }
     // 现在打的是双拼而开关关着：下面各组对双拼不起作用（10-31 反馈小鹤 bkgr 出不来宾馆）。
     val usingDoublePinyin = remember { runCatching { SpellingPatches.usingDoublePinyin(context) }.getOrDefault(false) }
     // 「模糊音也用于双拼」默认开；11-01 起只给关掉过它的人显示，好让他们开回来（用户 11-01 批准）。
     val showDoublePinyinSwitch = remember { !doublePinyin }
-    // 正在用九键、开了模糊音组却没开「九键按数字也模糊」：按数字时候选不模糊，只在左栏多给近音读音（11-25 群友「模糊音设置无效」）。
-    val usingNineKey = remember { runCatching { SpellingPatches.usingNineKey(context) }.getOrDefault(false) }
     Column(Modifier.settingsSearchAnchor("模糊音")) {
         SettingsSection(title = "模糊音", content = {
-            Text("九键左栏会合并同键近音读法，点对应音节就能同时选模糊音候选。",
+            Text("分不清的音开一组，打字时候选里也给近音字。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            // 用户 11-02：九键按数字也模糊很耗性能，做成开关、默认关，开关和每组下面写实测代价，卡了自己关。
-            SettingsToggleItem(Icons.TwoTone.Hearing, "九键按数字也模糊",
-                "九键按数字时也用下面开着的模糊音，开得越多越慢",
-                checked = t9Digits, onCheckedChange = { on ->
-                    SpellingPatches.setFuzzyT9Digits(context, on)
-                    t9Digits = on
-                    scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
-                },
-                // 它只把下面开着的组用到数字上；一组都没开时没有效果，置灰写明（存的值不变）。
-                lockMessage = if (enabled.isEmpty()) "下面至少开一组才起作用" else null,
-                extraCost = {
-                    PerformanceCostTotalNote(enabled.mapTo(linkedSetOf()) { com.kingzcheung.xime.settings.PerformanceCosts.Item.t9Fuzzy(it) },
-                        label = "性能开销(已开的 ${enabled.size} 组合计)", tag = "t9-fuzzy-digits")
-                })
-            if (usingNineKey && (!usingDoublePinyin || doublePinyin) && !t9Digits && enabled.isNotEmpty()) Text(
-                "现在点左栏才会合并近音。打开后，直接按数字也会列出近音词。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("fuzzy-nine-key-hint"))
+            // 读屏版：「九键按数字也模糊」删（九键已删），各组模糊音只管 26 键全拼/双拼。
             if (showDoublePinyinSwitch) {
                 HorizontalDivider()
                 SettingsToggleItem(Icons.TwoTone.Hearing, "模糊音也用于双拼",
@@ -590,11 +485,7 @@ internal fun FuzzyPinyinSection() {
                         SpellingPatches.setFuzzy(context, item, on)
                         enabled = SpellingPatches.fuzzy(context)
                         scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
-                    }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.fuzzy(item),
-                    // 「九键按数字也模糊」开着时，再写这一组在九键上的代价（另在九键上实测）。
-                    extraCost = if (!t9Digits) null else {
-                        { PerformanceCostNote(com.kingzcheung.xime.settings.PerformanceCosts.Item.t9Fuzzy(item), label = "九键性能开销") }
-                    })
+                    }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.fuzzy(item))
             }
         })
     }

@@ -30,7 +30,6 @@ fun SettingsScreen(
     val navController = rememberNavController()
     val startDestination = if (initialRoute == "manage_dict") SettingsRoutes.Dictionary
     else if (initialRoute == "schema") SettingsRoutes.Schema
-    else if (initialRoute == "plugins") SettingsRoutes.Plugins
     else SettingsRoutes.Main
 
     // Shortcuts enter the existing settings graph with Main underneath, so Back
@@ -39,23 +38,23 @@ fun SettingsScreen(
         // 键盘提示「缺手写模型」发的是 model_management，冷启动时也要落到模型页（以前只在设置已打开时才认）。
         val route = if (initialRoute == "model_management") SettingsRoutes.ModelLocal else initialRoute
         // 起始页已处理的几个之外，图里有的页面都可直接进（键盘菜单长按跳到对应设置）；不认识的留在首页。
-        if (route != null && route !in setOf(SettingsRoutes.Main, "manage_dict", SettingsRoutes.Schema, SettingsRoutes.Plugins)) {
+        // 第二十七版：扩展/插件/模型市场路由已删，open_fragment 带这些旧路由一律留在首页，不再进下载页。
+        if (route != null && !isBlockedSettingsRoute(route) &&
+            route !in setOf(SettingsRoutes.Main, "manage_dict", SettingsRoutes.Schema)) {
             runCatching { navController.navigate(route) { launchSingleTop = true } }
         }
     }
 
-    LaunchedEffect(initialPluginId) {
-        if (initialPluginId != null) {
-            // 网络授权也从这里进：详情页有域名授权，也能点「设置」「卸载」；面板里的「设置」直接进设置页。
-            navController.navigate(com.kingzcheung.xime.MainActivity.pluginLaunchRoute(initialPluginId, initialPluginSettings))
-        }
-    }
+    // 第二十七版：open_plugin_id 深链不再进任何插件页（插件已停用，路由已删）；参数保留兼容旧 Intent。
+    @Suppress("UNUSED_EXPRESSION") initialPluginId
+    @Suppress("UNUSED_EXPRESSION") initialPluginSettings
 
     LaunchedEffect(navigationRequest) {
         val request = navigationRequest ?: return@LaunchedEffect
-        val destination = when (request.route) {
-            "manage_dict" -> SettingsRoutes.Dictionary
-            "model_management" -> SettingsRoutes.ModelLocal
+        val destination = when {
+            request.route == "manage_dict" -> SettingsRoutes.Dictionary
+            request.route == "model_management" -> SettingsRoutes.ModelLocal
+            isBlockedSettingsRoute(request.route) -> SettingsRoutes.Main
             else -> request.route
         }
         if (destination == SettingsRoutes.Main) {
@@ -86,11 +85,12 @@ fun SettingsScreen(
     val jump: (SettingsSearchEntry) -> Unit = { target ->
         SettingsSearchFocus.open(target)
         val current = navController.currentBackStackEntry
-        if (target.target == SEARCH_TARGET_CUSTOM_LAYOUT) {
-            context.startActivity(android.content.Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java))
+        if (isBlockedSettingsRoute(target.target)) {
+            // 已删页（含布局管理）指路不进，留在当前页。
         } else if (isKeyEditorTarget(target.target)) {
             openKeyEditorTarget(context, target.target)
-        } else if (!settingsPageMatches(current?.destination?.route, { current?.arguments?.getString(it) }, target.target)) {
+        } else if (!isBlockedSettingsRoute(target.target) &&
+            !settingsPageMatches(current?.destination?.route, { current?.arguments?.getString(it) }, target.target)) {
             runCatching { navController.navigate(target.target) }
         }
     }
@@ -111,12 +111,12 @@ fun SettingsScreen(
                 SettingsMainContent(
                     onNavigateToLanguages = { navController.navigate("languages") },
                     onNavigateToSchema = { navController.navigate(SettingsRoutes.Schema) },
-                    onNavigateToMarket = { navController.navigate(SettingsRoutes.Market) },
+                    onNavigateToMarket = {}, // 第二十七版扩展页已删
                     onNavigateToTheme = { navController.navigate(SettingsRoutes.Theme) },
                     onNavigateToKeyEffect = { navController.navigate(SettingsRoutes.KeyEffect) },
                     onNavigateToLayoutDisplay = { navController.navigate(SettingsRoutes.LayoutDisplay) },
                     onNavigateToDictionary = { navController.navigate(SettingsRoutes.Dictionary) },
-                    onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
+                    onNavigateToPlugins = {}, // 第二十七版插件页已删
                     onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
                     onNavigateToHandwritingTraining = { navController.navigate(SettingsRoutes.HandwritingTraining) },
                     onNavigateToSmartPrediction = { navController.navigate(SettingsRoutes.SmartPrediction) },
@@ -124,32 +124,22 @@ fun SettingsScreen(
                     onNavigateToAbout = { navController.navigate(SettingsRoutes.About) },
                     onNavigateToClipboard = { navController.navigate(SettingsRoutes.ClipboardPanel) },
                     onNavigateToBackup = { navController.navigate(SettingsRoutes.Backup) },
-                    onNavigateToRoute = { navController.navigate(it) },
+                    onNavigateToRoute = { if (!isBlockedSettingsRoute(it)) runCatching { navController.navigate(it) } },
                 )
             }
         }
         composable(SettingsRoutes.TypingStats) { TypingStatsScreen { navController.popBackStack() } }
         // 第十版：实体键盘相关内容全部去掉，设置页和搜索都不再出现。
         composable("languages") {
+            // 第二十七版：方案固定全拼+小鹤双拼，导入/辅助码/日语入口与路由全删（旧搜索跳转由 isBlockedSettingsRoute 拦下）。
             LanguageSettingsContent(onBack = { navController.popBackStack() },
-                onOpenSchemaResources = { navController.navigate(SettingsRoutes.Schema) },
-                onImportSchema = { navController.navigate(SettingsRoutes.SchemaImport) },
                 onOpenDoublePinyin = { navController.navigate(SettingsRoutes.DoublePinyin) },
-                onOpenAuxCode = { navController.navigate(SettingsRoutes.AuxCode) },
                 onOpenChineseInput = { navController.navigate(SettingsRoutes.ChineseInput) },
-                onOpenEnglishInput = { navController.navigate(SettingsRoutes.EnglishInput) },
-                onOpenJapaneseInput = { navController.navigate(SettingsRoutes.JapaneseInput) })
+                onOpenEnglishInput = { navController.navigate(SettingsRoutes.EnglishInput) })
         }
         composable(SettingsRoutes.ChineseInput) { ChineseInputSettingsContent { navController.popBackStack() } }
         composable(SettingsRoutes.EnglishInput) { EnglishInputSettingsContent { navController.popBackStack() } }
-        composable(SettingsRoutes.JapaneseInput) {
-            JapaneseInputSettingsContent(
-                onBack = { navController.popBackStack() },
-                onOpenLookup = { navController.navigate(SettingsRoutes.Dictionary) },
-            )
-        }
         composable(SettingsRoutes.DoublePinyin) { DoublePinyinSettingsContent { navController.popBackStack() } }
-        composable(SettingsRoutes.AuxCode) { AuxCodeSettingsContent { navController.popBackStack() } }
         composable(SettingsRoutes.Schema) {
             val leaveSchema = {
                 if (initialRoute == "schema") {
@@ -167,72 +157,10 @@ fun SettingsScreen(
                 onNavigateToRimeFileBrowser = { navController.navigate(SettingsRoutes.RimeFileBrowser) },
             )
         }
-        composable(SettingsRoutes.SchemaImport) {
-            SchemaSettingsContent(
-                onBack = { navController.popBackStack() },
-                onNavigateToRimeFileBrowser = { navController.navigate(SettingsRoutes.RimeFileBrowser) },
-                startImport = true,
-            )
-        }
-        composable(
-            "${SettingsRoutes.Market}?tab={tab}",
-            arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = 0 }),
-        ) { entry ->
-            MarketHubContent(
-                initialTab = entry.arguments?.getInt("tab")?.coerceIn(0, 2) ?: 0,
-                onBack = { navController.popBackStack() },
-                onNavigateToDetail = { schemeId ->
-                    navController.navigate("schema_market_detail/$schemeId")
-                },
-                onNavigateToModelDetail = { modelId ->
-                    navController.navigate("model_market_detail/$modelId")
-                },
-                onNavigateToPluginDetail = { pluginId -> openInstalledPlugin(navController, pluginId) },
-                // 方案的已安装管理与「语言与方案 › 已安装的方案」是同一页，不再另开一份本地方案页。
-                onNavigateToLocal = { navController.navigate(SettingsRoutes.Schema) },
-                onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
-                onNavigateToLanguages = { navController.navigate("languages") },
-                onNavigateToPlugins = {
-                    if (navController.previousBackStackEntry?.destination?.route == SettingsRoutes.Plugins)
-                        navController.popBackStack()
-                    else navController.navigate(SettingsRoutes.Plugins)
-                },
-            )
-        }
+        // 第二十七版导入方案路由删：旧跳转由 isBlockedSettingsRoute 拦下落首页。
         composable(SettingsRoutes.ModelLocal) {
             ModelLocalContent(
                 onBack = { navController.popBackStack() },
-            )
-        }
-        composable(
-            route = SettingsRoutes.SchemaMarketDetail,
-            arguments = listOf(navArgument("schemeId") { type = NavType.StringType }),
-        ) { backStackEntry ->
-            val schemeId = backStackEntry.arguments?.getString("schemeId") ?: return@composable
-            MarketSchemeDetailContent(
-                schemeId = schemeId,
-                onBack = { navController.popBackStack() },
-            )
-        }
-        composable(
-            route = SettingsRoutes.ModelMarketDetail,
-            arguments = listOf(navArgument("modelId") { type = NavType.StringType }),
-        ) { backStackEntry ->
-            val modelId = backStackEntry.arguments?.getString("modelId") ?: return@composable
-            MarketModelDetailContent(
-                modelId = modelId,
-                onBack = { navController.popBackStack() },
-            )
-        }
-        composable(
-            route = SettingsRoutes.PluginDetail,
-            arguments = listOf(navArgument("pluginId") { type = NavType.StringType }),
-        ) { backStackEntry ->
-            val pluginId = backStackEntry.arguments?.getString("pluginId") ?: return@composable
-            PluginDetailContent(
-                pluginId = pluginId,
-                onBack = { navController.popBackStack() },
-                onOpenSettings = { id -> navController.navigate("${SettingsRoutes.PluginSettings}/$id") },
             )
         }
         composable(SettingsRoutes.Theme) {
@@ -241,35 +169,8 @@ fun SettingsScreen(
                 onThemeChanged = onThemeChanged
             )
         }
-        composable(SettingsRoutes.Plugins) {
-            PluginsSettingsContent(
-                onBack = { navController.popBackStack() },
-                onNavigateToPluginMarket = {
-                    if (navController.previousBackStackEntry?.destination?.route == "${SettingsRoutes.Market}?tab={tab}")
-                        navController.popBackStack()
-                    else navController.navigate(SettingsRoutes.MarketPlugins)
-                },
-                onNavigateToPluginSettings = { pluginId ->
-                    navController.navigate("${SettingsRoutes.PluginSettings}/$pluginId")
-                },
-                onNavigateToPluginDetail = { pluginId -> openInstalledPlugin(navController, pluginId) },
-                onNavigateToSpeechToText = { navController.navigate(SettingsRoutes.SpeechToText) },
-                onNavigateToClipboardSync = { navController.navigate(SettingsRoutes.ClipboardSync) }
-            )
-        }
-        composable(
-            route = "${SettingsRoutes.PluginSettings}/{pluginId}",
-            arguments = listOf(navArgument("pluginId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val pluginId = backStackEntry.arguments?.getString("pluginId")
-            PluginSettingsContent(
-                pluginId = pluginId ?: "",
-                onBack = { navController.popBackStack() }
-            )
-        }
         composable(SettingsRoutes.Performance) {
-            PerformanceSettingsContent(onBack = { navController.popBackStack() },
-                onOpenSetupGuide = { navController.navigate(SettingsRoutes.SetupGuide) })
+            PerformanceSettingsContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.KeyEffect) {
             KeyEffectSettingsContent(
@@ -284,11 +185,10 @@ fun SettingsScreen(
                 initialPage = entry.arguments?.getString("page"),
             )
         }
-        LayoutInputCategory.entries.forEach { category ->
-            composable(category.route) {
-                LayoutInputSettingsContent(category, onBack = { navController.popBackStack() },
-                    onNavigate = { navController.navigate(it) })
-            }
+        // 第二十七版布局只留 26 键：九键与 14 键、滑行子页路由不再注册，旧搜索跳转由 isBlockedSettingsRoute 拦下。
+        composable(LayoutInputCategory.Qwerty.route) {
+            LayoutInputSettingsContent(LayoutInputCategory.Qwerty, onBack = { navController.popBackStack() },
+                onNavigate = { navController.navigate(it) })
         }
         composable(SettingsRoutes.GlideContribute) {
             GlideContributeScreen(onBack = { navController.popBackStack() })
@@ -299,11 +199,8 @@ fun SettingsScreen(
         composable(SettingsRoutes.SpeechToText) {
             SpeechToTextSettingsContent(
                 onBack = { navController.popBackStack() },
-                onNavigateToSetupGuide = { navController.navigate(SettingsRoutes.SetupGuide) },
                 onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
-                onNavigateToPluginSettings = { pluginId ->
-                    navController.navigate("${SettingsRoutes.PluginSettings}/$pluginId")
-                },
+                onNavigateToPluginSettings = {}, // 第二十七版插件设置页已删
             )
         }
         composable(SettingsRoutes.Dictionary) {
@@ -330,8 +227,8 @@ fun SettingsScreen(
         composable(SettingsRoutes.ClipboardSync) {
             ClipboardSyncSettingsContent(
                 onBack = { navController.popBackStack() },
-                onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
-                onOpenWebDav = { navController.navigate(SettingsRoutes.WebDav) },
+                onNavigateToPlugins = {}, // 第二十七版插件页已删
+                onOpenWebDav = {}, // 第二十七版云备份/WebDAV 已删，备份只留本地导出/导入
             )
         }
         composable(SettingsRoutes.ClipboardPanel) {
@@ -351,14 +248,11 @@ fun SettingsScreen(
             KeyboardPanelSettingsContent(com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Panel.ARRANGE) { navController.popBackStack() }
         }
         composable(SettingsRoutes.Other) {
-            OtherSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { navController.navigate(it) })
+            OtherSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { if (!isBlockedSettingsRoute(it)) runCatching { navController.navigate(it) } })
         }
         composable(SettingsRoutes.Backup) {
             BackupSettingsContent(onBack = { navController.popBackStack() },
-                onOpenWebDav = { navController.navigate(SettingsRoutes.WebDav) })
-        }
-        composable(SettingsRoutes.WebDav) {
-            WebDavSettingsContent(onBack = { navController.popBackStack() })
+                onOpenWebDav = {}) // 第二十七版云备份/WebDAV 已删
         }
         composable(SettingsRoutes.About) {
             AboutContent(
@@ -372,15 +266,11 @@ fun SettingsScreen(
                 onNavigateToStorageSpace = { navController.navigate(SettingsRoutes.StorageSpace) }
             )
         }
-        composable(SettingsRoutes.SetupGuide) {
-            SetupGuideScreen(firstRun = false, onDone = { navController.popBackStack() },
-                onOpenPerformance = { navController.navigate(SettingsRoutes.Performance) },
-                onOpenRoute = { navController.navigate(it) })
-        }
+        // 第二十七版「按设备推荐配置」引导整页删：不再问双拼方案/九键/字幕，旧跳转由 isBlockedSettingsRoute 拦下。
         composable(SettingsRoutes.StorageSpace) {
             StorageSpaceScreen(
                 onBack = { navController.popBackStack() },
-                onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
+                onNavigateToPlugins = {}, // 第二十七版插件页已删；旧插件文件在存储空间里清理
                 onNavigateToModels = { navController.navigate(SettingsRoutes.ModelLocal) },
                 onNavigateToPerformance = { navController.navigate(SettingsRoutes.Performance) }
             )
@@ -436,9 +326,20 @@ fun SettingsScreen(
 }
 
 /**
- * 点已装的插件：能用的直接进它的设置页（填密钥、开关、网络授权都在那里）；已下架的进详情页，
- * 那里写着功能去了哪里、可以卸载（11-03「装完了点开啥都没有，空页面」）。
+ * 第二十七版已删的扩展/插件/市场路由：搜索索引、open_fragment、键盘长按、旧 Intent
+ * 带这些路由时一律不进（落首页）。路由常量保留兼容搜索索引清理前的引用。
+ * 语音模型下载在语音转文本页，已安装模型在 [SettingsRoutes.ModelLocal]。
  */
-private fun openInstalledPlugin(navController: androidx.navigation.NavController, pluginId: String) {
-    navController.navigate(pluginPageRoute(pluginId))
+internal fun isBlockedSettingsRoute(route: String): Boolean {
+    val path = route.substringBefore('?').trim('/')
+    return path == SettingsRoutes.Market || path == SettingsRoutes.Plugins ||
+        path.startsWith("plugin_detail/") || path.startsWith("plugin_settings/") ||
+        path == SettingsRoutes.PluginSettings ||
+        path.startsWith("model_market_detail/") || path.startsWith("schema_market_detail/") ||
+        path == SettingsRoutes.WebDav || // 云备份/WebDAV 已删，旧搜索/深链落首页
+        // 输入方案分类已删页：辅助码/日语输入/推荐配置引导/导入方案/九键与滑行布局子页，旧搜索跳转落首页不崩。
+        path == SettingsRoutes.AuxCode || path == SettingsRoutes.JapaneseInput ||
+        path == SettingsRoutes.SetupGuide || path == SettingsRoutes.SchemaImport ||
+        path == LayoutInputCategory.Nine.route || path == LayoutInputCategory.Glide.route ||
+        path == SEARCH_TARGET_CUSTOM_LAYOUT // 布局管理已删，布局固定标准 26 键
 }

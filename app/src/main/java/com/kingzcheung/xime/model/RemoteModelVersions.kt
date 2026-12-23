@@ -74,6 +74,8 @@ internal object RemoteModelVersions {
 
     /** 联网读一次目录并存下来；刚读过、读不到时返回 null（照旧用手上的）。 */
     fun refresh(context: Context): List<ModelInfo>? {
+        // 联网总开关关着零请求：以前这里直连 fetchIndexText，打开模型页就拉远程目录。
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return null
         val now = SystemClock.elapsedRealtime()
         if (lastFetch != 0L && now - lastFetch < MIN_INTERVAL_MS) return null
         lastFetch = now

@@ -75,11 +75,9 @@ object DoublePinyinSchemes {
 
     @Volatile private var cached: List<DoublePinyinScheme> = emptyList()
 
-    /** 方案卡片的示例编码用；自定义方案在读过一次键位表后可查到。 */
-    fun find(id: String): DoublePinyinScheme? = if (isT9(id)) find(id.removeSuffix(DoublePinyinScheme.T9_SUFFIX))
-        else if (isK14(id)) find(id.removeSuffix(DoublePinyinScheme.K14_SUFFIX))
-        else if (isOnLayout(id)) find(baseId(id))
-        else DoublePinyinScheme.ALL_BUILTINS.firstOrNull { it.id == id } ?: cached.firstOrNull { it.id == id }
+    /** 第二十七版双拼只留小鹤：其余内置/自定义双拼一律查不到，拼写补丁与辅助码判定随之失效。 */
+    fun find(id: String): DoublePinyinScheme? =
+        if (id == BASE || id.startsWith(BASE + "_")) DoublePinyinScheme.FLYPY else null
 
     /** 该双拼方案编码本身使用分号键（内置微软双拼、将韵母绑到 ; 的自建双拼，以及导入的 Rime 微软/搜狗/紫光双拼）。 */
     fun usesSemicolon(schemaId: String): Boolean =
@@ -106,8 +104,8 @@ object DoublePinyinSchemes {
         return parseJson(file.readText()).also { cached = it }
     }
 
-    /** 内置方案（小鹤、首道、自然码等，乱序十七排在内置最后）在前，可以复制成自己的方案（自带键盘的乱序十七除外）。 */
-    fun all(context: Context): List<DoublePinyinScheme> = DoublePinyinScheme.ALL_BUILTINS + load(context)
+    /** 第二十七版双拼列表只留小鹤，不再列其他内置/自定义双拼。 */
+    fun all(context: Context): List<DoublePinyinScheme> = listOf(DoublePinyinScheme.FLYPY)
 
     private fun decode(o: JSONObject): DoublePinyinScheme {
         fun keys(name: String) = o.getJSONObject(name).let { map -> map.keys().asSequence().associateWith { map.getString(it) } }
@@ -371,16 +369,9 @@ object DoublePinyinSchemes {
         retireOldCorrectionIndexes(rimeDir, com.kingzcheung.xime.rime.RimePaths.candidateBuild(context))
         runCatching { forgetOldCorrectionIndexes(context, rimeDir) }
             .onFailure { Log.w(TAG, "Cannot drop old correction indexes from the schema list", it) }
-        val layouts = mergedLayouts(context)
-        // 只有本机双拼依赖小鹤模板，导入方案引用自己的原文件。
-        if (File(rimeDir, "$BASE.schema.yaml").isFile) {
-            for (scheme in DoublePinyinScheme.ALL_BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
-                try { writeSchema(rimeDir, scheme, layouts) }
-                catch (e: Exception) { Log.w(TAG, "Cannot generate ${scheme.id}", e) }
-            }
-        }
-        runCatching { writeImportedLayoutVariants(context, rimeDir, layouts) }
-            .onFailure { Log.w(TAG, "Cannot generate layout variants of imported schemas", it) }
+        // 第二十七版双拼只留小鹤 26 键（随包内置）：不再生成其他双拼、自定义双拼及其九键/14 键/布局版本，
+        // 也不再给导入方案生成布局版本。设备上旧生成文件保留但不启用、不列出（资产大删留下一版）。
+        importedOnLayout = emptyMap()
     }
 
     /**
@@ -388,52 +379,22 @@ object DoublePinyinSchemes {
      * 布局不再有合并键或已删除时删掉旧版本；正在用被删掉的版本时换回这个双拼方案的 26 键。
      */
     fun syncLayouts(context: Context) {
-        val rimeDir = SchemaManager.getRimeDir(context)
-        // 下面生成完会同时刷新导入组合登记；先记住正在用的原方案，避免删除布局后找不到它。
-        val current = SettingsPreferences.getCurrentSchema(context)
-        val original = if (isOnLayout(current)) baseId(current) else null
-        synchronized(this) {
-            val layouts = mergedLayouts(context)
-            val template = File(rimeDir, "$BASE.schema.yaml")
-            if (template.isFile) {
-                val base = template.readText()
-                for (scheme in DoublePinyinScheme.BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
-                    try { writeLayoutVariants(rimeDir, scheme, base, layouts) }
-                    catch (e: Exception) { Log.w(TAG, "Cannot generate layout variants of ${scheme.id}", e) }
-                }
-            }
-            runCatching { writeImportedLayoutVariants(context, rimeDir, layouts) }
-                .onFailure { Log.w(TAG, "Cannot generate layout variants of imported schemas", it) }
-        }
-        if (original != null && !File(rimeDir, "$current.schema.yaml").isFile &&
-            File(rimeDir, "$original.schema.yaml").isFile && SettingsPreferences.getCurrentSchema(context) == current) {
-            SettingsPreferences.setCurrentSchema(context, original)
-            InputModes.selectProfile(context, original)
-        }
+        // 第二十七版不再生成布局版本；只触发一次当前方案迁移（小鹤布局版→小鹤 26 键，其他已删→全拼）。
+        SettingsPreferences.getCurrentSchema(context)
     }
 
-    /** 在方案栏显示或隐藏一个双拼方案；内置的 26 键双拼默认显示（见 CyimeInputDefaults.withDoublePinyin），各九键版本默认不启用，在双拼方案页自己打开。 */
+    /** 第二十七版小鹤恒在方案栏：其他双拼/九键版本的开关调用一律忽略，关小鹤也不生效。 */
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
+        if (id != BASE || !enabled) return
         val current = SchemaManager.getEnabledSchemas(context)
-        val updated = if (enabled) {
-            val after = current.indexOf(if (isT9(id)) "t9_pinyin" else BASE)
-            if (id in current) current else if (after < 0) current + id
-            else current.take(after + 1) + id + current.drop(after + 1)
-        } else current.filterNot { it == id }.ifEmpty { listOf("rime_ice") }
-        if (updated == current) return
-        // 新打开的双拼排在已打开的方案最后，不挤动用户原来的顺序（11-23）。
-        if (enabled) InputModes.placeNewlyEnabledLast(context,
-            SchemaManager.discoverSchemas(context).map { it.toSchemaInfo() }, current, listOf(id))
-        // 隐藏方案时它的 14 键版本跟着隐藏，正在用 14 键版本也要换掉。
-        if (!enabled && SettingsPreferences.getCurrentSchema(context).let { it == id || it == DoublePinyinScheme.k14Id(id) ||
-                isOnLayout(it) && baseId(it) == id })
-            SettingsPreferences.setCurrentSchema(context, updated.firstOrNull { InputProfiles.describe(it).language == InputLanguage.CHINESE } ?: updated.first())
-        SchemaManager.setEnabledSchemas(context, updated)
-        // 和「已安装的方案」的开关同一条路自动应用（11-15）：以前只通知输入法，键盘没开着就一直等着用户去点部署。
+        if (BASE in current) return
+        SchemaManager.setEnabledSchemas(context, current + BASE)
         com.kingzcheung.xime.rime.SchemaChangeApplier.request(context)
     }
 
     fun save(context: Context, scheme: DoublePinyinScheme) {
+        // 第二十七版自定义双拼已删：保存一律拒绝，不再生成方案文件或启用。
+        require(false) { "双拼只留小鹤双拼，不能新建或修改其他双拼方案" }
         require(scheme.valid() && isCustom(scheme.id)) { scheme.problems().firstOrNull() ?: "方案无效" }
         synchronized(this) {
             val old = load(context)

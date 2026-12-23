@@ -125,7 +125,10 @@ object XimeIndexSource {
     }
 
     /** 从镜像基址获取文件内容，失败返回 null。 */
-    private fun fetchTextSingle(base: String, repoPath: String): String? {        return try {
+    private fun fetchTextSingle(base: String, repoPath: String): String? {
+        // 明文 http 索引不读（方案目录同理：目录决定下载地址）。
+        if (!base.startsWith("https://", ignoreCase = true)) return null
+        return try {
             client.newCall(Request.Builder().url(base + repoPath).build()).execute().use { resp ->
                 if (resp.isSuccessful) {
                     resp.body?.string()?.takeIf { it.isNotBlank() }
@@ -177,6 +180,10 @@ object XimeIndexSource {
      * 新版翻译栏的语言选择装了新安装包也看不到（11-15）。开关、设置照旧（和市场里点更新一样）。
      */
     internal suspend fun updateBundledPlugins(context: Context) = withContext(Dispatchers.IO) {
+        // 第二十七版插件已停用：随包插件也不再升级安装。
+        @Suppress("UNUSED_EXPRESSION") context
+        return@withContext
+        @Suppress("UNREACHABLE_CODE")
         val installed = PluginManager.getAllInstallPlugins()
         val bundled = runCatching { bundledPlugins(context) }.getOrNull() ?: return@withContext
         for (entry in bundled.plugins) {
@@ -201,6 +208,10 @@ object XimeIndexSource {
 
     internal suspend fun remotePlugins(context: Context): Pair<String, PluginsDirectIndex>? =
         withContext(Dispatchers.IO) {
+            // 第二十七版插件市场已删：不再拉远程插件目录（联网开着也不拉）。
+            @Suppress("UNUSED_EXPRESSION") context
+            return@withContext null
+            @Suppress("UNREACHABLE_CODE")
             if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return@withContext null
             for (base in StoreMirrors.orderedBases(context, KeysConfigHelper.loadXimeIndexConfig(context).baseUrls)) {
                 val text = fetchTextSingle(base, "plugins/index.yaml") ?: continue
@@ -212,6 +223,10 @@ object XimeIndexSource {
 
     internal suspend fun installMarketPlugin(context: Context, pluginId: String, version: PluginVersion) =
         withContext(Dispatchers.IO) {
+            // 第二十七版插件已停用：下载入口整删，残留调用直接拒绝（不下载、不装随包包）。
+            @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") pluginId; @Suppress("UNUSED_EXPRESSION") version
+            throw IOException("插件已停用，不再安装插件包")
+            @Suppress("UNREACHABLE_CODE")
             val tmp = File.createTempFile("market-", ".xipk", context.cacheDir)
             val firstInstall = PluginManager.getAllInstallPlugins().none { it.id == pluginId }
             try {

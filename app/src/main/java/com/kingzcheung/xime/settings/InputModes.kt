@@ -12,8 +12,8 @@ object InputModes {
     const val ENGLISH_WORDS = "cyime_english"
     const val ORDER_KEY = "input_mode_order"
     private const val LANGUAGE_ORDER_KEY = "input_language_order"
-    /** 字母排列（QWJRTK、Cyletix10、Colemak、Typewise、自定义布局）不在这里：没排过序时它们排在各语言最后。 */
-    val defaultModeOrder = listOf("rime_ice", "t9_pinyin", "double_pinyin_flypy", "pinyin_14jian", "japanese", "japanese_kana", ENGLISH, ENGLISH_WORDS) + LetterLanguage.schemaIds
+    /** 第二十七版只留全拼、小鹤双拼与英文（直接输入/单词）；旧顺序里的已删方案读时经 canonicalIds 迁移合并。 */
+    val defaultModeOrder = listOf("rime_ice", "double_pinyin_flypy", ENGLISH, ENGLISH_WORDS)
 
     /** Languages without a saved position: Chinese, then English, then the rest (Japanese never jumps ahead of English). */
     private val defaultLanguageOrder: List<InputLanguage>
@@ -139,8 +139,10 @@ object InputModes {
 
     fun selectedProfiles(context: Context): Map<InputLanguage, String> {
         val prefs = SettingsPreferences.getPrefsPublic(context)
-        return InputLanguage.entries.mapNotNull { language ->
-            prefs.getString("selected_input_profile_${language.id}", null)?.let { language to it }
+        // 第二十七版：只认中文/英文，存着的已删方案读时迁移（其他双拼/五笔等→全拼，小鹤变体→小鹤）。
+        return InputLanguage.supported.mapNotNull { language ->
+            prefs.getString("selected_input_profile_${language.id}", null)
+                ?.let { language to CyimeInputDefaults.migrateSchemaId(it) }
         }.toMap()
     }
 
@@ -148,8 +150,10 @@ object InputModes {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val previous = SettingsPreferences.getCurrentSchema(context)
         return InputLanguage.entries.associateWith { language ->
-            prefs.getString("selected_input_profile_${language.id}", null)
-                ?: prefs.getString("last_input_mode_${language.id}", null)
+            if (language !in InputLanguage.supported) ""
+            else (prefs.getString("selected_input_profile_${language.id}", null)
+                ?: prefs.getString("last_input_mode_${language.id}", null))
+                ?.let { CyimeInputDefaults.migrateSchemaId(it) }
                 ?: previous.takeIf { languageOf(it, schemas) == language }.orEmpty()
         }
     }
@@ -158,15 +162,19 @@ object InputModes {
     fun selectProfile(context: Context, entry: SchemaInfo) = selectProfile(context, entry.schemaId, entry.profile.language)
 
     fun selectProfile(context: Context, schemaId: String, language: InputLanguage = languageOf(schemaId)) {
-        OrientationLayouts.record(context, language, schemaId, rememberedModes(context)[language])
+        val migrated = CyimeInputDefaults.migrateSchemaId(schemaId)
+        val effectiveLanguage = if (migrated != schemaId) languageOf(migrated) else language
+        OrientationLayouts.record(context, effectiveLanguage, migrated, rememberedModes(context)[effectiveLanguage])
         SettingsPreferences.getPrefsPublic(context).edit()
-            .putString("selected_input_profile_${language.id}", schemaId).apply()
+            .putString("selected_input_profile_${effectiveLanguage.id}", migrated).apply()
     }
 
     fun rememberMode(context: Context, schemaId: String, language: InputLanguage = languageOf(schemaId)) {
         if (schemaId.isBlank() || schemaId == ENGLISH) return
+        val migrated = CyimeInputDefaults.migrateSchemaId(schemaId)
+        val effectiveLanguage = if (migrated != schemaId) languageOf(migrated) else language
         SettingsPreferences.getPrefsPublic(context).edit()
-            .putString("last_input_mode_${language.id}", schemaId).apply()
+            .putString("last_input_mode_${effectiveLanguage.id}", migrated).apply()
     }
 
     /** Reordering one language must not move or discard the other languages' slots. */

@@ -64,7 +64,8 @@ object DownloadMirrors {
 
     /** 按线路偏好排好序、去重后的下载地址；[primary] 为目录里登记的原地址。 */
     fun candidates(primary: String, extra: List<String>, preferDomestic: Boolean): List<String> {
-        val all = (listOf(primary) + extra).filter { it.isNotBlank() }
+        // 明文 http 线路一律丢弃：模型只从 https 下（全局 cleartext 仍开着，这里先封模型这条）。
+        val all = (listOf(primary) + extra).filter { it.startsWith("https://", ignoreCase = true) }
         val expanded = all.flatMap { url ->
             listOf(url) + prefixMirrors.mapNotNull { (from, to) ->
                 if (url.startsWith(from)) to + url.removePrefix(from) else null

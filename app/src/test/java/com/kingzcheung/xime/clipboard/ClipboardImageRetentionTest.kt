@@ -137,11 +137,14 @@ class ClipboardImageRetentionTest {
         assertTrue(files.filterNot { it.name in evicted }.sumOf { it.bytes } <= 500 * mb)
     }
 
-    @Test fun defaultImageLimitIs200MbAndAdjustable() {
+    @Test fun defaultImageLimitIs200MbAndNeverBelowTheOldChoice() {
         val mb = 1024L * 1024
         assertEquals(200 * mb, CLIPBOARD_IMAGE_CACHE_BYTES)
         assertEquals(200, clipboardImageCacheMb(0))
         assertEquals(200, clipboardImageCacheMb(123))
+        // 入口删后固定默认 200，但不低于以前选过的值，删入口本身不清理已有图片。
+        assertEquals(200, clipboardImageCacheMb(100))
+        assertEquals(500, clipboardImageCacheMb(500))
         assertEquals(1000, clipboardImageCacheMb(1000))
         assertEquals("1 GB", clipboardImageCacheMbLabel(1000))
         assertEquals("100 MB", clipboardImageCacheMbLabel(100))

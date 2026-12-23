@@ -13,12 +13,23 @@ class ClipboardGroupsTest {
     private val state = ClipboardGroupState(listOf(phrases, work), mapOf("text:1" to "g1", "image:content://a" to "g2"))
     private fun text(id: Long, value: String) = ClipboardCard.Text(ClipboardItem(id, value))
 
-    @Test fun groupsComeAfterTheBuiltInCategoriesAndHiddenOnesLeave() {
-        assertEquals(ClipboardFilter.entries.map { it.name } + listOf("group:g1", "group:g2"), clipboardTabs(state).map { it.key })
-        val hidden = state.withHidden(ClipboardFilter.EMAIL, true).withHidden(ClipboardFilter.ALL, true)
-        val keys = clipboardTabs(hidden).map { it.key }
-        assertFalse("EMAIL" in keys)
-        assertEquals("全部 stays", "ALL", keys.first())
+    @Test fun onlyAllAndFavoritesTabsRemainAndGroupDataIsKept() {
+        // 第二十七版：分类只剩全部/收藏；原分组数据不删，成员标记照旧。
+        assertEquals(listOf("ALL", "FAVORITES"), clipboardTabs(state).map { it.key })
+        assertEquals(listOf("全部", "收藏"), clipboardTabs(state).map { it.label })
+        assertEquals(listOf("ALL", "FAVORITES"),
+            clipboardTabs(state.withHidden(ClipboardFilter.EMAIL, true)).map { it.key })
+        assertEquals(mapOf("text:1" to "g1", "image:content://a" to "g2"), state.members)
+        // 收藏 = 固定 + 原分组成员 + 常用语；全部 = 所有记录。
+        val favorites = ClipboardTab.Category(ClipboardFilter.FAVORITES)
+        val all = ClipboardTab.Category(ClipboardFilter.ALL)
+        assertTrue(clipboardMatches(text(1, "好的"), favorites, state))
+        assertTrue(clipboardMatches(ClipboardCard.Image(ClipboardImage("content://a", "image/png", 0L)), favorites, state))
+        assertTrue(clipboardMatches(text(9, "固定"), favorites, state, pins = setOf("text:9")))
+        assertTrue(clipboardMatches(
+            ClipboardCard.Text(ClipboardItem(8, "常用", isPinned = true)), favorites, state))
+        assertFalse(clipboardMatches(text(2, "普通历史"), favorites, state))
+        assertTrue(clipboardMatches(text(2, "普通历史"), all, state))
     }
 
     @Test fun aGroupKeepsTheOrderItsRecordsWereDraggedTo() {
@@ -57,9 +68,9 @@ class ClipboardGroupsTest {
         val all = ClipboardTab.Category(ClipboardFilter.ALL)
         val picture = ClipboardCard.Image(ClipboardImage("content://a", "image/png", 0L))
         val pinned = ClipboardCard.Text(ClipboardItem(9, "常用", isPinned = true))
+        // 未分类标签已删，只剩全部/收藏；成员判断本身保留（收藏口径用）。
         assertFalse(filter in clipboardTabs(ClipboardGroupState()))
-        assertTrue(filter in clipboardTabs(state))
-        assertFalse(filter in clipboardTabs(state.withHidden(ClipboardFilter.UNGROUPED, true)))
+        assertFalse(filter in clipboardTabs(state))
         assertTrue(clipboardMatches(pinned, filter, state))
         for (card in listOf(text(1, "好的"), picture)) {
             assertTrue(clipboardMatches(card, all, state))
@@ -68,31 +79,29 @@ class ClipboardGroupsTest {
         }
     }
 
-    @Test fun mixedOrderSurvivesHidingRenamingAndMembershipChanges() {
+    @Test fun mixedOrderDataSurvivesButTabsStayAllAndFavorites() {
         val moved = state.reordered(listOf("ALL", "group:g2", "IMAGE", "group:g2", "missing", "group:g1"))
-        assertEquals(listOf("ALL", "group:g2", "IMAGE", "group:g1", "TEXT", "LINK", "UNGROUPED", "ADDRESS", "PHONE", "EMAIL"),
-            clipboardTabs(moved).map { it.key })
+        assertEquals(listOf("ALL", "FAVORITES"), clipboardTabs(moved).map { it.key })
         assertEquals(listOf(work, phrases), moved.groups)
         assertEquals(state.members, moved.members)
-        val hidden = moved.withHidden(ClipboardFilter.IMAGE, true).renamed("g2", "项目")
-        assertEquals("项目", clipboardTabs(hidden)[1].label)
-        assertEquals("group:g1", clipboardTabs(hidden)[2].key)
-        assertEquals("IMAGE", clipboardTabs(hidden.withHidden(ClipboardFilter.IMAGE, false))[2].key)
-        val changed = hidden.withoutGroup("g1").withGroup(ClipboardGroup("g3", "家人"))
+        val changed = moved.withoutGroup("g1").withGroup(ClipboardGroup("g3", "家人"))
         assertFalse("group:g1" in changed.tabOrder)
-        assertEquals("group:g3", clipboardTabs(changed).last().key)
+        assertEquals(listOf("ALL", "FAVORITES"), clipboardTabs(changed).map { it.key })
         assertEquals("g2", changed.members["image:content://a"])
     }
 
-    @Test fun swipeAndResolveCrossFromCategoriesIntoGroups() {
+    @Test fun swipeAndResolveOnlyCrossBetweenAllAndFavorites() {
         val tabs = clipboardTabs(state)
-        val image = ClipboardTab.Category(ClipboardFilter.IMAGE)
-        assertEquals("group:g1", tabs.afterSwipe(image, 1).key)
-        assertEquals("group:g2", tabs.afterSwipe(ClipboardTab.Group(work), 1).key)
-        assertEquals("IMAGE", tabs.afterSwipe(ClipboardTab.Group(phrases), -1).key)
-        // A renamed group keeps its tab; a deleted one falls back to 全部.
-        assertEquals("工作日", clipboardTabs(state.renamed("g2", "工作日")).resolve(ClipboardTab.Group(work)).label)
-        assertEquals("ALL", clipboardTabs(state.withoutGroup("g2")).resolve(ClipboardTab.Group(work)).key)
+        val all = ClipboardTab.Category(ClipboardFilter.ALL)
+        val favorites = ClipboardTab.Category(ClipboardFilter.FAVORITES)
+        assertEquals("FAVORITES", tabs.afterSwipe(all, 1).key)
+        assertEquals("FAVORITES", tabs.afterSwipe(favorites, 1).key)
+        assertEquals("ALL", tabs.afterSwipe(favorites, -1).key)
+        assertEquals("ALL", tabs.afterSwipe(all, -1).key)
+        // 旧分类/分组 tabKey 不再存在，落回全部。
+        assertEquals("ALL", tabs.resolve(ClipboardTab.Category(ClipboardFilter.IMAGE)).key)
+        assertEquals("ALL", tabs.resolve(ClipboardTab.Group(work)).key)
+        assertEquals("FAVORITES", tabs.resolve(favorites).key)
     }
 
     @Test fun oneGroupPerRecordAndDeletingAGroupKeepsNothingBehind() {

@@ -39,9 +39,8 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDoublePinyin: () -> Unit = {},
-    onOpenAuxCode: () -> Unit = {},
-    onOpenChineseInput: () -> Unit = {}, onOpenEnglishInput: () -> Unit = {}, onOpenJapaneseInput: () -> Unit = {}, onImportSchema: () -> Unit = {},
+fun LanguageSettingsContent(onOpenDoublePinyin: () -> Unit = {},
+    onOpenChineseInput: () -> Unit = {}, onOpenEnglishInput: () -> Unit = {},
     onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -149,9 +148,7 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                                 }
                             })
                         }
-                        // 日语的词库和转换引擎（轻量版）是下载的，同下面各语言的补全词表：没下好时在这里说明、给下载按钮。
-                        if (checked && language == InputLanguage.JAPANESE) JapanesePackStatus(
-                            Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                        // 第二十七版语言只留中文、英文，日语入口与词库状态行全删。
                         if (expanded && selected != null) InputProfileSelectors(pickableProfiles, selected,
                             Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { entry ->
                             InputModes.selectProfile(context, entry)
@@ -191,10 +188,7 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                                 finally { saving = false }
                             }
                         }
-                        // 各语言的补全词表在「扩展 › 模型 › 语言」，开启时自动下载；没下好时在这里说一声。
-                        if (checked) LetterLanguage.of(language)?.let {
-                            WordListStatus(it, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
-                        }
+                        // 第二十七版其他语言全删，不再有补全词表状态行。
                     }
                 }
             }
@@ -206,6 +200,8 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                 SettingsSection(title = "输入设置") {
                     SettingsItem(Icons.TwoTone.Translate, "中文输入", "繁体、生僻字、拼音纠错、模糊音",
                         onClick = onOpenChineseInput, showArrow = true)
+                    SettingsItem(Icons.TwoTone.Translate, "小鹤双拼", "双拼简拼、编码显示、键位图",
+                        onClick = onOpenDoublePinyin, showArrow = true)
                     SettingsItem(Icons.TwoTone.Abc, "英文输入", "自动切英文、自动加空格、邮箱后缀",
                         onClick = onOpenEnglishInput, showArrow = true)
                 }

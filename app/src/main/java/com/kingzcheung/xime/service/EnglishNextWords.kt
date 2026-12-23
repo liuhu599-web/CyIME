@@ -2,7 +2,6 @@ package com.kingzcheung.xime.service
 
 import android.content.Context
 import com.kingzcheung.xime.glide.GlideLexicon
-import com.kingzcheung.xime.settings.SettingsPreferences
 
 /**
  * #101 英文下一词（12-14 起默认开，同中文上屏联想；自己一个开关，旧版总开关「智能联想」关着的照旧关）：英文打完一个词按空格后，候选栏给出常跟在它后面的词。
@@ -17,11 +16,11 @@ internal object EnglishNextWords {
     private const val FILE = "english.txt"
     @Volatile private var clean: Set<String>? = null
 
-    fun isEnabled(context: Context): Boolean {
-        val prefs = SettingsPreferences.getPrefsPublic(context)
-        return if (prefs.contains(PREF_KEY)) prefs.getBoolean(PREF_KEY, DEFAULT)
-            else DEFAULT && prefs.getBoolean(SettingsPreferences.KEY_SMART_PREDICTION_ENABLED, true)
-    }
+    /**
+     * 第二十七版用户定：「英文下一词」入口删（英文输入页与智能联想页都不再出现），旧值强制关。
+     * 中文上屏联想保留；英文基础打字、@邮箱后缀不受影响（空格照旧是空格）。
+     */
+    fun isEnabled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
 
     /**
      * 打完的词 → 双词表里的写法（小写、去撇号）；不是英文字母的词为 null。选的是拆开的两个词（thankyou → thank you）时

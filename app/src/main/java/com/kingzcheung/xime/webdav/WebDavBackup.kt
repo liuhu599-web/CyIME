@@ -1,14 +1,14 @@
 package com.kingzcheung.xime.webdav
 
 import android.content.Context
-import com.kingzcheung.xime.settings.BackupManager
 import com.kingzcheung.xime.settings.PortableBackup
 import com.kingzcheung.xime.settings.PortableBackupIO
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** WebDAV 上的备份：上传「导出备份」同一个包，列出、下载恢复、删除。都在后台线程调。 */
+/** 第二十七版用户定：备份只留本地导出/导入，云备份/WebDAV 入口删；底层一并封死，
+ * 旧页面残留调用、深链或自动同步都发不出请求。本地备份走 BackupManager，不受影响。 */
 object WebDavBackup {
     const val DIR = "backups/"
     private const val PREFIX = "CyIME备份-"
@@ -20,55 +20,41 @@ object WebDavBackup {
 
     /** 上传一份新备份，返回文件名。 */
     fun upload(context: Context, includePersonal: Boolean, includeClipboardHistory: Boolean): String {
-        val bytes = BackupManager.archiveBytes(context, includePersonal, includeClipboardHistory)
-        val name = fileName()
-        val response = WebDavClient(WebDav.config(context)).put(DIR + name, bytes, "application/zip")
-        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
-        return name
+        @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") includePersonal; @Suppress("UNUSED_EXPRESSION") includeClipboardHistory
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 
     internal fun portableName(now: Date = Date()): String =
         "CyIME-Android-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(now) + ".json"
 
     internal suspend fun uploadPortable(context: Context, includePersonal: Boolean): String {
-        val config = WebDav.config(context)
-        val export = PortableBackupIO.build(context, includePersonal)
-        return uploadPortable(config, export)
+        @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") includePersonal
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 
     internal fun uploadPortable(config: WebDav.Config, export: PortableBackupIO.Export): String {
-        val name = portableName()
-        val response = WebDavClient(config).put(DIR + name, export.bytes, "application/json", createOnly = true)
-        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
-        return export.message("已上传「$name」")
+        @Suppress("UNUSED_EXPRESSION") config; @Suppress("UNUSED_EXPRESSION") export
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 
     internal fun downloadPortable(config: WebDav.Config, name: String): PortableBackup.Plan {
-        require(name.endsWith(".json", true) && name.none { it == '/' || it == '\\' || it.isISOControl() })
-        val response = WebDavClient(config).request("GET", config.resolve(DIR + name), maxBytes = PortableBackup.MAX_BYTES)
-        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
-        return PortableBackup.decode(response.body.decodeToString(throwOnInvalidSequence = true))
+        @Suppress("UNUSED_EXPRESSION") config; @Suppress("UNUSED_EXPRESSION") name
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 
     /** 远端的备份，新的在前。 */
-    fun list(context: Context): List<Entry> = list(WebDav.config(context))
+    fun list(context: Context): List<Entry> { @Suppress("UNUSED_EXPRESSION") context; throw DavException("云备份已停用，备份只留本地导出和导入") }
 
-    internal fun list(config: WebDav.Config): List<Entry> = WebDavClient(config).list(DIR)
-        .filter { it.name.endsWith(".zip", ignoreCase = true) || it.name.endsWith(".json", ignoreCase = true) }
-        .map { Entry(it.name, it.size, it.modifiedAt) }
-        .sortedWith(compareByDescending<Entry> { it.modifiedAt }.thenByDescending { it.name })
+    internal fun list(config: WebDav.Config): List<Entry> { @Suppress("UNUSED_EXPRESSION") config; throw DavException("云备份已停用，备份只留本地导出和导入") }
 
-    /** 下载一份备份，校验是 CyIME 备份后交给 [BackupManager.importBackup]。 */
+    /** 下载一份备份，已停用。 */
     fun download(context: Context, name: String): ByteArray {
-        val config = WebDav.config(context)
-        val response = WebDavClient(config).request("GET", config.resolve(DIR + name))
-        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
-        return BackupManager.checkDownloadedBackup(response.body)
+        @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") name
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 
     fun delete(context: Context, name: String) {
-        val config = WebDav.config(context)
-        val status = WebDavClient(config).request("DELETE", config.resolve(DIR + name)).status
-        if (status !in 200..299 && status != 404) throw DavException(davStatusMessage(status), status)
+        @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") name
+        throw DavException("云备份已停用，备份只留本地导出和导入")
     }
 }

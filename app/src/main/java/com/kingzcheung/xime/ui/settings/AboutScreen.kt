@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,57 +22,36 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.twotone.OpenInNew
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.twotone.BugReport
 import androidx.compose.material.icons.twotone.Code
 import androidx.compose.material.icons.twotone.Description
-import androidx.compose.material.icons.twotone.EmojiEmotions
-import androidx.compose.material.icons.twotone.Favorite
 import androidx.compose.material.icons.twotone.Feedback
-import androidx.compose.material.icons.twotone.NewReleases
-import androidx.compose.material.icons.twotone.PersonOutline
-import androidx.compose.material.icons.twotone.PrivacyTip
 import androidx.compose.material.icons.twotone.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.BuildConfig
-import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.theme.MaterialLevel
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
-import com.kingzcheung.xime.model.DownloadMirrors
-import com.kingzcheung.xime.update.AppUpdateCatalog
-import com.kingzcheung.xime.util.FileLogger
 import com.kingzcheung.xime.platform.AndroidPlatform
 
 data class LicenseItem(
@@ -158,21 +136,18 @@ object AppInfo {
 @Composable
 fun AboutContent(
     onBack: () -> Unit,
-    onNavigateToPrivacy: () -> Unit,
-    onNavigateToLicenses: () -> Unit,
-    onNavigateToCredits: () -> Unit = {},
-    onNavigateToReleaseNotes: () -> Unit = {},
-    onNavigateToLogViewer: () -> Unit = {},
-    onNavigateToFeedback: () -> Unit = {},
-    onNavigateToHandwritingCapture: () -> Unit = {},
-    onNavigateToStorageSpace: () -> Unit = {},
+    // 第二十七版用户定：关于只留版本信息和读屏版说明一行，其余入口全删；
+    // 下面这些跳转参数只为兼容现有路由保留，不再使用。排查日志导出在语音转文本页，不受影响；
+    // 检查更新/自动检查底层已由 AppUpdater 强制关（supported=false、isAutoCheckEnabled=false）。
+    @Suppress("UNUSED_PARAMETER") onNavigateToPrivacy: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToLicenses: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToCredits: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToReleaseNotes: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToLogViewer: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToFeedback: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToHandwritingCapture: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToStorageSpace: () -> Unit = {},
 ) {
-    val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
-    var verboseLoggingEnabled by remember {
-        mutableStateOf(SettingsPreferences.isVerboseLoggingEnabled(context))
-    }
-    var launchAdEgg by remember { mutableStateOf(SettingsPreferences.isLaunchAdEggEnabled(context)) }
     
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -224,7 +199,7 @@ fun AboutContent(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "基于开源输入法 CyIME 的读屏版：全拼与小鹤双拼，摸键朗读、抬手上屏，候选念组词解释，离线语音识别。打字与语音都在本机，不联网。遵循 GNU GPLv3 开源协议。",
+                            text = "读屏版：全拼与小鹤双拼，摸键朗读、抬手上屏，候选念组词解释，离线语音识别，打字与语音都在本机。",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -242,238 +217,11 @@ fun AboutContent(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 国内打开魔搭上的同一份安装包，海外打开 GitHub 发布页。
-                                .clickable { uriHandler.openUri(AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))) },
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "查看最新版本",
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                 }
             
-            SettingsSection(title = "项目与开源") {
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Code,
-                    title = "开源仓库",
-                    subtitle = "github.com/Cyletix/CyIME",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.BugReport,
-                    title = "GitHub Issues",
-                    subtitle = "公开缺陷追踪与功能建议",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME/issues") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.PersonOutline,
-                    title = "开发者主页",
-                    subtitle = "Cyletix · github.com/Cyletix",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-
-            AppUpdateSection()
-
-            SettingsSection(title = "更新与诊断") {
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.NewReleases,
-                    title = "更新内容",
-                    subtitle = "本机内置各版本更新说明与提示开关",
-                    onClick = onNavigateToReleaseNotes
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Feedback,
-                    title = "问题反馈",
-                    subtitle = "提交 GitHub Issue 或导出脱敏诊断包",
-                    onClick = onNavigateToFeedback
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Storage,
-                    title = "存储空间",
-                    subtitle = "查看运行内存、本地存储占用并按项清理",
-                    onClick = onNavigateToStorageSpace
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.BugReport,
-                    title = "日志查看器",
-                    subtitle = "查看或导出本机运行与崩溃日志",
-                    onClick = onNavigateToLogViewer
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Description,
-                    title = "使用文档",
-                    subtitle = "查看在线功能说明与常见问题",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME/blob/main/docs/usage.md") },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-                if (BuildConfig.DEBUG) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    SettingsToggleItem(
-                        icon = Icons.TwoTone.BugReport,
-                        title = "调试日志",
-                        subtitle = "记录详细调试信息用于本机排查",
-                        checked = verboseLoggingEnabled,
-                        onCheckedChange = { enabled ->
-                            verboseLoggingEnabled = enabled
-                            SettingsPreferences.setVerboseLoggingEnabled(context, enabled)
-                            FileLogger.setVerboseLoggingEnabled(enabled)
-                        }
-                    )
-                }
-            }
-
-            SettingsSection(title = "许可与声明") {
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.PrivacyTip,
-                    title = "隐私策略",
-                    subtitle = "本地处理边界、可选联网功能与数据同步说明",
-                    onClick = onNavigateToPrivacy
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Description,
-                    title = "开源许可证",
-                    subtitle = "GNU GPLv3 及第三方开源组件许可清单",
-                    onClick = onNavigateToLicenses
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                AboutSettingsRow(
-                    icon = Icons.TwoTone.Favorite,
-                    title = "鸣谢",
-                    subtitle = "上游项目、词库方案与社区贡献致谢",
-                    onClick = onNavigateToCredits
-                )
-                if (!BuildConfig.ELDER) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    SettingsToggleItem(
-                        icon = Icons.TwoTone.EmojiEmotions,
-                        title = "启用开屏广告",
-                        subtitle = "",
-                        checked = launchAdEgg,
-                        onCheckedChange = { enabled ->
-                            launchAdEgg = enabled
-                            SettingsPreferences.setLaunchAdEggEnabled(context, enabled)
-                            if (enabled) LaunchAdEgg.preview()
-                        }
-                    )
-                }
-            }
-            
-            // 设备信息
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .visualMaterial(VisualStyles.current, 12.dp, level = MaterialLevel.RAISED)
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "设备信息",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        InfoRow(label = "系统版本", value = AppInfo.androidVersion)
-                        InfoRow(label = "设备型号", value = AppInfo.deviceModel)
-                    }
-                }
+            // 第二十七版：开发者/联系方式/外链、检查更新/自动检查、更新内容、问题反馈、存储空间、
+            // 日志查看器、隐私策略、开源许可证、鸣谢、设备信息、调试日志、开屏广告入口全删，只剩上面两项。
         }
     }
 }

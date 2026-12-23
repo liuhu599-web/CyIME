@@ -149,8 +149,7 @@ fun SmartPredictionSettingsContent(
                             }
                         }
                     })
-                    // 「退格直接删字」「删字后给同音字」11-01 搬到 按键与手势 › 删除键，这里只指个路，不放第二个开关。
-                    SettingsNote("退格直接删字、删字后给同音字在「按键与手势 › 删除键」。", jumps = listOf("按键与手势 › 删除键"))
+                    // 第二十七版：「退格直接删字」「删字后给同音字」已删入口、强制关，这里不再指路。
                     }
                 }
             }
@@ -235,8 +234,7 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
             enabled = !loading,
         )
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        HorizontalDivider()
-        EnglishSuggestionToggles(includeNextWord = false)
+        // 第二十七版：「英文补全建议」删入口、读取处强制关；中文上屏联想保留，联想学习排序不动。
     }
 }
 

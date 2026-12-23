@@ -91,7 +91,8 @@ object ModelManager {
     }
 
     private var initialized = false
-    private val _modelsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<ModelInfo>>(BuiltinModelCatalog.models)
+    // 第二十七版目录收口：数据源层只留语音+整句模型（ModelCatalogPolicy），远程合并后也过滤。
+    private val _modelsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<ModelInfo>>(ModelCatalogPolicy.filter(BuiltinModelCatalog.models))
     private val downloadLocks = ConcurrentHashMap<String, Mutex>()
     private val installGuards = ConcurrentHashMap<String, ModelInstallGuard>()
     private val _downloadStates = MutableStateFlow<Map<String, ModelDownloadState>>(emptyMap())
@@ -119,15 +120,17 @@ object ModelManager {
     /** 启动时用本机存的网上模型目录（[RemoteModelVersions]）补上内置模型的新版本；没有时只用内置版本。 */
     fun loadCachedRemote(context: Context) {
         val remote = RemoteModelVersions.cached(context)
-        if (remote.isNotEmpty()) _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        if (remote.isNotEmpty()) _modelsFlow.value = ModelCatalogPolicy.filter(RemoteModelVersions.merge(BuiltinModelCatalog.models, remote))
     }
 
     /** 联网读网上模型目录，内置模型有新版本时列出来；读不到时保持原样，内置版本始终离线可用。 */
     suspend fun loadFromRemote(context: Context) {
+        // 联网开关关着时打开模型页/语音页也不拉远程目录（以前只靠调用方，RemoteModelVersions.refresh 没门控）。
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
         val remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { RemoteModelVersions.refresh(context.applicationContext ?: context) }.getOrNull()
         } ?: return
-        _modelsFlow.value = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
+        _modelsFlow.value = ModelCatalogPolicy.filter(RemoteModelVersions.merge(BuiltinModelCatalog.models, remote))
     }
 
 

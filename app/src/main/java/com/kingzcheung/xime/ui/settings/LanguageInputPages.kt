@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.AlternateEmail
-import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.twotone.FontDownload
 import androidx.compose.material.icons.twotone.Functions
 import androidx.compose.material.icons.twotone.Link
@@ -218,11 +217,7 @@ private fun ChineseOutputSection() {
         val now = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date()) }
         CandidateExtraLegend("datetime-candidates-legend", "shijian", listOf("时间", "事件"), now, input.datetimeCandidates)
         HorizontalDivider()
-        SettingsToggleItem(Icons.TwoTone.EmojiEmotions, "候选里显示表情",
-            "给出对应的表情，最多一个、最早排第三，长按换肤色",
-            checked = input.candidateEmoji, onCheckedChange = { input.copy(candidateEmoji = it).save(context) },
-            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.EMOJI)
-        CandidateExtraLegend("candidate-emoji-legend", "kaixin", listOf("开心", "凯欣"), "😄", input.candidateEmoji)
+        // 读屏版：「候选里显示表情」删（表情已删，读取处强制关）。
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.Functions, "打符号名出符号",
             "打符号名时给出符号，如 加号 +、平方 ²",
@@ -244,33 +239,9 @@ private fun ChineseOutputSection() {
     }
 }
 
-/** 「英文输入」和「智能联想」共用两项设置，打字补全与空格后联想互不依赖。 */
-@Composable
-internal fun EnglishSuggestionToggles(includeNextWord: Boolean = true) {
-    val context = LocalContext.current
-    var completion by remember { mutableStateOf(SettingsPreferences.isDirectWordCompletionEnabled(context)) }
-    SettingsToggleItem(Icons.TwoTone.Translate, "英文补全建议",
-        "按已打字母补全英文等单词",
-        checked = completion, onCheckedChange = {
-            completion = it
-            SettingsPreferences.setDirectWordCompletionEnabled(context, it)
-        })
-    if (includeNextWord) { HorizontalDivider(); EnglishNextWordToggle() }
-}
-
-/** #101 英文下一词（12-14 起默认开，同中文上屏联想）；输入法每次按空格时读这个开关，改了马上生效。 */
-@Composable
-private fun EnglishNextWordToggle() {
-    val context = LocalContext.current
-    val prefs = remember { com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context) }
-    var on by remember { mutableStateOf(com.kingzcheung.xime.service.EnglishNextWords.isEnabled(context)) }
-    SettingsToggleItem(Icons.TwoTone.Translate, "英文下一词",
-        "按空格后提示下一个英文单词",
-        checked = on, onCheckedChange = {
-            on = it
-            prefs.edit().putBoolean(com.kingzcheung.xime.service.EnglishNextWords.PREF_KEY, it).apply()
-        })
-}
+// 第二十七版用户定：「英文补全建议」「英文下一词」入口删（英文输入页与智能联想页都不再出现），
+// 读取处强制关（SettingsPreferences.isDirectWordCompletionEnabled / EnglishNextWords.isEnabled）。
+// 英文基础打字、@邮箱后缀、拼错纠正、单独 i 改 I 不受影响，英文页其余项不动。
 
 /** #404 打开键盘时退出英文（默认关）；输入法每次进输入框时读这个开关。 */
 @Composable
@@ -301,8 +272,6 @@ private fun EnglishInputSection() {
             "英文选词后自动加一个空格",
             checked = input.englishAutoSpace, onCheckedChange = { input.copy(englishAutoSpace = it).save(context) })
         AutoSpaceLegend("english-auto-space-legend", "点 world", "hello world", "|", input.englishAutoSpace)
-        HorizontalDivider()
-        EnglishSuggestionToggles()
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.SpaceBar, "标点后自动加空格",
             "英文打 , . ? ! 后自动加一个空格",

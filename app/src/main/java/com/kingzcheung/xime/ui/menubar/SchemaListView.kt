@@ -136,11 +136,7 @@ fun SchemaListView(
                 unavailableNotes = InputProfileSelection.unavailableNotes(current, switches),
                 rowHeight = layoutHeight,
                 qwertyPreviewStagger = qwertyStagger,
-                onManage = {
-                    context.startActivity(Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java)
-                        .putExtra(com.kingzcheung.xime.CustomLayoutActivity.EXTRA_LANGUAGE, current.profile.language.id)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                },
+                // 第二十七版布局只留 26 键，布局管理入口删。
                 containerColor = keyBgColor, contentColor = keyTextColor, accentColor = accentColor) { id ->
                 layoutId = id
                 // This is an explicit combination choice, not a layout rebind: one tap switches,
@@ -161,13 +157,8 @@ fun SchemaListView(
                 currentSchemaId, itemTagPrefix = "panel-scheme:",
                 previews = schemes.associate { it.schemaId to InputProfiles.schemePreview(it.profile) },
                 rowHeight = schemeHeight,
-                containerColor = keyBgColor, contentColor = keyTextColor, accentColor = accentColor,
-                onManage = {
-                    // 设置已开着（从键盘齿轮进的、或正在设置页里打字）时，只带 NEW_TASK 的同一个 Intent
-                    // 只会把旧页面拉到前面、收不到 onNewIntent，看起来就是点了没反应；和齿轮、长按菜单走同一个入口。
-                    context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
-                        com.kingzcheung.xime.ui.settings.SettingsRoutes.Schema))
-                }) { id ->
+                // 第二十七版方案只留全拼/小鹤双拼，方案管理入口删。
+                containerColor = keyBgColor, contentColor = keyTextColor, accentColor = accentColor) { id ->
                 if (id in switchable) onSelectSchema(id)
                 else schemes.firstOrNull { it.schemaId == id }?.let(enableOff)
             }

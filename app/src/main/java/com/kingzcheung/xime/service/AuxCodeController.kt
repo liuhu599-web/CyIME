@@ -121,30 +121,19 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             else -> null
         }
 
-        fun hasShapeTable(prefs: android.content.SharedPreferences): Boolean =
-            SpellingPatches.AuxCode.of(prefs.getString(SpellingPatches.AUX_CODE_KEY, null)) != null
+        // 第二十七版辅助码全删（形码/笔画/声调/直辅/分号引导）：旧存值一律强制关，
+        // 打字不再被辅助码筛字，分词键固定在 Z 旁不受影响。
+        fun hasShapeTable(prefs: android.content.SharedPreferences): Boolean = false
 
-        fun strokeEnabled(prefs: android.content.SharedPreferences): Boolean =
-            if (prefs.contains(STROKE_KEY)) prefs.getBoolean(STROKE_KEY, false)
-            else prefs.getBoolean(ENABLED_KEY, false)
+        fun strokeEnabled(prefs: android.content.SharedPreferences): Boolean = false
 
-        fun toneEnabled(prefs: android.content.SharedPreferences): Boolean =
-            if (prefs.contains(TONE_KEY)) prefs.getBoolean(TONE_KEY, false)
-            else prefs.getBoolean(ENABLED_KEY, false)
+        fun toneEnabled(prefs: android.content.SharedPreferences): Boolean = false
 
-        /** 已选形码表且未显式关闭过「双拼直接辅助」时默认开启，避免已选形码表的老配置升级后直辅静默失效；手动关掉后保持 false。 */
-        fun directEnabled(prefs: android.content.SharedPreferences): Boolean =
-            if (prefs.contains(AUTO_KEY)) prefs.getBoolean(AUTO_KEY, false) else hasShapeTable(prefs)
+        fun directEnabled(prefs: android.content.SharedPreferences): Boolean = false
 
-        /** 已选形码表且未显式关闭过「分号键引导辅助码」时默认开启，全拼与双拼选表后可直接按 ; 引导辅助码。 */
-        fun semicolonEnabled(prefs: android.content.SharedPreferences): Boolean =
-            if (prefs.contains(SEMICOLON_KEY)) prefs.getBoolean(SEMICOLON_KEY, false) else hasShapeTable(prefs)
+        fun semicolonEnabled(prefs: android.content.SharedPreferences): Boolean = false
 
-        fun enabled(prefs: android.content.SharedPreferences): Boolean =
-            strokeEnabled(prefs) ||
-                toneEnabled(prefs) ||
-                prefs.getBoolean(TONE_DIGITS_KEY, false) ||
-                hasShapeTable(prefs)
+        fun enabled(prefs: android.content.SharedPreferences): Boolean = false
 
         /** 这个键盘、这个方案能用辅助码：中文全拼 / 双拼，键上是字母或九键数字的布局（内置、自建、合并键都算），见 [LayoutFeatures]。 */
         fun layoutSupports(profile: InputProfile): Boolean =

@@ -84,27 +84,26 @@ class MainActivity : ComponentActivity() {
         /** 插件面板「设置」：直接进插件设置页，不经过详情页（11-03 要点两次设置）。 */
         const val EXTRA_OPEN_PLUGIN_SETTINGS = "open_plugin_settings"
 
-        /** 打开插件时落到哪一页：一个插件一页，联网授权也在设置页；只有已下架的进详情页。[settings] 留着兼容旧调用。 */
+        /** 第二十七版插件页已删：旧调用一律落设置首页，不再进插件详情/设置/授权页。 */
         @Suppress("UNUSED_PARAMETER")
         fun pluginLaunchRoute(pluginId: String, settings: Boolean): String =
-            com.kingzcheung.xime.ui.settings.pluginPageRoute(pluginId)
+            com.kingzcheung.xime.ui.settings.SettingsRoutes.Main
 
-        /** 构造跳转到指定插件那一页的 Intent（联网被拦时，IME 等后台场景调用）。 */
+        /** 旧插件授权跳转：插件已停用，只打开设置首页。 */
+        @Suppress("UNUSED_PARAMETER")
         fun buildPluginAuthIntent(context: android.content.Context, pluginId: String): Intent {
             return Intent(context, MainActivity::class.java).apply {
-                putExtra("open_fragment", "plugins")
-                putExtra("open_plugin_id", pluginId)
+                putExtra("open_fragment", com.kingzcheung.xime.ui.settings.SettingsRoutes.Main)
                 // 设置已打开时只带 NEW_TASK 不会调 onNewIntent，停在旧页面；和 settingsActivityIntent 一样复用。
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
         }
 
-        /** 构造直接打开指定插件设置页的 Intent（键盘里插件面板的「设置」）。 */
+        /** 旧插件设置跳转：插件已停用，只打开设置首页。 */
+        @Suppress("UNUSED_PARAMETER")
         fun buildPluginSettingsIntent(context: android.content.Context, pluginId: String): Intent {
             return Intent(context, MainActivity::class.java).apply {
-                putExtra("open_fragment", "plugins")
-                putExtra("open_plugin_id", pluginId)
-                putExtra(EXTRA_OPEN_PLUGIN_SETTINGS, true)
+                putExtra("open_fragment", com.kingzcheung.xime.ui.settings.SettingsRoutes.Main)
                 // 设置已打开时只带 NEW_TASK 不会调 onNewIntent，停在旧页面；和 settingsActivityIntent 一样复用。
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
@@ -221,8 +220,6 @@ class MainActivity : ComponentActivity() {
             val context = this
             val setupCompleted = SettingsPreferences.isSetupCompleted(context)
             var showWizard by remember { mutableStateOf(!setupCompleted) }
-            var showGuide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            var wizardToSettings by remember { mutableStateOf(false) }
             var darkMode by remember { mutableIntStateOf(SettingsPreferences.getEffectiveDarkMode(context)) }
             var keyboardTheme by remember { mutableStateOf(SettingsPreferences.getKeyboardTheme(context)) }
 
@@ -273,34 +270,14 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     com.kingzcheung.xime.ui.settings.SettingsWidthLimit {
                     if (showWizard) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            SetupWizardScreen(
-                                visible = !wizardToSettings,
-                                onNavigateToSchemaSettings = { wizardToSettings = true },
-                                onCompleted = {
-                                    showWizard = false
-                                    // 老人包按规格固定配置，不在首次设置后弹出推荐配置。
-                                    showGuide = !BuildConfig.ELDER && !com.kingzcheung.xime.model.SetupGuide.isShown(context)
-                                }
-                            )
-                            if (wizardToSettings) {
-                                SettingsScreen(
-                                    initialRoute = "schema",
-                                    onThemeChanged = {
-                                        darkMode = SettingsPreferences.getEffectiveDarkMode(context)
-                                        keyboardTheme = SettingsPreferences.getKeyboardTheme(context)
-                                    },
-                                    onWizardBack = { wizardToSettings = false }
-                                )
+                        // 首次引导只保留启用/准备/选择输入法三步；第二十七版不再弹「按设备推荐配置」
+                        // （不问双拼方案/九键/字幕），中文固定全拼+小鹤双拼。markShown 照调，默认模型下载靠它启动。
+                        SetupWizardScreen(
+                            onCompleted = {
+                                showWizard = false
+                                com.kingzcheung.xime.model.SetupGuide.markShown(context)
                             }
-                        }
-                    } else if (showGuide) {
-                        com.kingzcheung.xime.ui.settings.SetupGuideScreen(firstRun = true, onDone = { showGuide = false },
-                            // 「更多配置」里的跳转：收起引导，在设置里打开那一页（返回落到设置首页）。
-                            onOpenRoute = { route ->
-                                showGuide = false
-                                settingsNavigationRequest = SettingsNavigationRequest(route, (settingsNavigationRequest?.id ?: 0) + 1)
-                            })
+                        )
                     } else {
                         SettingsScreen(
                             initialRoute = openFragment,
@@ -334,7 +311,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     // 启动广告彩蛋：盖在最上面，5 秒或点「跳过」后收掉。
-                    com.kingzcheung.xime.ui.settings.LaunchAdEasterEgg(launchAdAllowed, blocked = showWizard || showGuide)
+                    com.kingzcheung.xime.ui.settings.LaunchAdEasterEgg(launchAdAllowed, blocked = showWizard)
                 }
             }
         }}

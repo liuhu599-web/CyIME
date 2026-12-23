@@ -1064,8 +1064,8 @@ object SchemaManager {
     internal fun extractSwitchesBlock(yamlText: String): String? =
         topLevelSection(yamlText, "switches")?.substringAfter("switches:")?.takeIf { it.isNotBlank() }
 
-    /** 内置方案（保持默认启用顺序）。 */
-    internal val BUILTIN_SCHEMAS = CyimeInputDefaults.recommended
+    /** 内置方案（保持默认启用顺序）：第二十七版全拼 + 小鹤双拼，恒启用。 */
+    internal val BUILTIN_SCHEMAS = listOf(CyimeInputDefaults.FULL_PINYIN, CyimeInputDefaults.FLYPY)
 
     /**
      * 内置方案补齐（纯函数）：用户启用列表尾部按 [BUILTIN_SCHEMAS] 顺序追加缺失项，
@@ -1169,7 +1169,9 @@ object SchemaManager {
         val available = getRimeDir(context).listFiles().orEmpty().filter { it.name.endsWith(".schema.yaml") }
             .map { it.name.removeSuffix(".schema.yaml") }.toSet()
         // Rime 始终需要一个底层方案支撑固定英文模式；依赖方案不成为独立入口。
-        val normalized = CyimeInputDefaults.withCompanions(CyimeInputDefaults.canonicalIds(requestedIds, available), available)
+        // 第二十七版：已删方案经 canonicalIds 迁移/丢弃，全拼与小鹤恒补齐，方案行永远两个选项。
+        val normalized = CyimeInputDefaults.withRequiredChinese(
+            CyimeInputDefaults.canonicalIds(requestedIds, available), available)
         val schemaIds = normalized.ifEmpty { fallbackNativeSchema(available) }
         val customFile = getCustomYamlFile(context)
         var changed = !customFile.exists()
@@ -1530,6 +1532,8 @@ object SchemaManager {
         expectedSha256: String? = null,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): DownloadResult = withContext(Dispatchers.IO) {
+        // 第二十七版：函数内补门控，不靠调用方；方案包只从 https 下。
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) || !url.startsWith("https://", ignoreCase = true)) return@withContext DownloadResult(false)
         val wakeLock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Xime:SchemaDownload")
         wakeLock.setReferenceCounted(false)
@@ -1635,6 +1639,8 @@ object SchemaManager {
         archiveName: String? = null,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): Boolean = withContext(Dispatchers.IO) {
+        // 依赖补齐（RimeDependencyResolver）也走这里：联网关或 http 源直接失败，不发请求。
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) || !url.startsWith("https://", ignoreCase = true)) return@withContext false
         try {
             val fileName = archiveName ?: url.substringAfterLast("/").takeIf { it.isNotBlank() }
                 ?: "download"

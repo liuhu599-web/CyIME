@@ -34,12 +34,14 @@ object ModelIndexLoader {
         val baseUrls = cfg.baseUrls
 
         FileLogger.i(TAG, "Loading model index from ${baseUrls.size} mirrors")
-        fetchIndexText(baseUrls)?.let(::parseModelsIndex).orEmpty()
+        fetchIndexText(baseUrls)?.let(::parseModelsIndex).orEmpty().let(ModelCatalogPolicy::filter)
     }
 
     /** 依次试各条线路，返回第一份能解析出模型的目录原文；都不行时为 null。 */
     internal fun fetchIndexText(baseUrls: List<String>): String? {
         for (base in baseUrls) {
+            // 明文 http 索引不读：目录决定下载地址和哈希，必须走 https。
+            if (!base.startsWith("https://", ignoreCase = true)) continue
             val host = base.substringAfter("://").substringBefore("/")
             try {
                 val url = base.trimEnd('/') + "/" + MODELS_INDEX_PATH
@@ -148,6 +150,7 @@ object ModelIndexLoader {
     }
 
     private fun fetchText(url: String): String? {
+        if (!url.startsWith("https://", ignoreCase = true)) return null
         return try {
             val request = Request.Builder().url(url).build()
             val response = client.newCall(request).execute()

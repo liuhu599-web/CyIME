@@ -184,29 +184,17 @@ fun CellDictionarySettingsPanel(
                     }
                 }
             }
-            item {
-                TextButton(onClick = { onSource(CellDictionaryCatalog.SOURCE_URL) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Text("到搜狗词库网站找更多")
-                }
-            }
+            // 读屏版：「到搜狗词库网站找更多」外链删。
             item(key = "settings-title") { SettingsGroupTitle("设置", Modifier.padding(top = 8.dp)) }
-            item(key = "auto-update") {
-                SettingsGroupRow(0, 2) {
-                    SettingsToggleItem(Icons.Default.Sync, "自动更新词库", "每天查一次新词，只下载不上传",
-                        state.autoUpdate, onAutoUpdate)
-                }
-            }
+            // 读屏版：「自动更新词库」删且读取处强制关（开联网下模型时不顺带联网更新词库）。
             item(key = "english") {
-                SettingsGroupRow(1, 2) {
+                SettingsGroupRow(0, 1) {
                     SettingsToggleItem(Icons.Default.Translate, "分类词库英文候选", "中文键盘里也给出词库里的英文词",
                         dictionaries.selectedEnglish, onSelectEnglish,
                         lockMessage = if (state.busy) "正在处理词库" else null)
                 }
             }
-            item(key = "check-updates") {
-                TextButton(onClick = onCheckWordUpdates, enabled = !state.busy) { Text("检查内置词库更新") }
-            }
+            // 读屏版：「检查内置词库更新」删（联网入口）。
             // 导入认哪些文件：一行写出扩展名，点开看怎么导入和每种格式的示例。
             item(key = "import-hint") {
                 Row(Modifier.fillMaxWidth().clickable { showGuide = true }.padding(start = 4.dp)
@@ -279,7 +267,7 @@ private fun DictionaryRow(
         if (onSource != null || installed != null) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "${item.name}的更多操作") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (onSource != null) DropdownMenuItem(text = { Text("查看来源") }, onClick = { menu = false; onSource() })
+                // 读屏版：菜单里「查看来源」外链删，只留删除词库。
                 if (installed != null) {
                     val label = when {
                         onRemove == null -> "内置词库，可关闭"

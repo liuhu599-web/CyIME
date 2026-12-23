@@ -184,13 +184,13 @@ class ClipboardImages internal constructor(
         refresh()
     }
 
-    /** 没拨过算开；拨过「关闭最近截图」、关掉权限提示或拒绝相册权限后才是关。 */
-    fun recentScreenshotsWanted(): Boolean = prefs.getBoolean("recent_photos", true)
+    /** 第二十七版：「最近图片」入口删，固定关：不再读相册截图/照片，旧值不生效。主动复制的图片照常保留。 */
+    fun recentScreenshotsWanted(): Boolean = false
 
     fun recentScreenshotsEnabled(): Boolean = recentScreenshotsWanted() && hasPhotoAccess()
 
-    /** 「也显示相册照片」：默认关；开着时最近截图之外再加相册最新的几张（[ScreenshotImageSource.RECENT_PHOTO_LIMIT]）。 */
-    fun recentPhotosWanted(): Boolean = prefs.getBoolean(KEY_RECENT_PHOTOS_ALL, false)
+    /** 第二十七版：相册照片同「最近图片」一起固定关，旧值不生效。 */
+    fun recentPhotosWanted(): Boolean = false
 
     fun includeRecentPhotos(on: Boolean) {
         prefs.edit().putBoolean(KEY_RECENT_PHOTOS_ALL, on).apply()
@@ -378,7 +378,23 @@ class ClipboardImages internal constructor(
     /** 剪贴板图片现在占了多少字节（设置页「保存」那一栏显示用）。读目录，放在后台线程调。 */
     fun cacheUsedBytes(): Long = directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() }
 
-    /** 改「图片占用上限」：存下来，马上按新上限删最旧的没固定的图片。 */
+    /**
+     * 双击粘贴过的图片移到最前面（第二十七版固定行为，同文字的 moveToTop）：
+     * 只把这条历史的时间改成现在并排到最前，不删任何条目；固定的本来就在收藏里，不动顺序。
+     * 不在历史里的（原固定截图）什么都不做。
+     */
+    fun moveToTop(uri: String) {
+        scope.launch { mutex.withLock {
+            val item = history.firstOrNull { it.uri == uri } ?: return@withLock
+            if ("image:$uri" in pinnedKeys()) return@withLock
+            val moved = item.copy(timestamp = System.currentTimeMillis())
+            history = listOf(moved) + history.filterNot { it.uri == uri }
+            save()
+            publish()
+        } }
+    }
+
+    /** 改「图片占用上限」：存下来，马上按新上限删最旧的没固定的图片。入口已删，此路不再被界面调用。 */
     fun setCacheLimitMb(mb: Int) {
         boardPrefs.edit().putInt(CLIPBOARD_IMAGE_CACHE_MB_KEY, clipboardImageCacheMb(mb)).apply()
         scope.launch { mutex.withLock {

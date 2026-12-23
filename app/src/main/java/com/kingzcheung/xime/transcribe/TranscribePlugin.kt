@@ -51,6 +51,10 @@ object TranscribePlugin {
     }
 
     suspend fun install(context: Context): Boolean = withContext(Dispatchers.IO) {
+        // 第二十七版插件已停用：录音转文字插件不再安装/启用（仿 CaptionPlugin）。
+        @Suppress("UNUSED_EXPRESSION") context
+        return@withContext false
+        @Suppress("UNREACHABLE_CODE")
         val app = context.applicationContext ?: context
         if (installed()) {
             if (!SettingsPreferences.isPluginEnabled(app, ID)) {

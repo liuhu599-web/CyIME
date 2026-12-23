@@ -34,25 +34,30 @@ data class SchemaInfo(
     val baseProfile: InputProfile get() = if (KeysConfigHelper.hasLoadedLayoutBindings)
         InputProfiles.current(schemaId, language = language, scheme = scheme, arranged = false)
         else InputProfiles.describe(schemaId, language, scheme)
-    /** Encoding choices must not inherit legacy keyboard labels such as 中文26键. */
-    val schemeLabel: String get() = when (scheme) {
-        InputScheme.PINYIN -> if (LetterLayouts.appliesTo(baseProfile) || DoublePinyinSchemes.importedLayoutBase(schemaId) != null)
-            name.ifBlank { schemaId } else scheme.displayName
-        // 仓颉五代和仓颉速成同一编码类，方案行里按方案名分开
-        InputScheme.EXTERNAL, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.CANGJIE ->
-            name.ifBlank { schemaId }
-        else -> scheme.displayName
+    /** 第二十七版方案行只念这两个名字，读屏一听就知道选的是哪种打法。 */
+    val schemeLabel: String get() = when (schemaId) {
+        "rime_ice" -> "全拼"
+        "double_pinyin_flypy" -> "小鹤双拼"
+        else -> when (scheme) {
+            InputScheme.PINYIN -> scheme.displayName
+            InputScheme.EXTERNAL, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.CANGJIE ->
+                name.ifBlank { schemaId }
+            else -> scheme.displayName
+        }
     }
-    val selectionLabel: String get() = when (scheme) {
-        InputScheme.EXTERNAL, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.CANGJIE ->
-            "$name · ${profile.layout.displayName}"
-        else -> profile.summary
+    val selectionLabel: String get() = when (schemaId) {
+        "rime_ice" -> "全拼 · ${profile.layout.displayName}"
+        "double_pinyin_flypy" -> "小鹤双拼 · ${profile.layout.displayName}"
+        else -> when (scheme) {
+            InputScheme.EXTERNAL, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.CANGJIE ->
+                "$name · ${profile.layout.displayName}"
+            else -> profile.summary
+        }
     }
     /** Resource entries represent installed engines: distinguish encoding, actual layout and ownership. */
-    val resourceLabel: String get() = when {
-        schemaId.startsWith("custom_pinyin_") -> "$name · 自定义"
-        schemaId in BuiltinLetterLayouts.ids -> "$name · 内置"
-        scheme == InputScheme.DOUBLE_PINYIN -> "$name · ${profile.layout.displayName}"
+    val resourceLabel: String get() = when (schemaId) {
+        "rime_ice" -> "全拼"
+        "double_pinyin_flypy" -> "小鹤双拼"
         else -> name
     }
 }
