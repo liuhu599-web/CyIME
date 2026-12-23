@@ -40,7 +40,7 @@ object SmsCodeInbox {
         post(code, arrivedAt)
         if (!VerificationCodeExtractor.isCode(code)) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_CODE, code).putLong(KEY_CODE_AT, arrivedAt).apply()
+            .putString(KEY_CODE, com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(code)).putLong(KEY_CODE_AT, arrivedAt).apply()
     }
 
     /** 10 分钟内的验证码；内存没有就读私有存储（进程被杀过也能粘贴），过期删掉。 */
@@ -48,7 +48,7 @@ object SmsCodeInbox {
         val now = System.currentTimeMillis()
         _latest.value?.takeIf { now - it.arrivedAt < CODE_TTL_MS }?.let { return it }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val code = prefs.getString(KEY_CODE, null)
+        val code = prefs.getString(KEY_CODE, null)?.let { com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(it) }
         val at = prefs.getLong(KEY_CODE_AT, 0L)
         if (code == null || at <= 0L) return null
         if (now - at >= CODE_TTL_MS || !VerificationCodeExtractor.isCode(code)) {

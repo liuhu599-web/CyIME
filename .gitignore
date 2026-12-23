@@ -108,3 +108,6 @@ hs_err_pid*.log
 
 # 真机录按键延迟的驱动、按键流和本机路径，只在本机（scripts/p0_gate.py 默认从这里找）
 /tools/latency/
+
+# 第二十六版声纹模型已删，防打包时带回
+app/src/main/assets/speaker/

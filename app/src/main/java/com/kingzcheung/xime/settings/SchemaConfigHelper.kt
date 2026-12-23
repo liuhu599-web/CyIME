@@ -50,6 +50,7 @@ object SchemaConfigHelper {
     }
 
     suspend fun downloadSchema(context: Context, schemaId: String): Boolean {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return false
         return withContext(Dispatchers.IO) {
             try {
                 val rimeDir = File(context.filesDir, "rime")

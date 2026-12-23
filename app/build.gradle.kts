@@ -304,6 +304,15 @@ android {
     // 九键长句重排已停用（t9_pinyin.schema.yaml），两种包都不再带这个模型；源文件只留给电脑回放对照。
     // Keep vocabulary and licenses; both editions offer the large grammar separately.
     androidResources.ignoreAssetsPatterns.add("t9_sentence.onnx")
+    // 第二十六版瘦身：五笔方案与 pinyin_simp 扩展词典不进包（只留全拼/小鹤/英文），约省 11 MB。
+    // pinyin_simp.dict.yaml 本体保留（滑行单字表解析它），其 import 的 ext 词典随之不带。
+    listOf(
+        "wubi86.dict.yaml", "wubi86.schema.yaml", "wubi86_extra.dict.yaml",
+        "wubi86_pinyin.schema.yaml", "wubi86_trad.schema.yaml", "wubi86_trad_pinyin.schema.yaml",
+        "wubi86_user.dict.yaml", "wubi98.dict.yaml", "wubi98.schema.yaml",
+        "pinyin_simp_ext.dict.yaml", "pinyin_simp.schema.yaml",
+        "squirrel.custom.yaml", "trime.custom.yaml",
+    ).forEach { androidResources.ignoreAssetsPatterns.add(it) }
     // 拍照识别模型（约 21 MB）：轻量版用到时再下载（模型目录 ocr-ppocr-v5，国内魔搭、海外 GitHub）；
     // 带模型的完整版、老人包、朋友包照旧内置，不联网也能识别。
     if (providers.gradleProperty("bundleModels").orNull != "true")
@@ -315,8 +324,8 @@ android {
     androidResources.noCompress.addAll(listOf("ch_PP-OCRv5_det_mobile.onnx", "ch_PP-OCRv5_rec_mobile.onnx"))
     // 拍照识别引擎 OpenCV（arm64 约 9 MB）同理：轻量版用到时和模型一起下载（模型目录 ocr-engine，ocr/OcrEngine.kt），
     // 带模型的安装包照旧内置。它要的 libc++_shared.so 留在包里。离线包（assembleOffline）也必须带 bundleModels。
-    if (providers.gradleProperty("bundleModels").orNull != "true")
-        packaging.jniLibs.excludes.add("**/libopencv_java4.so")
+    // 第二十六版拍照识字已删，OpenCV 不进包。
+    packaging.jniLibs.excludes.add("**/libopencv_java4.so")
     // 手写大模板（1.16）：生僻字模板（约 4.4 MB）跟汉字手写模型一起下载（模型目录 handwriting-rare），
     // 日语假名、日文汉字模板（约 5.6 MB）装「日语」插件时下载（japanese-handwriting），见 handwriting/HandwritingAssets.kt。
     // japanese_kanji.json（贡献页的常用度表）和 latin_default_strokes.json 留在包里。带模型的安装包照旧内置。

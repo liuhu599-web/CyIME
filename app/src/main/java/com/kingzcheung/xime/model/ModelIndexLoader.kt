@@ -29,6 +29,7 @@ object ModelIndexLoader {
     private val yaml = Yaml(configuration = YamlConfiguration(strictMode = false))
 
     suspend fun loadFromRemote(context: Context): List<ModelInfo> = withContext(Dispatchers.IO) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return@withContext emptyList()
         val cfg = KeysConfigHelper.loadXimeIndexConfig(context)
         val baseUrls = cfg.baseUrls
 

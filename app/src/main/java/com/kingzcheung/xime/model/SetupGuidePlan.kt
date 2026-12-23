@@ -228,7 +228,7 @@ object SetupGuidePlanner {
     private val t9Ids = CandidateModelCatalog.NGRAM_TIERS + CandidateModelCatalog.GRAMMAR
 
     /** 向导会管的全部模型；其他（公式手写、释义词典等）保持原样。 */
-    val managedIds: List<String> = voiceIds + BuiltinModelCatalog.SPEAKER_MODEL + t9Ids + HANDWRITING
+    val managedIds: List<String> = voiceIds + t9Ids
 
     /** 白话名字。 */
     fun title(id: String): String = when (id) {
@@ -472,7 +472,6 @@ object SetupGuidePlanner {
         }
 
         fun needed(): List<String> = buildList {
-            add(HANDWRITING)
             if (voiceNeeded) add(SpeechModelCatalog.SENSEVOICE)
             if (streaming) add(SpeechModelCatalog.PARAFORMER)
             if (xasr) add(SpeechModelCatalog.XASR)
@@ -481,7 +480,6 @@ object SetupGuidePlanner {
                 listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA)
                     .filter { it in facts.installed }.forEach(::add)
             }
-            if (answers.caption) add(BuiltinModelCatalog.SPEAKER_MODEL)
             t9Model?.let(::add)
         }
         fun downloadBytes() = needed().filterNot(::available).sumOf { facts.sizes[it] ?: 0L }

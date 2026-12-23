@@ -1121,8 +1121,6 @@ internal fun ClipboardBoardView(
                 })
                 // 「新增固定内容」顶栏已有 + 按钮，菜单里不再重复一条（12-07 菜单走查）。
                 add(CompactActionMenuEntry(Icons.Default.Image, "添加图片", tag = "clipboard-pick", onClick = onPick))
-                onRecognizeDocument?.let { action -> add(CompactActionMenuEntry(Icons.Default.DocumentScanner,
-                    "拍照识别", tag = "clipboard-ocr", onClick = action)) }
                 add(CompactActionMenuEntry(Icons.Default.PhotoLibrary, if (photoAccess) "关闭最近截图" else "启用最近截图",
                     tag = "clipboard-photos", onClick = onPhotoAccess))
                 onPullRemote?.let { action -> add(CompactActionMenuEntry(Icons.Default.Sync, "同步", tag = "clipboard-sync", onClick = action)) }

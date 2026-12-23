@@ -23,7 +23,8 @@ object CellDictionaryManager {
     private class NetworkDenied(cause: Throwable? = null) : IOException(NETWORK_UNAVAILABLE, cause)
 
     fun canDownload(context: Context): Boolean =
-        BuildConfig.BUILD_TYPE != "offline" &&
+        com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) &&
+            BuildConfig.BUILD_TYPE != "offline" &&
             context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
 
     // OkHttp executes asynchronous calls on its own dispatcher thread.

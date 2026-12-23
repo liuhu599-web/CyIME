@@ -72,6 +72,7 @@ class SseHostApiImpl(
         method: String,
         body: ByteArray?
     ): Int {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) { lastErrorMsg = "联网开关关着"; return -1 }
         val pluginInfo = PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
         val declaredHosts = pluginInfo?.declaredHosts ?: emptyList()

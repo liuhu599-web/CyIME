@@ -24,7 +24,6 @@ object LanguagePacks {
         put(InputLanguage.JAPANESE, listOf(
             BuiltinModelCatalog.JAPANESE_DICTIONARY,
             BuiltinModelCatalog.JAPANESE_ENGINE,
-            BuiltinModelCatalog.JAPANESE_HANDWRITING,
         ))
         LetterLanguage.entries.forEach { letter -> letter.wordsModel?.let { put(letter.language, listOf(it)) } }
     }

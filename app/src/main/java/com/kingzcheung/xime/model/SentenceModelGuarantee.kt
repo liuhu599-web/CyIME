@@ -128,6 +128,7 @@ object SentenceModelGuarantee {
 
     /** 查一次：没有整句模型就开始下（已经在下、在等重试时只是提前叫醒）。可以随便多叫，不会重复下。 */
     fun ensure(context: Context) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
         if (!required()) return
         started = true
         val app = context.applicationContext

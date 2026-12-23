@@ -107,6 +107,7 @@ class ClipboardSyncBridge(
     }
 
     fun start() {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(appContext)) return
         if (worker != null) return
         session = ClipboardSyncSession(plugin, port, SystemClock::elapsedRealtime, reportFailure = failure@{ error ->
             if (error is WindowsSecureTransport.SyncPaused) return@failure

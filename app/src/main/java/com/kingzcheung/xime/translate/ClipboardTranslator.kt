@@ -396,7 +396,7 @@ object ClipboardTranslator {
         text: String,
         source: TranslateLanguage,
         target: TranslateLanguage,
-        choice: TranslateEngineChoice = TranslateEngineChoice.AUTO,
+        choice: TranslateEngineChoice = TranslateEngineChoice.OFFLINE,
     ): ClipboardTranslateResult {
         val store = configStore(context)
         val provider = resolveOnlineProvider(store)
@@ -410,7 +410,9 @@ object ClipboardTranslator {
             text = text,
             source = source,
             target = target,
-            choice = choice,
+            // 第二十六版联网总开关关着时只走离线翻译，文字不发网上。
+            choice = if (com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) choice
+                else TranslateEngineChoice.OFFLINE,
             provider = provider,
             onlineBackend = ::callOnlineProvider,
             offlineBackend = offlineBackend,
@@ -431,13 +433,8 @@ object ClipboardTranslator {
         if (trimmed.isEmpty()) return ClipboardTranslateResult.Error("没有可翻译的文字")
         if (target == TranslateLanguage.AUTO) return ClipboardTranslateResult.Error("请选择目标语言")
 
-        val useOnline = when (choice) {
-            TranslateEngineChoice.ONLINE -> true
-            TranslateEngineChoice.OFFLINE -> false
-            TranslateEngineChoice.AUTO -> isOnlineConfigured(provider) ||
-                provider is OnlineTranslateProvider.Incomplete ||
-                provider is OnlineTranslateProvider.Unreadable
-        }
+        // 第二十六版隐私：只有明确选在线才发送，AUTO 按离线处理。
+        val useOnline = choice == TranslateEngineChoice.ONLINE
 
         if (useOnline) {
             when (provider) {

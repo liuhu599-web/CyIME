@@ -179,7 +179,14 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
         val lines = mergeLogLines(
             if (main.isFile) main.readLines() else emptyList(),
             if (asr.isFile) asr.readLines() else emptyList())
-        merged.writeText(lines.joinToString("\n", postfix = "\n"))
+        // 第二十六版隐私：导出合并日志逐行脱敏，旧日志里的候选字/拼音码也不带出去。
+        val fieldRedact = Regex("""(code|word|first|top|inject|list)=\S+""")
+        val safeLines = lines.map { line ->
+            fieldRedact.replace(com.kingzcheung.xime.feedback.LogRedactor.verbose(line)) { m ->
+                "${m.groupValues[1]}=redacted"
+            }
+        }
+        merged.writeText(safeLines.joinToString("\n", postfix = "\n"))
         return merged
     }
 

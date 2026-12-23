@@ -115,7 +115,7 @@ object VoiceTextCorrectionApi {
             baseUrl = sp?.getString(KEY_BASE_URL, null)
                 ?.let(OnlineSpeechApi::cleanUrl)
                 ?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL,
-            apiKey = OnlineSpeechApi.cleanToken(sp?.getString(KEY_API_KEY, "").orEmpty()),
+            apiKey = OnlineSpeechApi.cleanToken(sp?.getString(KEY_API_KEY, "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty()),
             model = sp?.getString(KEY_MODEL, null)
                 ?.let(OnlineSpeechApi::cleanToken)
                 ?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL,
@@ -125,7 +125,7 @@ object VoiceTextCorrectionApi {
     fun save(context: Context, config: Config) {
         prefs(context)?.edit()
             ?.putString(KEY_BASE_URL, OnlineSpeechApi.cleanUrl(config.baseUrl))
-            ?.putString(KEY_API_KEY, OnlineSpeechApi.cleanToken(config.apiKey))
+            ?.putString(KEY_API_KEY, if (config.apiKey.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(OnlineSpeechApi.cleanToken(config.apiKey)))
             ?.putString(KEY_MODEL, OnlineSpeechApi.cleanToken(config.model))
             ?.remove(KEY_STATUS)
             ?.apply()

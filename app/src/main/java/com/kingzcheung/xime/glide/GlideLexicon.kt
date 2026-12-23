@@ -56,7 +56,7 @@ object GlideLexicon {
     /** english.txt 加上插进去的缩写写法（didnt、youre）和滑行补充词（fuck、alright），滑行词表和双词表共用这一个排名。 */
     private fun vocabulary(context: Context): List<String> = contractions(context).vocabulary(
         context.applicationContext.assets.open(FILE).bufferedReader().useLines { it.toList() },
-        context.applicationContext.assets.open(EXTRA_FILE).bufferedReader().useLines { glideExtraWords(it) })
+        emptyList()) // 第二十六版滑行补充词已删，英文联想只用 english.txt
 
     fun contractions(context: Context): EnglishContractions = contractions ?: synchronized(this) {
         contractions ?: context.applicationContext.assets.open(CONTRACTIONS_FILE).bufferedReader()

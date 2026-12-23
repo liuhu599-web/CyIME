@@ -192,23 +192,33 @@ fun SpeechToTextSettingsContent(
                 }
             }
 
-            // 声纹设置（第十二版从按键与手势挪来，用户定放语音识别菜单里）。
-            SettingsSection(title = "声纹识别") {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SpeakerFocusSettings()
-                }
-            }
-
             SettingsSection(title = "语音标点") { SpeechPunctuationSettings(simple = true) }
 
             // 数字转阿拉伯数字：第三版精简时被隐藏，第四版恢复并默认开（说一千元出 1000 元）。
             SettingsSection(title = "数字") { SpeechNumberSettings() }
 
+            // 第二十六版联网总开关：默认关，关着不联网；下载模型前打开，下完关掉。
+            SettingsSection(title = "联网") {
+                var networkEnabled by remember {
+                    mutableStateOf(SettingsPreferences.isNetworkEnabled(context)) }
+                SettingsToggleItem(icon = Icons.TwoTone.Tune, title = "联网开关",
+                    subtitle = if (networkEnabled) "开着：可以下载模型；下载完请关掉，关后不联网"
+                        else "关着：不联网；要下载模型先打开，下完关掉",
+                    checked = networkEnabled, onCheckedChange = {
+                        networkEnabled = it
+                        SettingsPreferences.setNetworkEnabled(context, it)
+                        if (it) {
+                            com.kingzcheung.xime.model.DefaultModelInstaller.start(context)
+                            com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context)
+                        }
+                    })
+            }
+
             if (OfflineAsrSettings.isSupported()) {
                 OfflineAsrSettings.ModelSection()
             }
 
-            // 第十九版排查日志：识别丢字、声纹过滤判定都在日志里，可查看导出发给助手。
+            // 第十九版排查日志：识别丢字判定都在日志里，可查看导出发给助手。
             SettingsSection(title = "排查日志") {
                 // 日志开关（第十九版用户定）：测试排查时开，平时关着省电不写日志。
                 var logEnabled by remember {
@@ -223,7 +233,7 @@ fun SpeechToTextSettingsContent(
                             "AsrDiag", "diagnostic logging on (settings)")
                     })
                 SettingsItem(icon = Icons.TwoTone.Tune, title = "查看导出日志",
-                    subtitle = "识别丢字、声纹过滤的判定记录都在这里，可导出发给助手排查",
+                    subtitle = "识别丢字的判定记录都在这里，可导出发给助手排查",
                     onClick = onNavigateToLogViewer)
             }
 

@@ -133,6 +133,7 @@ object AppUpdater {
 
     /** 自动检查失败时不打扰，保持原状态；手动检查把失败原因显示出来。 */
     fun check(context: Context, manual: Boolean = true) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
         if (!supported || job?.isActive == true) return
         val app = context.applicationContext
         job = scope.launch {
@@ -206,6 +207,7 @@ object AppUpdater {
 
     /** 下载安装包；断了再点会接着上次的进度下。 */
     fun download(context: Context, release: AppRelease) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return
         val asset = release.asset ?: return
         if (job?.isActive == true) return
         val app = context.applicationContext

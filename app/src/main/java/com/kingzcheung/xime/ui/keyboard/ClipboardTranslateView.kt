@@ -124,7 +124,8 @@ fun ClipboardTranslateView(
         val (savedSrc, savedDst) = ClipboardTranslator.readSavedLanguages(store)
         mutableStateOf(ClipboardTranslator.resolveInitialDirection(text, savedSrc, savedDst, nativeLang))
     }
-    var engineChoice by remember(text) { mutableStateOf(TranslateEngineChoice.AUTO) }
+    // 第二十六版隐私：打开面板默认离线，绝不自动把剪贴板文字发到在线接口；在线须用户手动切换。
+    var engineChoice by remember(text) { mutableStateOf(TranslateEngineChoice.OFFLINE) }
     var requestVersion by remember(text) { mutableIntStateOf(0) }
     var loading by remember(text) { mutableStateOf(true) }
     var result by remember(text) { mutableStateOf<ClipboardTranslateResult?>(null) }

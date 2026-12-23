@@ -190,47 +190,6 @@ class AsrInferenceService : Service() {
                         "finalizer" to (selection.finalizerDir?.name ?: ""),
                     )).also { recorders[callback.asBinder()] = it } else null
                 val selectedAt = SystemClock.elapsedRealtime()
-                val speakerFilter: ((FloatArray) -> Boolean)? = run {
-                    if (!com.kingzcheung.xime.settings.SettingsPreferences.isSpeakerFocusEnabled(this@AsrInferenceService)) return@run null
-                    val self = readSelfPrint() ?: return@run null
-                    val modelFile = com.kingzcheung.xime.speech.BundledSpeakerModel.ensure(this@AsrInferenceService)
-                        ?: return@run null
-                    runCatching { loadSpeakerModel(modelFile.absolutePath) }.getOrNull() ?: return@run null
-                    var passedSelfSegment = false // 第二十三版：本轮已有段像本人，尾段短、相似度掉一点不整段滤（末尾没上屏）
-                    ({ samples: FloatArray ->
-                        // 第十版多窗口判定：整段切最多 3 个窗口（每窗至少 1 秒）分别算声纹，
-                        // 取相似度中位数与阈值 0.38 比，混进咳嗽/插话不被单个窗口拉偏。
-                        val focus = com.kingzcheung.xime.speech.SpeakerFocus
-                        if (samples.size < focus.MIN_SAMPLES) false else {
-                            val windows = when {
-                                samples.size >= 48000 -> listOf(
-                                    samples.copyOfRange(0, 24000),
-                                    samples.copyOfRange(samples.size / 2 - 12000, samples.size / 2 + 12000),
-                                    samples.copyOfRange(samples.size - 24000, samples.size))
-                                samples.size >= 24000 -> listOf(
-                                    samples.copyOfRange(0, 20000),
-                                    samples.copyOfRange(samples.size - 20000, samples.size))
-                                else -> listOf(samples)
-                            }
-                            val embeddings = windows.mapNotNull { embed(it) }
-                            val medianSim = focus.medianSimilarity(self, embeddings)
-                            val bestSim = embeddings.maxOfOrNull { focus.cosine(self, it) }
-                            val other = focus.isOtherMedian(self, embeddings, samples.size) &&
-                                !(passedSelfSegment && (bestSim ?: 0f) >= 0.26f)
-                            if (!other && (medianSim ?: 0f) >= 0.36f) passedSelfSegment = true // 第二十五版本人中位常 0.35~0.43，0.50 解锁门槛达不到
-                            // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
-                            android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
-                                "median=${focus.medianSimilarity(self, embeddings)} other=$other")
-                            // 第二十版：声纹判定走排查日志通道，正式包开开关就落盘（只记数字不记文字）。
-                            val best = embeddings.maxOfOrNull { focus.cosine(self, it) }
-                            FileLogger.diagnostic("SpeakerFocus",
-                                "model=${selection.mode} segmentMs=${samples.size * 1000L / 16000} " +
-                                "windows=${embeddings.size} median=${focus.medianSimilarity(self, embeddings)} " +
-                                "best=$best filtered=$other")
-                            other
-                        }
-                    })
-                }
                 val firstText = java.util.concurrent.atomic.AtomicBoolean(false)
                 val ready = sessions.start(selection.key,
                     createEngine = {
@@ -252,10 +211,7 @@ class AsrInferenceService : Service() {
                             if (generation.get() == token) try { callback.onError(message) } catch (_: Exception) { }
                         },
                         onRegion = { id, samples, boundary -> recorder?.region(id, samples, boundary) },
-                        // 说话人专注不关整句定稿（第八版关掉后定稿模型不起作用）。
-                        // 第十版声纹在定稿阶段按段过滤旁人，见 LocalSpeechSession。
                         wholeSentence = wholeSentence,
-                        speakerIsOther = speakerFilter,
                         // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
                         pace = true,
                         // 极速版：接着说话时不回头改上一段，结束时一起改。
@@ -267,7 +223,6 @@ class AsrInferenceService : Service() {
                 android.util.Log.i("CyIME-AsrTiming", "start ready=$ready model=$modelState modelMs=$modelLoadMs " +
                     "totalMs=${readyAt - startedAt} mode=${selection.mode}")
                 FileLogger.diagnostic("AsrDiag", "start ready=$ready model=${selection.mode} state=$modelState " +
-                    "speakerFocus=${speakerFilter != null} " +
                     "selectionMs=${selectedAt - startedAt} modelMs=$modelLoadMs " +
                     "sessionWaitMs=${readyAt - selectedAt - modelLoadMs} totalMs=${readyAt - startedAt} " +
                     "whole=$wholeSentence xasr=${selection.finalizerDir != null} lang=${selection.recognitionLanguage}")

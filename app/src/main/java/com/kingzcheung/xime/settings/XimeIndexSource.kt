@@ -80,6 +80,7 @@ object XimeIndexSource {
     /** 跟随索引跳转：根 → 子 → 逐方案（并行、部分失败容忍）。逐个镜像尝试直到获取到方案。 */
     suspend fun fetchSchemes(context: Context, appVersion: String): Result<SchemesFetch> =
         withContext(Dispatchers.IO) {
+            if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return@withContext Result.failure(Exception("联网开关关着"))
             ensureConfigured(context)
             try {
                 // 遍历所有镜像（国内先魔搭、海外先 GitHub），第一个成功获取到方案的返回
@@ -200,6 +201,7 @@ object XimeIndexSource {
 
     internal suspend fun remotePlugins(context: Context): Pair<String, PluginsDirectIndex>? =
         withContext(Dispatchers.IO) {
+            if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return@withContext null
             for (base in StoreMirrors.orderedBases(context, KeysConfigHelper.loadXimeIndexConfig(context).baseUrls)) {
                 val text = fetchTextSingle(base, "plugins/index.yaml") ?: continue
                 val index = runCatching { XimeIndexParser.parsePluginsDirectIndex(text) }.getOrNull() ?: continue
@@ -228,6 +230,8 @@ object XimeIndexSource {
                             val file = local.url.substringAfterLast('/')
                             context.assets.open("plugin-market/packages/$file").use { copyPlugin(it, tmp, hash) }
                         } else {
+                            if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context))
+                                throw IOException("联网开关关着，先打开联网开关")
                             // 同一个包的几条线路（国内魔搭、jsDelivr、GitHub）按地区排好，逐条试到校验通过为止。
                             var lastError: Exception? = null
                             val downloaded = StoreMirrors.fileCandidates(context, copy.url, hash).any { url ->
@@ -305,6 +309,7 @@ object XimeIndexSource {
         version: String? = null,
         onDownloadProgress: (Long, Long) -> Unit = { _, _ -> },
     ): InstallResult = withContext(Dispatchers.IO) {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return@withContext InstallResult(false, failureReason = "联网开关关着，先打开联网开关")
         val v = if (version != null) {
             scheme.versions.firstOrNull { it.version == version }
         } else {

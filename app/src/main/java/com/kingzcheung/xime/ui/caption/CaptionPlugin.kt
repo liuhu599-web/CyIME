@@ -46,7 +46,7 @@ object CaptionPlugin {
      */
     fun sync(context: Context) {
         val app = context.applicationContext ?: context
-        val active = installed() && SettingsPreferences.isPluginEnabled(app, ID)
+        val active = false // 第二十六版字幕已删，永不激活
         val prefs = SettingsPreferences.getPrefsPublic(app)
         val was = prefs.getBoolean(KEY_ACTIVE, false)
         if (was != active || !prefs.contains(KEY_ACTIVE)) prefs.edit().putBoolean(KEY_ACTIVE, active).apply()
@@ -71,21 +71,7 @@ object CaptionPlugin {
      * 从随包的插件市场目录装上字幕插件并启用（不联网）。按设备推荐配置选「用字幕」、老用户升级时用。
      * 已经装着的不重装。返回装好没有。
      */
-    suspend fun install(context: Context): Boolean = withContext(Dispatchers.IO) {
-        val app = context.applicationContext ?: context
-        if (installed()) {
-            if (!SettingsPreferences.isPluginEnabled(app, ID)) SettingsPreferences.setPluginEnabled(app, ID, true)
-            return@withContext true
-        }
-        runCatching {
-            val version = XimeIndexSource.bundledPlugins(app).plugins.first { it.id == ID }.resolvedVersion()
-                ?: error("随包目录里没有字幕插件的版本")
-            XimeIndexSource.installMarketPlugin(app, ID, version)
-            // 市场第一次装会直接启用；以前装过又停用的，这里是用户自己要用，打开。
-            if (!SettingsPreferences.isPluginEnabled(app, ID)) SettingsPreferences.setPluginEnabled(app, ID, true)
-            sync(app)
-        }.onFailure { Log.e(TAG, "装字幕插件失败", it) }.isSuccess
-    }
+    suspend fun install(context: Context): Boolean = false // 第二十六版字幕已删
 
     /**
      * 用过字幕：打开过字幕页或改过字幕设置、桌面字幕图标开着、系统无障碍里开着「通话字幕」、

@@ -171,27 +171,10 @@ class XimeApplication : Application(), ImageLoaderFactory {
         }
         com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this)
         PluginManager.initialize(this) {
-            // Available offline in Release too. Preserve existing installs and configuration.
-            if (!PluginManager.installPluginFromAssets(
-                "builtin-plugins/windows-clipboard.xipk", forceOverwrite = false
-            )) Log.e("XimeApplication", "内置 Windows 剪贴板同步初始化失败")
-            if (isDebug) {
-                PluginManager.installPluginsFromAssetsForDebug("plugins")
-            }
-            
-            PluginManager.loadEnabledPlugins()
-            // 装着的翻译、字幕这些随包插件比安装包里的旧：直接用包里的升级。
-            com.kingzcheung.xime.settings.XimeIndexSource.updateBundledPlugins(this@XimeApplication)
-            // 字幕是插件：用过字幕的老用户升级时自动装上；每次启动按插件状态放出或收起字幕的入口。
-            com.kingzcheung.xime.ui.caption.CaptionPlugin.migrateOnce(this@XimeApplication)
+            // 第二十六版插件/字幕已删：不安装、不加载插件。
             // 日语不再是插件（12-14，和别的语言一样在「语言与方案」开关）：装着的日语插件收掉一次，日语开关和词库不动。
             com.kingzcheung.xime.settings.JapanesePlugin.retireOnce(this@XimeApplication)
             com.kingzcheung.xime.transcribe.TranscribePlugin.sync(this@XimeApplication)
-        }
-        // 轻量版不带生僻字手写模板（1.16）：下过手写模型的老用户升级后马上补下。
-        applicationScope.launch {
-            runCatching { com.kingzcheung.xime.handwriting.HandwritingRarePack.migrateOnce(this@XimeApplication) }
-                .onFailure { FileLogger.e(TAG, "生僻字手写模板补下载失败", it) }
         }
         
         ExtensionManager.initialize(this)

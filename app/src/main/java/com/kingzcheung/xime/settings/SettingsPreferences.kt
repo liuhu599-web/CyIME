@@ -5,11 +5,6 @@ import android.content.SharedPreferences
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 
 object SettingsPreferences {
-    /** 说话人专注（声纹识别）：默认关；打开并录了本人声纹、声纹模型已下载后，语音输入滤掉明显是旁人的整段。 */
-    fun isSpeakerFocusEnabled(context: Context): Boolean = getPrefs(context).getBoolean("sr_speaker_focus", false)
-    fun setSpeakerFocusEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean("sr_speaker_focus", enabled).apply()
-    }
     fun isSmsCodeEnabled(context: Context): Boolean = getPrefs(context).getBoolean("sms_code_enabled", false)
     fun setSmsCodeEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean("sms_code_enabled", enabled).apply()
@@ -165,6 +160,7 @@ object SettingsPreferences {
     private const val KEY_UNLEARN_REJECTED_COMMIT = "unlearn_rejected_commit"
     
     const val KEY_STT_ENABLED = "stt_enabled"
+    const val KEY_NETWORK_ENABLED = "network_enabled"
     const val KEY_STT_ONLINE_PLUGIN_ID = "stt_online_plugin_id"
     const val KEY_STT_USE_LOCAL = "stt_use_local"
     const val KEY_STT_ONLINE_CORRECTION = "stt_online_correction"
@@ -1348,6 +1344,17 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_UNLEARN_REJECTED_COMMIT, enabled).apply()
     }
     
+    /**
+     * 第二十六版联网总开关：默认关。关着时模型下载、自动更新、词库更新、同步、在线翻译等一律不联网；
+     * 要下载模型先打开，下载完关掉。模型下载入口保留，开关就在模型页和语音页。
+     */
+    fun isNetworkEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_NETWORK_ENABLED, false)
+
+    fun setNetworkEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_NETWORK_ENABLED, enabled).apply()
+    }
+
     fun isSttEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_STT_ENABLED, true)
     }
@@ -1356,12 +1363,11 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_STT_ENABLED, enabled).apply()
     }
 
-    fun getSttOnlinePluginId(context: Context): String {
-        return getPrefs(context).getString(KEY_STT_ONLINE_PLUGIN_ID, "") ?: ""
-    }
+    // 第二十六版隐私：读屏版强制本地识别，在线语音插件旧值不读、也不能再选，语音不上传。
+    fun getSttOnlinePluginId(context: Context): String = ""
 
     fun setSttOnlinePluginId(context: Context, pluginId: String) {
-        getPrefs(context).edit().putString(KEY_STT_ONLINE_PLUGIN_ID, pluginId).apply()
+        getPrefs(context).edit().putString(KEY_STT_ONLINE_PLUGIN_ID, "").apply()
     }
 
     /** 语音转文本是否使用本地（离线）识别引擎。 */
@@ -1369,10 +1375,7 @@ object SettingsPreferences {
      * 是否用本地模型识别。默认一律本地；只有在语音页选了在线语音插件并打开「优先使用在线语音」时才不是本地。
      * 存的值为 false 但没选插件时仍算本地；选的插件被删或停用时由 SpeechRecognitionManager 退回本地模型。
      */
-    fun isSttUseLocal(context: Context): Boolean {
-        val stored = getPrefs(context).getBoolean(KEY_STT_USE_LOCAL, getSttOnlinePluginId(context).isBlank())
-        return stored || getSttOnlinePluginId(context).isBlank()
-    }
+    fun isSttUseLocal(context: Context): Boolean = true
 
     /** 1.15.7 及以前的「使用本地模型」开关已删掉：关过它的老用户升级后改回本地（只做一次）。 */
     fun migrateSttUseLocalOnce(context: Context) {
@@ -1382,7 +1385,7 @@ object SettingsPreferences {
     }
 
     fun setSttUseLocal(context: Context, useLocal: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_STT_USE_LOCAL, useLocal).apply()
+        getPrefs(context).edit().putBoolean(KEY_STT_USE_LOCAL, true).apply()
     }
 
     /** 混合语音（#919）：本地识别定稿后是否调用在线模型做受限文本校正。默认关闭。 */

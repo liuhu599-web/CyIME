@@ -66,8 +66,8 @@ object BackupManager {
     /** 描述本机部署/安装状态或指向未备份插件的键：导出不写，导入不覆盖（另含 `device_` 前缀的本机硬件判定和 [BOTTOM_CALIBRATION_KEYS]）。 */
     internal val DEVICE_STATE_KEYS = setOf(
         "deployment_done", "builtin_schemas_merged", "deployment_hash", "rime_assets_version",
-        "setup_completed", "installed_market_ids", "stt_online_plugin_id",
-        "clipboard_sync_enabled", "clipboard_sync_plugin_id", "backup_plugin_id"
+        "setup_completed", "installed_market_ids", "stt_online_plugin_id", "stt_use_local", "stt_online_correction",
+        "clipboard_sync_enabled", "clipboard_sync_plugin_id", "backup_plugin_id", "network_enabled"
     )
 
     private const val MAX_ARCHIVE_BYTES = 256L * 1024 * 1024

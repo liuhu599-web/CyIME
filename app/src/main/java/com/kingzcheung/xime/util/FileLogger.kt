@@ -169,10 +169,12 @@ object FileLogger {
      */
     fun diagnostic(tag: String, message: String) {
         if (!verboseLoggingEnabled || !isInitialized) return
-        Log.i(tag, message)
+        // 第二十六版隐私：排查日志统一脱敏，汉字/长数字/邮箱/网址不落盘，导出不带打字内容。
+        val safeMessage = com.kingzcheung.xime.feedback.LogRedactor.verbose(message)
+        Log.i(tag, safeMessage)
         // 直接同步写，不进队列：识别完立刻导出时，后台 flusher 还没写的批次也不能漏掉这一行。
         try {
-            val line = "${dateFormat.format(LocalDateTime.now())} [I] $tag: $message\n"
+            val line = "${dateFormat.format(LocalDateTime.now())} [I] $tag: $safeMessage\n"
             synchronized(writeLock) { writer?.write(line); writer?.flush() }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to write diagnostic log", e)

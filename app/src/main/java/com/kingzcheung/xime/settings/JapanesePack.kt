@@ -69,7 +69,7 @@ object JapanesePack {
             ModelManager.isModelDownloaded(context, BuiltinModelCatalog.JAPANESE_HANDWRITING)
 
     /** 日语能转换、能手写了（或这台手机本来就只能显示罗马字）。 */
-    fun ready(context: Context): Boolean = engineReady(context) && dictionaryReady(context) && handwritingReady(context)
+    fun ready(context: Context): Boolean = engineReady(context) && dictionaryReady(context)
 
     /** 还要下载的模型；词库下载了还没解开的不算（[installDictionary] 会解）。 */
     fun missing(context: Context): List<ModelInfo> = listOfNotNull(
@@ -77,7 +77,6 @@ object JapanesePack {
         ModelManager.getModel(BuiltinModelCatalog.JAPANESE_DICTIONARY)?.takeUnless {
             dictionaryReady(context) || ModelManager.isModelDownloaded(context, it)
         },
-        ModelManager.getModel(BuiltinModelCatalog.JAPANESE_HANDWRITING)?.takeUnless { handwritingReady(context) },
     )
 
     /** 要下载的字节数，按下载的大小算（引擎是压缩包，按目录里写的压缩后大小）。 */

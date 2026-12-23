@@ -2432,31 +2432,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 两层显示控制的第一层：只有启用插件的按钮进入候选池；toolbar_buttons 偏好决定最终显示。
      */
     private fun refreshToolbarPluginButtons() {
-        serviceScope.launch(Dispatchers.IO) {
-            val buttons = ExtensionManager.getAllInstalledPlugins()
-                .filter { SettingsPreferences.isPluginEnabled(this@XimeInputMethodService, it.id) }
-                .flatMap { info ->
-                    info.toolbarButtons.map { btn ->
-                        ToolbarButtonItem.Plugin(
-                            id = btn.id,
-                            label = btn.label.ifBlank { btn.id },
-                            icon = ExtensionManager.extractToolbarButtonIcon(
-                                this@XimeInputMethodService, info.id, info, btn.icon
-                            ) ?: ExtensionManager.extractPluginManifestIcon(this@XimeInputMethodService, info),
-                            pluginId = info.id,
-                            action = btn.action,
-                        )
-                    }
-                }
-            // 已经装好、按钮还在「不使用」里的（2026-11-02 之前装的）也放进菜单一次
-            val autoPlaced = buttons.filter { com.kingzcheung.xime.settings.XimeIndexSource.mayAutoPlaceButtons(it.pluginId) }
-            val menu = if (SettingsPreferences.placeNewPluginButtons(this@XimeInputMethodService, autoPlaced.map { it.id }))
-                SettingsPreferences.getMenuButtons(this@XimeInputMethodService) else null
-            withContext(Dispatchers.Main) {
-                uiState.value = uiState.value.copy(toolbarPluginButtons = buttons)
-                if (menu != null) uiState.value = uiState.value.copy(menuButtons = menu)
-            }
-        }
+        // 第二十六版插件已删：工具栏不再有插件按钮。
+        uiState.value = uiState.value.copy(toolbarPluginButtons = emptyList())
     }
 
     /** 面板打开时记录的输入框选区起止（上屏前恢复以替换原选区）。 */

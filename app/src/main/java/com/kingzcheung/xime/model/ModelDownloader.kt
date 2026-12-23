@@ -111,6 +111,11 @@ object ModelDownloader {
         version: ModelVersion? = null,
         install: (File, File) -> Boolean = { staging, destination -> installDownloadedModel(staging, destination); true },
     ) = withContext(Dispatchers.IO) {
+        // 第二十六版联网总开关：关着不下载，提示先打开联网开关。
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) {
+            onProgress(ModelDownloadState.Error("联网开关关着，先打开联网开关再下载模型"))
+            return@withContext
+        }
         FileLogger.i(TAG, "Starting download: ${modelInfo.id}")
 
         val target = version ?: modelInfo.resolvedVersion()

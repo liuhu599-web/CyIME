@@ -76,18 +76,20 @@ fun SlideSet.encode(): String = if (isEmpty()) KeySlide.OFF.name
 fun decodeSlideSet(raw: String?): SlideSet? {
     if (raw.isNullOrBlank()) return null
     val parts = raw.split('+').map { KeySlide.fromName(it.trim()) ?: return null }
-    return parts.filter { it != KeySlide.OFF }.toSet()
+    // 第二十六版滑行/手写已删：旧存值剥掉，剥空补角标。
+    val kept = parts.filter { it != KeySlide.OFF && it != KeySlide.GLIDE && it != KeySlide.HANDWRITING }.toSet()
+    return if (kept.isEmpty() && parts.any { it == KeySlide.GLIDE || it == KeySlide.HANDWRITING }) setOf(KeySlide.CORNER) else kept
 }
 
 enum class SlideKeyboard(val title: String, val prefKey: String, val options: List<KeySlide>) {
     CHINESE_LETTERS("中文 26 键（及自建单字母）", "key_slide_chinese_letters",
-        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.HANDWRITING, KeySlide.GLIDE, KeySlide.OFF)),
+        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.OFF)),
     MERGED("14 键、17/18 键（合并键）", "key_slide_merged",
-        listOf(KeySlide.CORNER, KeySlide.KEY_LETTERS, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.HANDWRITING, KeySlide.OFF)),
+        listOf(KeySlide.CORNER, KeySlide.KEY_LETTERS, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.OFF)),
     T9("中文九键", "key_slide_t9",
-        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.KEY_LETTERS, KeySlide.GLIDE, KeySlide.OFF)),
+        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.KEY_LETTERS, KeySlide.OFF)),
     OTHER_LETTERS("英文及其他语言", "key_slide_other_letters",
-        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.GLIDE, KeySlide.OFF));
+        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.OFF));
 
     /** 这个键盘上能选的功能（不含「关」）。 */
     val features: List<KeySlide> get() = options.filter { it != KeySlide.OFF }
@@ -495,13 +497,13 @@ internal fun KeyboardInputPreferences.withLegacyFromSlides(): KeyboardInputPrefe
     val hold = if (l.cursor && cursorGesture == CursorGestureMode.SPACE) SpaceHoldAction.CURSOR else spaceHold
     return copy(
         spaceHold = hold,
-        glideTyping = l.englishGlide,
-        chineseGlideTyping = l.chineseGlide,
-        t9GlideTyping = l.t9Glide,
+        glideTyping = false,
+        chineseGlideTyping = false,
+        t9GlideTyping = false,
         t9FlickLetters = l.t9Flick,
         fourteenLetterSwipe = l.mergedLetters,
         strokeAssistSlide = l.stroke,
-        keyboardHandwriting = l.handwriting,
+        keyboardHandwriting = false,
         cursorGesture = when {
             l.cursor -> CursorGestureMode.KEYBOARD
             cursorGesture == CursorGestureMode.KEYBOARD -> if (hold == SpaceHoldAction.CURSOR) CursorGestureMode.SPACE else CursorGestureMode.NONE

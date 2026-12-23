@@ -40,7 +40,7 @@ internal object CandidateLearning {
         keys.forEach { k -> map[k to word] = (map[k to word] ?: 0) + 1 }
         write(context, map)
         com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-            "record code=$c word=$word wordLen=${word.length} count=${map[c to word]}")
+            "record codeLen=${c.length} wordLen=${word.length} count=${map[c to word]}")
     }
 
     /**
@@ -55,7 +55,7 @@ internal object CandidateLearning {
         }.getOrNull()
         if (!code.isNullOrEmpty()) record(context, code, word)
         else com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-            "recordAssociation noPinyin word=$word wordLen=${word.length}")
+            "recordAssociation noPinyin wordLen=${word.length}")
     }
 
     /** 读音表条目（如 tian1、xing2/hang2）拼全拼码：取第一个读音、去声调数字。 */

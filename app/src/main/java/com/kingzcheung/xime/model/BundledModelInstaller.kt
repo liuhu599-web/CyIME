@@ -11,8 +11,8 @@ import org.json.JSONObject
  * User changes/deletions after setup are preserved, including on subsequent upgrades. */
 object BundledModelInstaller {
     // 离线翻译两个方向（11-23 他要完整版装上就能离线翻译）：只进完整发布包，老人包、朋友包按打包器清单不带。
-    val modelIds = setOf("ochwpro",
-        SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, BuiltinModelCatalog.SPEAKER_MODEL,
+    val modelIds = setOf(
+        SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE,
         "translate-zh-en", "translate-en-zh")
     /** Model ids packed into this offline edition (empty when the manifest is missing). */
     fun bundledIds(context: Context): Set<String> = runCatching {

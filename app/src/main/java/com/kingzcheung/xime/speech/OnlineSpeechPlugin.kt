@@ -15,7 +15,7 @@ object OnlineSpeechPlugin {
     fun selected(context: Context): Pair<String, AsrPlugin>? {
         val enabled = ExtensionManager.getEnabledAsrPlugins(context)
         val id = SettingsPreferences.getSttOnlinePluginId(context)
-        return enabled.firstOrNull { it.first == id } ?: enabled.firstOrNull()
+        return enabled.firstOrNull { it.first == id }
     }
 
     /** 能不能识别这种语言：中文都能；内置在线语音交给接口自己认；插件要声明 `languages: any`。 */

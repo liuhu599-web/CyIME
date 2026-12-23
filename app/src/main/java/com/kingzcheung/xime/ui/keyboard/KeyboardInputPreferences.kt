@@ -883,22 +883,22 @@ data class KeyboardInputPreferences(
                 flickDirectionDisc = prefs.getBoolean("flick_direction_disc_v2", true),
                 // 滑行输入 10-19 起默认关。旧键会被 save() 连同其他设置一起写成旧默认 true，
                 // 分不出是不是用户自己开的，所以只认新键；没有新键就是默认关。
-                glideTyping = prefs.getBoolean("glide_typing_v2", false),
-                chineseGlideTyping = prefs.getBoolean(CHINESE_GLIDE_KEY, false),
+                glideTyping = false,
+                chineseGlideTyping = false,
                 keySlideMode = null,
                 strokeAssistSlide = prefs.getBoolean(STROKE_ASSIST_SLIDE_KEY, false),
                 keyboardHandwriting = false, // 读屏版精简：手写删
                 deleteChineseGlideCharacter = prefs.getBoolean(DELETE_CHINESE_GLIDE_CHARACTER_KEY, false),
                 externalGlideEncodings = com.kingzcheung.xime.glide.ExternalGlideEncodings.parse(
                     prefs.getString(com.kingzcheung.xime.glide.ExternalGlideEncodings.KEY, null)),
-                glidePreview = prefs.getBoolean(GLIDE_PREVIEW_KEY, false),
+                glidePreview = false,
                 letterLongPressMenu = prefs.getBoolean("letter_long_press_menu", false),
                 // 1.16.9 五选一曾把关闭任一滑动开关写成 corner_symbol_input=false，再打开滑行/拂动/手写也没恢复；
                 // 遗留了非关闭的五选一标记时自动恢复角标输入。
                 cornerSymbolInput = prefs.getBoolean(CORNER_SYMBOL_INPUT_KEY, true) ||
                     KeySlideMode.fromName(prefs.getString(KEY_SLIDE_MODE_KEY, null)).let { it != null && it != KeySlideMode.NONE },
                 t9FlickLetters = prefs.getBoolean("t9_flick_letters", false),
-                t9GlideTyping = prefs.getBoolean("t9_glide_typing", false),
+                t9GlideTyping = false,
                 t9MergeZeroIntoEnter = prefs.getBoolean(T9_MERGE_ZERO_ENTER_KEY, false),
                 strokeMergeZeroIntoEnter = prefs.getBoolean(STROKE_MERGE_ZERO_ENTER_KEY, false),
                 t9SpaceSwipeUpZero = prefs.getBoolean(T9_SPACE_UP_ZERO_KEY, false),

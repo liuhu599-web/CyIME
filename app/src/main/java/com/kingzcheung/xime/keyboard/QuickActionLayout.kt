@@ -50,7 +50,7 @@ data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, 
          * 第一次打开底部按钮栏、里面还是空的时候先放的几个（照他发的截图：截图识字、常用语、编辑、剪贴板；再往后是符号、表情）。
          * 已在工具栏上的不抢，放进来的从菜单里拿走（[normalize] 底部优先）。
          */
-        val BOTTOM_SEED = listOf(ToolbarButton.OCR, ToolbarButton.PHRASES, ToolbarButton.EDIT, ToolbarButton.CLIPBOARD,
+        val BOTTOM_SEED = listOf(ToolbarButton.PHRASES, ToolbarButton.EDIT, ToolbarButton.CLIPBOARD,
             ToolbarButton.SYMBOL, ToolbarButton.EMOJI)
         const val BOTTOM_SEED_COUNT = 4
 

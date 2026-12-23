@@ -25,7 +25,7 @@ object TranscribePlugin {
     private const val TAG = "TranscribePlugin"
     private const val LAUNCHER_ALIAS = "com.kingzcheung.xime.transcribe.TranscribeLauncher"
 
-    fun isActive(context: Context): Boolean = SettingsPreferences.isTranscribeActive(context)
+    fun isActive(context: Context): Boolean = false // 第二十六版录音转文字已删
 
     private fun installed(): Boolean = runCatching {
         PluginManager.isInitialized &&
@@ -34,7 +34,7 @@ object TranscribePlugin {
 
     fun sync(context: Context) {
         val app = context.applicationContext ?: context
-        val active = installed() && SettingsPreferences.isPluginEnabled(app, ID)
+        val active = false
         val was = SettingsPreferences.isTranscribeActive(app)
         if (was != active) SettingsPreferences.setTranscribeActive(app, active)
         if (active) {

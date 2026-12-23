@@ -67,6 +67,8 @@ object ImportManager {
         }
 
         if (isPluginFile(name)) {
+            return@withContext ImportResult.Failed("插件已停用，不再安装插件包")
+            @Suppress("UNREACHABLE_CODE")
             when (val r = PluginManager.installerManager.installPluginFromUri(uri, startDisabled = fromOtherApp)) {
                 is InstallerManager.InstallResult.Success -> {
                     if (fromOtherApp) {

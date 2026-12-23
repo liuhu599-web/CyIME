@@ -103,12 +103,13 @@ val checkCharacterCoverage by tasks.registering {
             val templateMeta = JsonSlurper().parse(rareTemplates) as Map<String, Any>
             (templateMeta["labels"] as String).codePoints().toArray().map { String(Character.toChars(it)) }.toSet()
         } else emptySet()
+        // 第二十六版手写模型已从目录删除：没有 ochwpro 条目就整段跳过手写缺字检查。
         val catalogSha = Regex("""ModelInfo\("ochwpro"[\s\S]*?ModelFile\("char_index\.json",\s*"[^"]*",\s*"([0-9a-f]{64})"""")
             .find(modelCatalog.readText())?.groupValues?.get(1)
-            ?: error("${modelCatalog.name}: missing ochwpro char_index.json sha256")
         fun sha256(f: File): String = java.security.MessageDigest.getInstance("SHA-256")
             .digest(f.readBytes()).joinToString("") { "%02x".format(it) }
         val activeModelIndex = when {
+            catalogSha == null -> null
             modelIndex.isFile && sha256(modelIndex) == catalogSha -> modelIndex
             repoModelIndex.isFile -> repoModelIndex
             modelIndex.isFile -> modelIndex
@@ -187,7 +188,7 @@ val checkCharacterCoverage by tasks.registering {
             }
         }
         check("biang" in dictSyllables && dictSyllables.size > 400) { "8105.dict.yaml syllables: ${dictSyllables.size}" }
-        syllableLists.forEach { list ->
+        syllableLists.filter { it.isFile }.forEach { list ->
             val listed = Regex("[a-z]+").findAll(list.readText()).map { it.value }.toHashSet()
             gaps["音节表缺音节（${list.name}）"] = dictSyllables.filter { it !in listed }
         }

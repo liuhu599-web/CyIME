@@ -429,7 +429,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("保存语音调优录音", speech, SettingsRoutes.SpeechToText, "录音 保存 调优 回放 分析", section = "本地识别"),
         // 用户不选模型（speech-arch-1214）：旧的模型名、「整句定稿」「说完后」都搜到语音包这一组。
         SettingsSearchEntry("语音包", speech, SettingsRoutes.SpeechToText, "语音包 语音模型 下载 准确 错字 自动 说话时 主模型 边说边出字 整句 定稿 整句定稿 校正 二次校正 不校正 说完后 本地识别 本地 离线 无需网络 Paraformer SenseVoice Zipformer X-ASR XASR 日语 英文 选模型 手动 指定 换模型 试模型 错字率 速度 实测", anchor = null, section = "中文语音"),
-        SettingsSearchEntry("说话人专注（声纹识别）", speech, SettingsRoutes.SpeechToText, "声纹 说话人专注 录声纹 本人声音 旁人 过滤 只认本人 语音", anchor = "说话人专注声纹识别", section = "声纹识别"),
+        SettingsSearchEntry("联网开关", speech, SettingsRoutes.SpeechToText, "联网 下载模型 不联网 离线 隐私 开关", section = "联网"),
         SettingsSearchEntry("自动加标点", speech, SettingsRoutes.SpeechToText, "标点 逗号 句号 问号 感叹号 顿号 分号 自动标点 去掉标点 不加标点 部分标点 只要逗号 不要句号 末尾标点 句末标点 最后不带标点 空格 在线接口 语音", section = "语音标点"),
         SettingsSearchEntry("停顿处加空格", speech, SettingsRoutes.SpeechToText, "空格 不加空格 去掉空格 没有空格 不要空格 停顿 断句 中文空格 语音", section = "语音标点"),
         SettingsSearchEntry("数字转阿拉伯数字", speech, SettingsRoutes.SpeechToText, "数字 阿拉伯数字 中文数字 大写数字 小写数字 ITN 金额 年份 电话 百分比 小数 时间 语音", section = "数字"),
@@ -516,11 +516,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("已安装的模型", "$system › 扩展 › 模型", SettingsRoutes.ModelLocal, "模型 识字 语音 手写 本地 下载 模型管理"),
         SettingsSearchEntry("自动更新模型", "$system › 扩展 › 模型", SettingsRoutes.ModelLocal,
             "模型 自动更新 新版本 升级 更新 Wi-Fi 手写 九键 整句模型 词组模型 语音", section = "自动更新"),
-        // 轻量版第一次用时下载，打开下载页；完整版内置在安装包里，打开已安装的模型。
-        page("拍照识别模型", "$system › 扩展 › 模型",
-            if (com.kingzcheung.xime.BuildConfig.BUNDLED_MODELS) SettingsRoutes.ModelLocal
-            else "model_market_detail/${com.kingzcheung.xime.model.BuiltinModelCatalog.OCR_MODEL}",
-            "拍照 识字 拍照识字 OCR 扫描 文字识别 图片转文字 相机 下载"),
         // 系统 › 备份与恢复
         SettingsSearchEntry("包含词库和学习记录", backup, SettingsRoutes.Backup, "包含个人词库与学习数据 个人词库 学习数据 自造词 调频 隐私"),
         SettingsSearchEntry("导出备份", backup, SettingsRoutes.Backup, "导出 备份 zip 换机 打字统计 统计备份 重装 回退", anchor = "手机备份（ZIP）"),
@@ -550,7 +545,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("鸣谢", about, SettingsRoutes.Credits, "致谢 感谢 鸣谢 上游 Xime 雾凇 参考 来源 作者 credits"),
         page("开源许可证", about, SettingsRoutes.Licenses, "许可 开源 license 第三方"),
         page("问题反馈", about, SettingsRoutes.Feedback, "反馈 问题 bug 报错 日志 录日志 记录日志 复现 闪退 卡死 卡顿 上传 发给作者 一直记着 github issue"),
-        page("日志查看器", about, SettingsRoutes.LogViewer, "日志 log 崩溃 错误 查看日志 导出日志 识别丢字 语音识别排查 声纹排查"),
+        page("日志查看器", about, SettingsRoutes.LogViewer, "日志 log 崩溃 错误 查看日志 导出日志 识别丢字 语音识别排查"),
         page("存储空间", about, SettingsRoutes.StorageSpace, "存储 空间 本地存储 占用 清理 缓存 容量 内存 运行内存 RAM 释放 安装包 体积 录音 样本 手写模型"),
         // 入口在首页「智能」组最后一行（带开关，关了统计也在），标题栏右边的小字只在开着时显示。
         page("打字统计", smart, SettingsRoutes.TypingStats, "统计 字数 打字速度 码长 纠错 按错 首选率 称号 输入统计 统计备份 统计恢复 统计丢了"),
@@ -612,7 +607,6 @@ private val SearchSynonyms: List<List<String>> = listOf(
     listOf("繁体", "正体"),
     listOf("生僻字", "罕用字", "冷僻字"),
     listOf("联想", "预测"),
-    listOf("拍照识别", "拍照识字", "ocr", "文字识别", "扫描"),
     listOf("插件", "扩展", "plugin"),
     listOf("商店", "市场", "store"),
     listOf("表情", "emoji", "颜文字"),
@@ -703,6 +697,9 @@ internal fun searchSettings(
     // 第二十三版关搜索后门：主题、手写、九键、在线校正、候选左右滑已删/强制关，搜索不能再进。
     val visible = index.filterNot { e ->
         e.path.contains("主题与外观") || e.path.contains("› 手写") || e.path.contains("九键") ||
+            e.path.contains("滑行") || e.path.contains("字幕") || e.path.contains("插件") ||
+            e.title.contains("滑行") || e.title.contains("字幕") || e.title.contains("插件") ||
+            e.title.contains("手写") || e.title.contains("拍照") ||
             e.title.contains("在线校正") || e.title.contains("左右滑展开") || e.title.contains("右侧收起") ||
             e.target == SettingsRoutes.Theme
     }

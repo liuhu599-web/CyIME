@@ -82,11 +82,11 @@ object OnlineSpeechApi {
 
     fun config(context: Context): Config = prefs(context).let {
         Config(it?.getString(KEY_BASE_URL, null)?.let(::cleanUrl)?.takeIf { url -> url.isNotBlank() } ?: DEFAULT_BASE_URL,
-            cleanToken(it?.getString(KEY_API_KEY, "").orEmpty()),
+            cleanToken(it?.getString(KEY_API_KEY, "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty()),
             it?.getString(KEY_MODEL, null)?.let(::cleanToken)?.takeIf { model -> model.isNotBlank() }
                 ?: if (isDeepSeekAsr(it?.getString(KEY_BASE_URL, null).orEmpty())) "" else DEFAULT_MODEL,
-            cleanToken(it?.getString(KEY_APP_ID, "").orEmpty()),
-            it?.getString("body_template", "").orEmpty(), it?.getString("text_path", "").orEmpty())
+            cleanToken(it?.getString(KEY_APP_ID, "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty()),
+            it?.getString("body_template", "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty(), it?.getString("text_path", "").orEmpty())
     }
 
     private val URL_IN_TEXT = Regex("(?i)(?:https?|wss?)://[^\\s•·，。、；;,\"'<>()（）]+")
@@ -102,9 +102,9 @@ object OnlineSpeechApi {
 
     /** 改了配置就清掉旧的测试结果，状态不会停在“可用”误导人。 */
     fun save(context: Context, config: Config) {
-        prefs(context)?.edit()?.putString(KEY_BASE_URL, config.baseUrl.trim())?.putString(KEY_API_KEY, config.apiKey.trim())
-            ?.putString(KEY_MODEL, config.model.trim())?.putString(KEY_APP_ID, config.appId.trim())
-            ?.putString("body_template", config.bodyTemplate.trim())?.putString("text_path", config.textPath.trim())
+        prefs(context)?.edit()?.putString(KEY_BASE_URL, config.baseUrl.trim())?.putString(KEY_API_KEY, if (config.apiKey.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(config.apiKey.trim()))
+            ?.putString(KEY_MODEL, config.model.trim())?.putString(KEY_APP_ID, if (config.appId.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(config.appId.trim()))
+            ?.putString("body_template", if (config.bodyTemplate.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(config.bodyTemplate.trim()))?.putString("text_path", config.textPath.trim())
             ?.remove(KEY_STATUS)?.apply()
     }
 
@@ -137,6 +137,7 @@ object OnlineSpeechApi {
      * 原来选的是这个插件的，改选内置（「优先使用在线语音」照旧）。只搬一次，插件本身不动。
      */
     fun migrateFromPlugin(context: Context) {
+        return // 第二十六版：在线语音已删，不再搬插件密钥。
         val prefs = prefs(context) ?: return
         if (prefs.getBoolean(KEY_PLUGIN_MIGRATED, false)) return
         val app = context.applicationContext as? Application ?: return

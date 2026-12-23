@@ -144,13 +144,11 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             // 学到 2 次以上的词不在本页就注入第一位（点了直接上屏并计次）。
             val inject = if (firstPage) CandidateLearning.topLearned(
                 counts, inputText, engineCandidates.map { it.text }.toSet()) else null
-            // 第二十一版日志记候选字本身（排查开关开时）：第一候选、常选词、注入词、前五候选。
+            // 第二十六版隐私：日志只记编码与次数，不记候选字本身，导出不带打字内容。
             com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-                "reorder code=${inputText.lowercase().filter { it in 'a'..'z' }} " +
-                "candidates=${engineCandidates.size} first=${engineCandidates.firstOrNull()?.text} " +
-                "top=${CandidateLearning.topLearned(counts, inputText, emptySet())} " +
-                "changed=${order != engineCandidates.indices.toList()} inject=$inject " +
-                "list=${engineCandidates.take(5).joinToString("/") { it.text }}")
+                "reorder codeLen=${inputText.count { it in 'a'..'z' }} " +
+                "candidates=${engineCandidates.size} " +
+                "changed=${order != engineCandidates.indices.toList()} inject=${inject != null}")
             when {
                 inject != null -> CandidateTransformResult(
                     listOf(com.kingzcheung.xime.rime.RimeCandidate(inject, "")) +
@@ -164,8 +162,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         val transformed = transformByPlugin(inputText, preedit,
             learned?.candidates ?: engineCandidates, asciiMode) ?: learned
         val state = service.uiState.value
-        val merged = glideAlternatives.inject(withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
-            inputText, engineCandidates, firstPage, state.currentSchemaId, state.inputSessionId, preedit)
+        // 第二十六版滑行已删：不再注入滑行备选。
+        val merged = withContacts(transformed, inputText, preedit, engineCandidates, firstPage)
         // 第二十一版深查：日志 code=s changed=false 但第一仍不是常选字——变换之后
         // 插件/通讯录/滑行备选还可能把别的候选顶到前面。最后再强制常选词第一位，
         // 不在列表就注入；日志记最终第一候选字本身，下次一眼能对上。
@@ -187,9 +185,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                     listOf(CandidateAction.plugin(top)) + baseActions)
             }
             com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-                "final code=${inputText.lowercase().filter { it in 'a'..'z' }} top=$top " +
-                "first=${result?.candidates?.firstOrNull()?.text ?: engineCandidates.firstOrNull()?.text} " +
-                "list=${(result?.candidates ?: engineCandidates).take(5).joinToString("/") { it.text }}")
+                "final codeLen=${inputText.count { it in 'a'..'z' }} topLen=${top.length} " +
+                "candidates=${(result?.candidates ?: engineCandidates).size}")
             result
         }.getOrNull() ?: merged
     }
@@ -296,9 +293,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         if (result.isAsciiMode) return null
         if (result.inputText.isEmpty() && result.candidates.isEmpty()) return null
         val state = service.uiState.value
-        val glide = if (service.keyRouter.auxCode.hasActiveConditions()) emptyList() else
-            t9GlideAlternatives.injections(result.inputText, result.candidates.map { it.text },
-                !result.hasPrevPage, state.currentSchemaId, state.inputSessionId)
+        val glide = emptyList<T9CandidateInjection>() // 第二十六版滑行已删
         val contacts = contactItems(result.inputText, result.preeditText, !result.hasPrevPage).map {
             T9CandidateInjection(null, PluginCandidateSnapshot(it.text, it.comment), contactName = true)
         }

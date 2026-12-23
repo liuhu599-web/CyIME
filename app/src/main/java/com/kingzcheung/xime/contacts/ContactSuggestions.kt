@@ -72,7 +72,8 @@ object ContactSuggestions {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     /** 已安装、已启用的通讯录插件 id；没有返回 null。 */
-    fun enabledPluginId(context: Context): String? = runCatching {
+    fun enabledPluginId(context: Context): String? = null // 第二十六版通讯录插件已删
+    private fun enabledPluginIdUnused(context: Context): String? = runCatching {
         if (!PluginManager.isInitialized) return null
         PluginManager.getAllInstallPlugins().firstOrNull {
             it.capabilities?.contacts == true && SettingsPreferences.isPluginEnabled(context, it.id)

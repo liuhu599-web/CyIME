@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 首次打开应用时安装默认模型；与市场共用下载器、版本和目录，不另建模型副本。 */
 object DefaultModelInstaller {
-    internal val modelIds = setOf("ochwpro", SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
+    internal val modelIds = setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
     private val started = AtomicBoolean(false)
     private val observingNetwork = AtomicBoolean(false)
     @Volatile private var bundledReady = false
@@ -89,7 +89,7 @@ object DefaultModelInstaller {
     /** Prepare only the initial recommendation while the user still requests it. Manual
      * alternatives remain under the model centre's control, not a new auto-download loop. */
     internal fun requestedModelIds(context: Context): List<String> = buildList {
-        add("ochwpro")
+        // 第二十六版：手写已删，默认队列不再下手写模型。
         if (SettingsPreferences.isSttEnabled(context) && SettingsPreferences.isSttUseLocal(context)) {
             fun dependencies(mode: String): List<String> = listOf(SpeechModelSelection.primary(mode)) +
                 if (SpeechModelSelection.hasCorrection(mode)) listOf(SpeechModelCatalog.SENSEVOICE) else emptyList()
@@ -125,6 +125,7 @@ object DefaultModelInstaller {
             }
             return
         }
+        if (!SettingsPreferences.isNetworkEnabled(app)) return
         if (observingNetwork.compareAndSet(false, true)) {
             runCatching { app.getSystemService(ConnectivityManager::class.java)
                 .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {

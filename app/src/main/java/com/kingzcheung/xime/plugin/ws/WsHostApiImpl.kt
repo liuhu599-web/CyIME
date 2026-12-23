@@ -58,6 +58,7 @@ class WsHostApiImpl(
     private var lastErrorMsg: String? = null
 
     override fun connect(url: String, headers: Map<String, String>, listener: WsHostListener): Boolean {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) return false
         val pluginInfo = com.kingzcheung.xime.plugin.core.runtime.PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
         val declaredHosts = pluginInfo?.declaredHosts ?: emptyList()

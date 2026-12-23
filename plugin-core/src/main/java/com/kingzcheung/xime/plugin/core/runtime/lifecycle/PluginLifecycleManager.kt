@@ -35,6 +35,7 @@ class PluginLifecycleManager(
     }
 
     suspend fun launchPlugin(pluginId: String): Boolean = withContext(Dispatchers.IO) {
+        return@withContext false // 第二十六版插件已删，不加载 Lua 插件
         try {
             if (loadedPlugins.containsKey(pluginId)) {
                 return@withContext reloadPlugin(pluginId)
@@ -64,6 +65,7 @@ class PluginLifecycleManager(
     }
 
     suspend fun loadEnabledPlugins(): Int = withContext(Dispatchers.IO) {
+        return@withContext 0 // 第二十六版插件已删
         Log.d(TAG, "loadEnabledPlugins called")
         val allPlugins = xmlManager.getAllPlugins()
         Log.d(TAG, "All plugins from XmlManager: ${allPlugins.map { "${it.id}(enabled=${it.enabled})" }}")
@@ -140,6 +142,7 @@ class PluginLifecycleManager(
      * 插件停用或加载失败时设置页也要能填密钥和地址（用户 2026-11-03「装了插件啥都没有」）。
      */
     fun openForSettings(pluginId: String): IPluginEntryClass? {
+        return null // 第二十六版插件已删
         val info = xmlManager.getPluginById(pluginId) ?: return null
         val loaded = loadPlugin(info) ?: return null
         return instantiatePlugin(loaded)

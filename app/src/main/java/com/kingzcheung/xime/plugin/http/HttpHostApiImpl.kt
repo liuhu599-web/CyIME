@@ -66,6 +66,10 @@ class HttpHostApiImpl(
         body: ByteArray?,
         timeoutMillis: Int?
     ): HttpResponse? {
+        if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) {
+            lastErrorMsg = "联网开关关着"
+            return null
+        }
         val pluginInfo = PluginManager.getAllInstallPlugins()
             .firstOrNull { it.id == pluginId }
         val declaredHosts = pluginInfo?.declaredHosts ?: emptyList()

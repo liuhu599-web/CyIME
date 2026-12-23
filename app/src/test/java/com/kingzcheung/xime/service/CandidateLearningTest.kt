@@ -1,6 +1,5 @@
 package com.kingzcheung.xime.service
 
-import com.kingzcheung.xime.speech.SpeakerFocus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,14 +57,5 @@ class CandidateLearningTest {
         val parsed = CandidateLearning.parseImport("候选:t\t天\t3\n候选:l\t刘\t2\n")
         assertEquals(2, parsed.size)
         assertEquals(Triple("t", "天", 3), parsed[0])
-    }
-    @Test fun speakerBestWindowKeepsSelfSegment() {
-        val self = floatArrayOf(1f, 0f)
-        // 窗口相似度约 0.9 / 0.1 / 0.1：中位数低但有本人证据，保留防丢尾字
-        val windows = listOf(floatArrayOf(0.9f, 0.4359f), floatArrayOf(0.1f, 0.995f),
-            floatArrayOf(0.1f, 0.995f))
-        assertFalse(SpeakerFocus.isOtherMedian(self, windows, 48000))
-        val other = listOf(floatArrayOf(0.1f, 0.995f), floatArrayOf(0.2f, 0.98f))
-        assertTrue(SpeakerFocus.isOtherMedian(self, other, 48000))
     }
 }
