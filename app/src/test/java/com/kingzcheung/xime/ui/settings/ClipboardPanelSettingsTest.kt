@@ -114,7 +114,7 @@ class ClipboardPanelSettingsTest {
                 ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}, onNavigateToSync = { syncOpened++ })
             }
         }
-        listOf("新短信验证码自动复制", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
+        listOf("验证码自动获取", "记录密码等敏感内容", "导出剪贴板", "导入剪贴板").forEach {
             rule.onAllNodesWithText(it).onFirst().performScrollTo()
         }
         rule.onNodeWithText("剪贴板同步").performScrollTo().performClick()

@@ -1326,50 +1326,49 @@ fun KeyboardView(
                     ToolbarButton.EDIT -> ({ viewModel.toggleOverlay(OverlayRoute.Edit) })
                     // 清除全部文字：走删除键上滑清空同一条路（空闲清整个输入框、打字中清拼音，可撤回）。
                     ToolbarButton.CLEAR_ALL -> ({ callbacks.onKeyPress?.invoke("clear_all", false) })
-                    // 粘贴验证码：自动获取的短信验证码（10 分钟内）点一下上屏；没有就朗读无验证码。
-                    // 验证码只在本机内存里（SmsCodeInbox），不上传、不写日志。
+                    // 粘贴验证码：自动获取的验证码（10 分钟内）点一下上屏；没有就朗读卡在哪一步。
+                    // 主路是通知读取、短信广播兜底，码存 SmsCodeInbox，不上传、不写日志。
                     ToolbarButton.SMS_CODE -> ({
-                        // 第二十四版：没验证码时朗读卡在哪一步，不再只说无验证码；
-                        // 没权限跳系统权限设置、开关没开跳应用设置。日志只记原因不记验证码。
+                        // 没通知读取权限跳系统通知读取设置、开关没开跳应用设置。日志只记原因不记验证码。
                         val inbox = com.kingzcheung.xime.clipboard.SmsCodeInbox
                         val code = inbox.latestCode(quickContext)
                         if (code != null) callbacks.onCommitText?.invoke(code.text)
                         else {
-                            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                            val notificationAccess =
+                                com.kingzcheung.xime.clipboard.VerificationCodeNotificationAccess
+                                    .isGranted(quickContext)
+                            val smsGranted = androidx.core.content.ContextCompat.checkSelfPermission(
                                 quickContext, android.Manifest.permission.RECEIVE_SMS) ==
                                 android.content.pm.PackageManager.PERMISSION_GRANTED
                             val enabled = SettingsPreferences.isSmsCodeEnabled(quickContext)
                             val status = inbox.status(quickContext)
                             val reason = when {
-                                !granted -> "no-permission"
                                 !enabled -> "switch-off"
+                                !notificationAccess && !smsGranted -> "no-permission"
                                 status.lastSmsAt <= 0L -> "never-received"
                                 status.lastCodeAt <= 0L || status.lastCodeAt < status.lastSmsAt -> "not-recognized"
                                 else -> "expired"
                             }
                             com.kingzcheung.xime.util.FileLogger.diagnostic("SmsCode",
-                                "paste failed reason=$reason enabled=$enabled permission=$granted " +
+                                "paste failed reason=$reason enabled=$enabled " +
+                                "notificationAccess=$notificationAccess smsPermission=$smsGranted " +
                                 "lastSmsAt=${status.lastSmsAt} lastCodeAt=${status.lastCodeAt}")
                             when (reason) {
                                 "no-permission" -> {
                                     quickView.announceForAccessibility(
-                                        "没有接收短信权限，正在打开系统设置，请允许接收短信")
-                                    runCatching {
-                                        quickContext.startActivity(android.content.Intent(
-                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            android.net.Uri.fromParts("package", quickContext.packageName, null))
-                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }
+                                        "没有通知读取权限，正在打开系统设置，请找到 CyIME 验证码通知读取并打开允许开关")
+                                    com.kingzcheung.xime.clipboard.VerificationCodeNotificationAccess
+                                        .openSettings(quickContext)
                                 }
                                 "switch-off" -> {
                                     quickView.announceForAccessibility(
-                                        "新短信验证码自动复制开关没开，正在打开设置，请在剪贴板里打开它")
+                                        "验证码自动获取开关没开，正在打开设置，请在剪贴板里打开它")
                                     callbacks.onSettings?.invoke(); viewModel.closeOverlay()
                                 }
                                 "never-received" -> quickView.announceForAccessibility(
-                                    "无验证码，还没收到过新短信，可能是系统的验证码保护拦下了")
+                                    "无验证码，还没从通知里读到过验证码，请确认短信通知能显示完整内容")
                                 "not-recognized" -> quickView.announceForAccessibility(
-                                    "无验证码，最近的短信里没认出验证码")
+                                    "无验证码，最近的通知里没认出验证码，可能被系统隐藏了内容")
                                 else -> quickView.announceForAccessibility("验证码已过期，请重新获取")
                             }
                         }

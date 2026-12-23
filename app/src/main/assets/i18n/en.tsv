@@ -2948,7 +2948,11 @@ CommentDisplayCard - 显示注释	=
 手写停顿识别	Handwriting pause to recognize
 连接状态	Connection status
 同步剪贴板	Sync clipboard
-新短信验证码自动复制	Auto-copy new SMS verification codes
+验证码自动获取	Get verification codes automatically
+通知读取权限	Notification access
+已允许读取通知，只提取验证码，不保存通知内容；点这里可到系统设置里关闭	Notification access is on; only codes are extracted and contents aren't saved. Tap to turn it off in system settings
+点这里打开系统设置，允许 CyIME 读取通知，才能从短信通知里提取验证码	Tap to open system settings and allow CyIME to read notifications so codes can be extracted from SMS notifications
+开启后还没从通知或短信里读到过验证码。	No verification code has been read from notifications or SMS since enabling.
 验证码发到其他设备	Send verification codes to other devices
 剪贴板数量上限	Clipboard item limit
 剪贴板保留时间	Clipboard retention time
@@ -3382,7 +3386,7 @@ API 密钥	API key
 我的 CyIME 打字速度	My CyIME typing speed
 {0} · 各输入方式累计	{0} · totals by input method
 暂无数据	No data yet
-需先打开「新短信验证码自动复制」	Turn on “Auto-copy new SMS verification codes” first
+需先打开「验证码自动获取」	Turn on “Get verification codes automatically” first
 需先在「剪贴板同步」里打开同步	Turn on sync in “Clipboard sync” first
 验证码	Verification codes
 按键形状：{0}	Key shape: {0}
@@ -3958,7 +3962,7 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 换配色时保留背景图片	Keep the background image when changing colors
 搜狗 .bin 和微软拼音 .dat 读不了，请先在原输入法里导出成文本。	Sogou .bin and Microsoft Pinyin .dat can't be read; export them as text from that keyboard first.
 支持搜狗、QQ、百度、Gboard、微软拼音、Rime 等格式	Sogou, QQ, Baidu, Gboard, Microsoft Pinyin, Rime and more
-只复制新短信里的验证码，不读历史短信、不进剪贴板历史，10 分钟后删除	Copies only the code from new SMS; old messages aren't read and nothing goes into clipboard history. Deleted after 10 minutes
+从短信等通知里提取验证码，自动复制并可点粘贴验证码按钮上屏；不保存通知内容，10 分钟后删除	Extracts codes from SMS and other notifications, copies them for the paste-code button; notification contents aren't saved. Deleted after 10 minutes
 数字键盘左侧一列的符号	Symbols in the left column of the number pad
 文字识别模型，用到时自动准备	Text recognition model, prepared when needed
 文本和 Rime 词典最多 200 万个词，搜狗词库和 JSON 最多 25 万个词。单字会跳过；形码只认笔画，五笔等形码词库不能从这里导入。	Text and Rime dictionaries hold up to 2 million words; Sogou and JSON up to 250,000. Single characters are skipped; of shape codes only strokes are read, so Wubi and similar dictionaries can't be imported here.
@@ -4088,7 +4092,6 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 长按输入上方角标。	Long-press types the top hint.
 隐藏的角标照样能输入。	Hidden hints can still be typed.
 需先在系统无障碍里打开“通话字幕”。	Turn on “Call captions” in system accessibility first.
-未获得短信权限。请在系统设置 → 应用 → CyIME → 权限里允许接收短信，再回到这里。	SMS permission not granted. Allow receiving SMS in System settings → Apps → CyIME → Permissions, then come back.
 需要通讯录权限，请在系统设置里允许	Contacts permission is needed; allow it in system settings
 高度、宽度、悬浮、透明度	Height, width, floating, transparency
 浮窗位置	Floating bar position
@@ -5104,9 +5107,9 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 权重 {0}	Weight {0}
 导入「{0}」	Imported “{0}”
 开启后还没收到过新短信。	No new SMS received since this was turned on.
-收到验证码短信后这里没有变化，就是短信没送到 CyIME：多半是系统的「验证码保护」拦下了（小米、华为、荣耀、OPPO、vivo 等默认开着），在系统短信或隐私设置里关掉它。	If this line stays the same after a verification SMS arrives, the SMS never reached CyIME. Usually the system's own verification-code protection held it back (on by default on Xiaomi, Huawei, Honor, OPPO, vivo and others); turn it off in the system Messages or privacy settings.
-最近收到短信：{0}，认出了验证码	Last SMS received: {0}, code recognized
-最近收到短信：{0}，里面没认出验证码	Last SMS received: {0}, no code recognized
+收到验证码后这里没有变化：请确认已允许 CyIME 读取通知，并把短信应用的通知设为显示完整内容（不要隐藏敏感内容）；通知里只显示「验证码已隐藏」时提取不到。	If this line stays the same after a code arrives, make sure CyIME may read notifications and the Messages app shows full notification content (not hidden sensitive content); a notification that only says the code is hidden can't be read.
+最近收到验证码消息：{0}，认出了验证码	Last verification message: {0}, code recognized
+最近收到验证码消息：{0}，里面没认出验证码	Last verification message: {0}, no code recognized
 最近认出验证码：{0}	Last code recognized: {0}
 键盘滑动	Keyboard slide
 拂动输入	Flick typing

@@ -13,7 +13,7 @@ internal object SpeakerFocus {
      * 不同人通常 0.35 以下；第九版 0.30 太松，旁人整段放行（12-21 实测没效果）。
      * 取 0.38 并配合多窗口中位数判定；录声纹改按住录、只取有声帧后本人相似度更稳。
      */
-    const val OTHER_THRESHOLD = 0.40f // 第十八版：0.35 太松，朋友近距离说话相似度常在 0.35~0.40 被放行（12-22 实测没生效）；第十版 0.38 验通过，取 0.40
+    const val OTHER_THRESHOLD = 0.28f // 第二十五版：本人实测相似度 0.30~0.52、多段 0.35~0.39 被 0.40 整段滤掉吃字（12-23 日志）；宁可漏旁人不要吃本人，降到 0.28
     /** 短于 1 秒的段声纹不可靠，直接保留。 */
     const val MIN_SAMPLES = 16000 // 第十八版：短于 1 秒不滤。第十六版 2 秒门槛让朋友短句整段放行（12-22 实测）
 
@@ -51,7 +51,7 @@ internal object SpeakerFocus {
         // 真旁人各窗口都低，仍能滤掉。
         val self = selfPrint ?: return false
         val best = embeddings.maxOfOrNull { cosine(self, it) } ?: return false
-        if (best >= 0.45f) return false
+        if (best >= 0.34f) return false // 第二十五版救援线随本人实测下调
         return median < OTHER_THRESHOLD
     }
 }

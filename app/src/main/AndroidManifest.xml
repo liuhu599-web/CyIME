@@ -83,6 +83,18 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+        <!-- 验证码主路改通知读取：短信广播被系统「验证码保护」拦下时，短信通知照旧能读到。
+             需用户在系统设置里允许通知读取；开关关着时服务不读通知文字。
+             label 写明用途，系统通知读取列表里读屏念的就是这一行。 -->
+        <service
+            android:name="com.kingzcheung.xime.clipboard.VerificationCodeNotificationListenerService"
+            android:exported="true"
+            android:label="CyIME 验证码通知读取"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- 同拍照识字：自己单独一个任务。原来落进设置那个任务，从键盘添加图片会把设置带到前台，
              选完图停在设置，不回当前输入框。 -->
         <activity android:name="com.kingzcheung.xime.clipboard.ImageAccessActivity"

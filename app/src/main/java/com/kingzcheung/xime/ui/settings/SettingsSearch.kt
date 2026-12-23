@@ -471,7 +471,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("拉取间隔", clipboardSync, SettingsRoutes.ClipboardSync, "拉取 间隔 多久 秒 自动拉取 刷新 同步频率", section = "自动拉取"),
         SettingsSearchEntry("键盘开着时一直拉取", clipboardSync, SettingsRoutes.ClipboardSync, "拉取 一直 持续 实时 自动拉取 请求 耗电", section = "自动拉取"),
         // 系统 › 剪贴板
-        SettingsSearchEntry("新短信验证码自动复制", clipboard, SettingsRoutes.ClipboardPanel, "验证码 短信 自动复制 code"),
+        SettingsSearchEntry("验证码自动获取", clipboard, SettingsRoutes.ClipboardPanel, "验证码 短信 通知读取 通知访问 自动复制 code"),
+        SettingsSearchEntry("通知读取权限", clipboard, SettingsRoutes.ClipboardPanel, "通知读取 通知访问 验证码 短信 权限 notification"),
         SettingsSearchEntry("验证码发到其他设备", clipboard, SettingsRoutes.ClipboardPanel, "验证码 短信 电脑 平板 同步 发送 code"),
         SettingsSearchEntry("记录密码等敏感内容", clipboard, SettingsRoutes.ClipboardPanel, "密码 敏感 银行卡 密码管理器 剪贴板 password"),
         SettingsSearchEntry("上屏后自动关闭剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "剪贴板 关闭 粘贴 连续贴"),

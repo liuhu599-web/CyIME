@@ -31,6 +31,9 @@ object VerificationCodeExtractor {
 
     fun isCode(text: String): Boolean = text.length in 4..8 && text.all { it in '0'..'9' }
 
+    /** 文字带不带验证码关键词：通知读取先靠它筛掉普通通知，带关键词却没认出码的才记状态。 */
+    fun containsKeyword(text: String): Boolean = keywords.containsMatchIn(text)
+
     fun extract(source: String): String? {
         if (source.length > 16_384) return null
         val text = source.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")

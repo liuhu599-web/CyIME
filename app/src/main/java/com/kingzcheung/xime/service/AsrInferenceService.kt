@@ -216,8 +216,8 @@ class AsrInferenceService : Service() {
                             val medianSim = focus.medianSimilarity(self, embeddings)
                             val bestSim = embeddings.maxOfOrNull { focus.cosine(self, it) }
                             val other = focus.isOtherMedian(self, embeddings, samples.size) &&
-                                !(passedSelfSegment && (bestSim ?: 0f) >= 0.32f)
-                            if (!other && (medianSim ?: 0f) >= 0.50f) passedSelfSegment = true
+                                !(passedSelfSegment && (bestSim ?: 0f) >= 0.26f)
+                            if (!other && (medianSim ?: 0f) >= 0.36f) passedSelfSegment = true // 第二十五版本人中位常 0.35~0.43，0.50 解锁门槛达不到
                             // 只记相似度不记文字：整段被滤掉时查日志能看出是误判本人还是真旁人（第十五版吞字排查）。
                             android.util.Log.i("CyIME-AsrTiming", "speaker segment=${samples.size / 16000}s " +
                                 "median=${focus.medianSimilarity(self, embeddings)} other=$other")

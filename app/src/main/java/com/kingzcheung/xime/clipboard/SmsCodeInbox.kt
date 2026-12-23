@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *   验证码反而当普通复制进了剪贴板历史。
  * - 键盘收着时短信到了，弹出键盘只补读最新那一条；中间有别的复制、或系统那会儿不给读，就没了。
  * - 有的系统在后台写剪贴板会被拦或弹确认。
- * 现在短信一到先交到这里，候选栏从这里拿；系统剪贴板照旧写一份，只为手动粘贴。
+ * 现在验证码一到（主路通知读取、短信广播兜底，见 VerificationCodeIntake）先交到这里，
+ * 候选栏从这里拿；系统剪贴板照旧写一份，只为手动粘贴。
  *
  * 只在内存里放验证码；收到短信、认出验证码的时间另记（不记内容），设置页据此告诉用户短信到没到 CyIME。
  */
@@ -63,7 +64,7 @@ object SmsCodeInbox {
     private const val KEY_LAST_SMS = "last_sms_at"
     private const val KEY_LAST_CODE = "last_code_at"
 
-    /** 收到一条新短信（开关开着、有权限时才会到这里）；[recognized]：认出了验证码。 */
+    /** 收到一条带验证码字样的消息（通知或短信，开关开着时才会到这里）；[recognized]：认出了验证码。 */
     fun recordSms(context: Context, at: Long, recognized: Boolean) {
         val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_LAST_SMS, at)
         if (recognized) edit.putLong(KEY_LAST_CODE, at)
