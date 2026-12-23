@@ -1462,15 +1462,12 @@ object SettingsPreferences {
      * 约 1.2–1.4 秒出定稿（2026-10-30，SenseVoice / X-ASR，sherpa-onnx 1.13.8 两线程）。
      */
     /** 整句定稿：调度器把 X-ASR 排为最后一步时必须开（X-ASR 只在这条路上用）；否则照旧（默认开，带模型标点）。 */
-    fun isSttWholeSentence(context: Context): Boolean {
-        // 先看开关：说话中每出一次预览都会问到这里，查调度表要逐个看模型文件在不在，只在关掉时才查。
-        if (getPrefs(context).getBoolean(KEY_STT_WHOLE_SENTENCE, true)) return true
-        return getSttWholeFinalizer(context) == com.kingzcheung.xime.speech.SpeechModelCatalog.XASR
-    }
+    // 第二十四版：整句定稿开关入口早已隐藏，旧值关着时只有自动+X-ASR 强开，
+    // 手动选 SenseVoice/Paraformer+SenseVoice 就走非整句路径、用户报只有自动能用。
+    // 读屏版强制整句定稿（选哪个模型用哪个），旧值不再读。
+    fun isSttWholeSentence(context: Context): Boolean = true
 
-    /** 同上，定稿模型已经查过时用它（[getSttWholeFinalizer] 要查调度表、看模型文件，一次开始说话只查一遍）。 */
-    fun isSttWholeSentence(context: Context, finalizer: String): Boolean =
-        getPrefs(context).getBoolean(KEY_STT_WHOLE_SENTENCE, true) || finalizer == com.kingzcheung.xime.speech.SpeechModelCatalog.XASR
+    fun isSttWholeSentence(context: Context, finalizer: String): Boolean = true
 
     fun setSttWholeSentence(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_STT_WHOLE_SENTENCE, enabled).apply()

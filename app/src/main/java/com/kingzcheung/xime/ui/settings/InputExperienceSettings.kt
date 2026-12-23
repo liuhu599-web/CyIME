@@ -6,6 +6,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
@@ -700,7 +702,7 @@ internal fun InputExperienceSettings(
                         val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
                         lexiconEditText = com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
                             cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n")
-                        announceLexicon("已打开自学习词库编辑，共 ${words.size + pairs.size + cand.size} 行，一行一个词，错词箭头正词，候选行不要改格式")
+                        announceLexicon("已打开自学习词库编辑，语音纠错和候选记录分开列，每行有删除按钮，删完点保存词库")
                     }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("编辑现有词库") }
                     Button(onClick = {
                         // 第二十三版：新建必须有反应——先确认再清、清完朗读；本来就是空的也朗读说明。
@@ -718,28 +720,74 @@ internal fun InputExperienceSettings(
                         }
                     }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("新建学习词库") }
                     lexiconEditText?.let { initial ->
-                        var editText by remember(initial) { mutableStateOf(initial) }
+                        // 第二十四版词库编辑分开列：语音纠错（错词→正词、学到的词）与候选记录分两组，
+                        // 每行一个删除按钮，读屏逐行滑到就能删，不用在文本框里挪光标找行。
+                        var editWords by remember(initial) { mutableStateOf(
+                            com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)) }
+                        var editPairs by remember(initial) { mutableStateOf(
+                            com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)) }
+                        var editCand by remember(initial) { mutableStateOf(
+                            com.kingzcheung.xime.service.CandidateLearning.counts(context).entries
+                                .sortedByDescending { it.value }
+                                .map { Triple(it.key.first, it.key.second, it.value) }) }
                         AlertDialog(onDismissRequest = { lexiconEditText = null },
                             title = { Text("编辑自学习词库") },
                             text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("一行一个词；错词→正词；候选:拼音 词 次数。删掉错行，保存后生效。",
-                                        style = MaterialTheme.typography.bodySmall)
-                                    OutlinedTextField(value = editText, onValueChange = { editText = it },
-                                        modifier = Modifier.fillMaxWidth().height(320.dp),
-                                        label = { Text("词库内容") })
+                                LazyColumn(Modifier.fillMaxWidth().height(420.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    item { Text("语音纠错：错词→正词（${editPairs.size} 对）",
+                                        style = MaterialTheme.typography.titleSmall) }
+                                    if (editPairs.isEmpty()) item { Text("没有错词正词对",
+                                        style = MaterialTheme.typography.bodySmall) }
+                                    items(editPairs) { pair ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${pair.first}→${pair.second}", Modifier.weight(1f))
+                                            Button(onClick = {
+                                                editPairs = editPairs - pair
+                                                announceLexicon("已删除错词正词对 ${pair.first}到${pair.second}，保存后生效")
+                                            }, modifier = Modifier.semantics {
+                                                contentDescription = "删除错词正词对 ${pair.first}到${pair.second}" }) {
+                                                Text("删除") }
+                                        }
+                                    }
+                                    item { Text("学到的词（${editWords.size} 个）",
+                                        style = MaterialTheme.typography.titleSmall) }
+                                    if (editWords.isEmpty()) item { Text("没有学到的词",
+                                        style = MaterialTheme.typography.bodySmall) }
+                                    items(editWords) { word ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(word, Modifier.weight(1f))
+                                            Button(onClick = {
+                                                editWords = editWords - word
+                                                announceLexicon("已删除词 $word，保存后生效")
+                                            }, modifier = Modifier.semantics {
+                                                contentDescription = "删除词 $word" }) { Text("删除") }
+                                        }
+                                    }
+                                    item { Text("候选记录：拼音 词 次数（${editCand.size} 条，只管打字排位）",
+                                        style = MaterialTheme.typography.titleSmall) }
+                                    if (editCand.isEmpty()) item { Text("没有候选记录",
+                                        style = MaterialTheme.typography.bodySmall) }
+                                    items(editCand) { cand ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${cand.first} ${cand.second} ${cand.third}次", Modifier.weight(1f))
+                                            Button(onClick = {
+                                                editCand = editCand - cand
+                                                announceLexicon("已删除候选记录 ${cand.second}，保存后生效")
+                                            }, modifier = Modifier.semantics {
+                                                contentDescription = "删除候选记录 ${cand.first} ${cand.second}" }) {
+                                                Text("删除") }
+                                        }
+                                    }
                                 }
                             },
                             confirmButton = {
                                 Button(onClick = {
-                                    val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(editText)
-                                    val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(editText)
-                                    val cand = com.kingzcheung.xime.service.CandidateLearning.parseImport(editText)
-                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, words, pairs)
-                                    com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, cand)
+                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, editWords, editPairs)
+                                    com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, editCand)
                                     lexiconEditText = null
                                     refreshLexiconCount()
-                                    announceLexicon("词库已保存，共 ${words.size} 个词、${pairs.size} 对错词正词、${cand.size} 条候选记录")
+                                    announceLexicon("词库已保存，共 ${editWords.size} 个词、${editPairs.size} 对错词正词、${editCand.size} 条候选记录")
                                 }) { Text("保存词库") }
                             },
                             dismissButton = {

@@ -178,12 +178,12 @@ internal object CandidateLearning {
 
     fun exportLines(context: Context): List<String> =
         counts(context).entries.sortedByDescending { it.value }
-            .map { "候选:${it.key.first}\t${it.key.second}\t${it.value}" }
+            .map { "候选:${it.key.first} ${it.key.second} ${it.value}" } // 第二十四版空格分隔，制表符读屏看不见、字和次数粘一起
 
     fun parseImport(text: String): List<Triple<String, String, Int>> =
         text.lineSequence().map { it.trim() }.filter { it.startsWith("候选:") }
             .mapNotNull { line ->
-                val p = line.removePrefix("候选:").split('\t')
+                val p = line.removePrefix("候选:").split(Regex("[\\t ]+")) // 空格和旧制表符都认
                 if (p.size == 3) p[2].toIntOrNull()?.let { Triple(p[0], p[1], it) } else null
             }.filter { it.first.all { c -> c in 'a'..'z' } && it.second.isNotEmpty() &&
                 it.second.all { c -> c in '㐀'..'鿿' } && it.third in 1..10000 }.toList()

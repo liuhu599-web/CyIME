@@ -28,6 +28,35 @@ object SmsCodeInbox {
         _latest.value = Code(code, arrivedAt)
     }
 
+    // 第二十四版：验证码同时存应用私有存储（10 分钟过期自动删）。
+    // 以前只放内存，短信到时键盘进程被系统杀掉、再打开键盘内存里就没了，
+    // 按钮只会说无验证码（用户开关权限都开了仍没有）。
+    private const val KEY_CODE = "latest_code"
+    private const val KEY_CODE_AT = "latest_code_at"
+    const val CODE_TTL_MS = 10 * 60_000L
+
+    fun post(context: Context, code: String, arrivedAt: Long) {
+        post(code, arrivedAt)
+        if (!VerificationCodeExtractor.isCode(code)) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CODE, code).putLong(KEY_CODE_AT, arrivedAt).apply()
+    }
+
+    /** 10 分钟内的验证码；内存没有就读私有存储（进程被杀过也能粘贴），过期删掉。 */
+    fun latestCode(context: Context): Code? {
+        val now = System.currentTimeMillis()
+        _latest.value?.takeIf { now - it.arrivedAt < CODE_TTL_MS }?.let { return it }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val code = prefs.getString(KEY_CODE, null)
+        val at = prefs.getLong(KEY_CODE_AT, 0L)
+        if (code == null || at <= 0L) return null
+        if (now - at >= CODE_TTL_MS || !VerificationCodeExtractor.isCode(code)) {
+            prefs.edit().remove(KEY_CODE).remove(KEY_CODE_AT).apply()
+            return null
+        }
+        return Code(code, at).also { _latest.value = it }
+    }
+
     // —— 收到情况：只记时间，不记短信和验证码 ——
 
     private const val PREFS = "sms_code_status"

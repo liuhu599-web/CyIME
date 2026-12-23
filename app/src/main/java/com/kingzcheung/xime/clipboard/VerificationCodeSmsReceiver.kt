@@ -15,20 +15,29 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 /** Receives new SMS only after the user enables and authorizes the feature. */
 class VerificationCodeSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION ||
-            !SettingsPreferences.isSmsCodeEnabled(context) ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        // 第二十四版排查日志记原因（只记开关/权限/认没认出，不记短信和验证码内容）。
+        com.kingzcheung.xime.util.FileLogger.init(context)
+        val enabled = SettingsPreferences.isSmsCodeEnabled(context)
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!enabled || !granted) {
+            com.kingzcheung.xime.util.FileLogger.diagnostic("SmsCode",
+                "received ignored enabled=$enabled permission=$granted")
+            return
+        }
         val arrivedAt = System.currentTimeMillis()
         // 个别系统发来的短信解析不了（格式坏、双卡字段不全），解析失败不能让整个接收崩掉。
         val body = runCatching {
             Telephony.Sms.Intents.getMessagesFromIntent(intent).orEmpty().joinToString("") { it?.messageBody.orEmpty() }
         }.onFailure { Log.w(TAG, "Could not read SMS", it) }.getOrNull().orEmpty()
         val code = VerificationCodeExtractor.extract(body)
+        com.kingzcheung.xime.util.FileLogger.diagnostic("SmsCode",
+            "received recognized=${code != null} bodyChars=${body.length}")
         SmsCodeInbox.recordSms(context, arrivedAt, code != null)
         if (code == null) return
         // 先直接交给键盘（同一进程），候选栏不再靠读剪贴板，见 SmsCodeInbox。
-        SmsCodeInbox.post(code, arrivedAt)
+        SmsCodeInbox.post(context, code, arrivedAt)
         // 系统剪贴板照旧写一份，给手动粘贴；后台写剪贴板被系统拦下也不影响候选栏。
         runCatching {
             val clip = ClipData.newPlainText(CLIP_LABEL, code)

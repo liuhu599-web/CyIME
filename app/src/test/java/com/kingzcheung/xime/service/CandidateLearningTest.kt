@@ -52,6 +52,9 @@ class CandidateLearningTest {
             CandidateLearning.reorderAssociation(far, listOf("开会", "吃饭", "读书")))
     }
     @Test fun candidateExportParseRoundTrip() {
+        // 第二十四版空格分隔（读屏可见），旧制表符格式照样认。
+        val spaced = CandidateLearning.parseImport("候选:t 天 3\n候选:yanzm 验证码 1\n")
+        assertEquals(listOf(Triple("t", "天", 3), Triple("yanzm", "验证码", 1)), spaced)
         val parsed = CandidateLearning.parseImport("候选:t\t天\t3\n候选:l\t刘\t2\n")
         assertEquals(2, parsed.size)
         assertEquals(Triple("t", "天", 3), parsed[0])
