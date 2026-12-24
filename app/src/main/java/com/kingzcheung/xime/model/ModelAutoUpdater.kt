@@ -51,7 +51,35 @@ object ModelAutoUpdater {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun isEnabled(context: Context): Boolean = com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) && prefs(context).getBoolean(KEY_ENABLED, true)
+    /** 现在到底会不会自动更新：偏好开着且联网总开关也开着。 */
+    fun isEnabled(context: Context): Boolean = com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) && isPreferenceEnabled(context)
+
+    /**
+     * 自动更新偏好本身（开关显示这个）：联网关着时偏好照样是开的，
+     * 以前开关直接显示 isEnabled，联网一关开关看着像被关掉，用户拨它反而把偏好关了。
+     */
+    fun isPreferenceEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+
+    /** 开关副标题：偏好和联网门控分开说清，联网关时明说不更新。 */
+    internal fun subtitle(preferenceEnabled: Boolean, networkEnabled: Boolean): String = when {
+        preferenceEnabled && networkEnabled ->
+            "开着：有新版本时连着 Wi-Fi 自动更新；本页上方联网开关关着时不更新"
+        preferenceEnabled && !networkEnabled ->
+            "偏好开着，但本页上方联网开关关着，现在不自动更新；打开联网开关并连着 Wi-Fi 后才会更新"
+        !preferenceEnabled && networkEnabled ->
+            "关着：有新版本也不会自动更新，要更新在上面手动下载"
+        else ->
+            "关着：有新版本也不会自动更新；本页上方联网开关关着时更不会联网"
+    }
+
+    /** 拨动开关后的朗读确认：念新状态和联网门控，不只靠开关位置猜。 */
+    internal fun toggleAnnouncement(enabled: Boolean, networkEnabled: Boolean): String = when {
+        enabled && networkEnabled ->
+            "自动更新模型已打开，有新版本时连着 Wi-Fi 自动更新，联网开关关着时不更新"
+        enabled && !networkEnabled ->
+            "自动更新模型偏好已打开，但联网开关关着，现在不更新；打开联网开关并连着 Wi-Fi 后才会自动更新"
+        else -> "自动更新模型已关闭，有新版本也不会自动下载"
+    }
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
@@ -114,7 +142,9 @@ object ModelAutoUpdater {
         if (!isNewer(model, latest, installed)) return null
         return when {
             pinnedVersion(context, model.id) == installed.version -> "已锁定当前版本，不再自动更新"
-            !isEnabled(context) -> "有新版 ${latest.version}，可在扩展里更新"
+            !isPreferenceEnabled(context) -> "有新版 ${latest.version}，自动更新关着，可手动下载更新"
+            !com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) ->
+                "有新版 ${latest.version}，联网开关打开并连上 Wi-Fi 后自动更新"
             else -> "有新版 ${latest.version}，连上 Wi-Fi 后自动更新"
         }
     }
@@ -161,7 +191,8 @@ object ModelAutoUpdater {
         ModelManager.loadFromRemote(app)
         for (model in ModelManager.getAllModels()) {
             if (!isEnabled(app) || !onUnmeteredNetwork(app)) return
-            if (ModelManager.downloadStates.value[model.id] is ModelDownloadState.Downloading) continue
+            if (ModelManager.downloadProgress.value[model.id]?.phase?.isActive == true ||
+                ModelManager.downloadStates.value[model.id] is ModelDownloadState.Downloading) continue
             val installed = ModelManager.installedVersionOf(app, model)
             val target = pendingUpdate(model, installed, pinnedVersion(app, model.id)) ?: continue
             // 新旧两份要同时放得下，再给手机留点余地；空间不够不算一次尝试。
@@ -174,11 +205,20 @@ object ModelAutoUpdater {
             if (!attemptAllowed(record, target.version, wallNow)) continue
             prefs.edit().putString(ATTEMPT_PREFIX + model.id, nextAttempt(record, target.version, wallNow)).commit()
             FileLogger.i(TAG, "${model.id}: ${installed?.version} → ${target.version}")
-            ModelManager.downloadModel(app, model, {}, target)
+            // 来源标自动更新：完成/失败进持久播报队列，模型页前台当场念，
+            // 后台下完下次进页补播一次；进度不念，不打扰正在打字的人。
+            ModelManager.downloadModel(app, model, {}, target,
+                source = ModelDownloadSource.AUTO_UPDATE)
             if (ModelManager.installedVersionOf(app, model)?.version == target.version) {
                 prefs.edit().remove(ATTEMPT_PREFIX + model.id).commit()
                 onReplaced(app, model)
                 FileLogger.i(TAG, "${model.id} 已更新到 ${target.version}")
+            } else if (ModelManager.downloadStates.value[model.id] !is ModelDownloadState.Error) {
+                // 没报错、版本却没换上（安装被拦、装完认不出新版等）：以前静默算一次尝试，
+                // 用户什么都不知道。补一条失败播报；已发过失败的不重复（report 内部挡）。
+                ModelManager.reportSilentDownloadFailure(app, model,
+                    ModelDownloadSource.AUTO_UPDATE,
+                    "新版 ${target.version} 没有装上，原来的模型还能用")
             }
         }
     }

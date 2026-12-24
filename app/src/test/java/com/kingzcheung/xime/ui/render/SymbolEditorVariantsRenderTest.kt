@@ -69,7 +69,7 @@ class SymbolEditorVariantsRenderTest {
         shot("symbol-editor-both")
 
         // 打开数字行：换到另一套，第一排上方不再是数字。
-        // 页底浮着「显示键盘」按钮，刚滚进来的行在按钮底下，按坐标点会点到按钮：走语义点击。
+        // 刚滚进来的行在页底，按坐标点不稳：走语义点击。
         rule.onNodeWithTag("symbol-switch-number-row").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitForVariant(CornerVariant.NR_BOTH)
         assertTrue(SettingsPreferences.isNumberRowEnabled(app))

@@ -1,26 +1,91 @@
-# 第31版手工 startup profile（无真机生成条件）：
-# 覆盖装包后第一次展开键盘的热路径类加载与生命周期方法；
+# 第32版手工 startup profile（无真机采样生成条件）：
+# 覆盖装包后第一次展开键盘的热路径：Application/服务初始化、首帧门、根组合
+# lambda、KeyboardView/CandidateBar/按键组件、方案与键盘配置加载、解释表解析。
 # Compose 等库自带 baseline-prof.txt 由 AGP 一并合并。
-# 局限：非真机采样生成，方法级热度靠人工清单，后续有真机再用
-# baselineprofile 插件采样替换本文件。
+# 签名来源：第31版 APK（OfflineIME-v31.apk）dex 方法表逐条核对（2026-12-24），
+# 并用 SDK profgen 对该 APK 校验（见交付报告）。internal 方法在 debug 构建带
+# $CyIME_app_debug 模块后缀，与无后缀写法各列一条，profgen 只保留能匹配当前
+# 构建的那条、其余丢弃。根 lambda 编号（lambda$14$0...）随 onCreateInputView
+# 内 lambda 增减会变，变了的那条会被 profgen 丢弃、不影响其余规则；改根组合
+# 后应重新对 dex 核对编号。FirstFrameGate/FirstShowTiming 为第32版新类，
+# 签名按源码构造写，对31版 APK 校验时报未匹配属预期。
+# 局限：非真机采样，方法级热度靠人工清单；baseline profile 在装包时由
+# dexopt/ ProfileInstaller 在设备空闲或首次启动后应用，装包后立刻首开的
+# 那一次可能还没预编译完（dexopt 延后），收益主要在后续冷启动；不能承诺
+# 首开延迟压到零。后续有真机再用 baselineprofile 插件采样替换本文件。
+
+# Application 与服务生命周期/初始化
 HSPLcom/kingzcheung/xime/XimeApplication;-><init>()V
 HSPLcom/kingzcheung/xime/XimeApplication;->onCreate()V
+HSPLcom/kingzcheung/xime/XimeApplication;->ensureUnlockedInitialized$CyIME_app_debug()V
 HSPLcom/kingzcheung/xime/XimeApplication;->ensureUnlockedInitialized()V
+HSPLcom/kingzcheung/xime/XimeApplication;->preInitializeRimeEngine()V
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;-><init>()V
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreate()V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->initializeUnlockedService()V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->initRimeEngine(Z)V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->noteFirstShowFrame()V
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreateInputView()Landroid/view/View;
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onStartInput(Landroid/view/inputmethod/EditorInfo;Z)V
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onStartInputView(Landroid/view/inputmethod/EditorInfo;Z)V
 HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onWindowShown()V
+# 首帧门与首开计时（第32版新类）
+HSPLcom/kingzcheung/xime/service/FirstFrameGate;-><init>(Lkotlin/jvm/functions/Function1;)V
+HSPLcom/kingzcheung/xime/service/FirstFrameGate;->runAfterFirstFrame(Lkotlin/jvm/functions/Function0;)V
+HSPLcom/kingzcheung/xime/service/FirstFrameGate;->release(Ljava/lang/String;)Z
+HSPLcom/kingzcheung/xime/service/FirstFrameGate;->awaitFirstFrame(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+HSPLcom/kingzcheung/xime/service/FirstFrameGate$Companion;->releaseKeyboardFrame()V
+HSPLcom/kingzcheung/xime/service/FirstShowTiming;->frameLine(Lcom/kingzcheung/xime/service/FirstShowTiming$Marks;)Ljava/lang/String;
+HSPLcom/kingzcheung/xime/service/FirstShowTiming;->rimeReadyLine(Lcom/kingzcheung/xime/service/FirstShowTiming$Marks;)Ljava/lang/String;
+# 根组合 lambda：setContent 内容 / NoKeyboardOverscroll 内容 / BoxWithConstraints 内容
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreateInputView$lambda$14$0(Lcom/kingzcheung/xime/service/XimeInputMethodService;Landroidx/compose/ui/platform/ComposeView;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreateInputView$lambda$14$0$0(Lcom/kingzcheung/xime/service/XimeInputMethodService;Landroidx/compose/ui/platform/ComposeView;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreateInputView$lambda$14$0$0$0(Lcom/kingzcheung/xime/service/XimeInputMethodService;Landroidx/compose/ui/platform/ComposeView;Landroidx/compose/foundation/layout/BoxWithConstraintsScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
+# 键盘首帧组合：键盘视图、候选栏、按键组件
+HSPLcom/kingzcheung/xime/ui/keyboard/KeyboardViewKt;->KeyboardView(Lcom/kingzcheung/xime/viewmodel/KeyboardViewModel;Lcom/kingzcheung/xime/viewmodel/KeyboardUiState;Lcom/kingzcheung/xime/ui/keyboard/KeyboardCallbacks;Landroidx/compose/ui/Modifier;Ljava/util/List;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/State;Lkotlinx/coroutines/flow/StateFlow;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;Lkotlin/jvm/functions/Function0;ILkotlin/ranges/IntRange;ZLjava/lang/Integer;ZLcom/kingzcheung/xime/ui/keyboard/KeyboardDockTarget;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;IIII)V
+HSPLcom/kingzcheung/xime/ui/keyboard/CandidateBarKt;->CandidateBar(Lcom/kingzcheung/xime/ui/keyboard/CandidateBarState;Lcom/kingzcheung/xime/keyboard/KeyboardPage;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/kingzcheung/xime/ui/keyboard/CandidateBarVisuals;Lcom/kingzcheung/xime/ui/keyboard/CandidateBarCallbacks;Ljava/util/List;Landroidx/compose/ui/Modifier;ZZF[FLcom/kingzcheung/xime/speech/RecognitionState;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ZZLkotlin/jvm/functions/Function2;ZLjava/lang/String;ZZZZZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;IIII)V
+HSPLcom/kingzcheung/xime/ui/keyboard/KeyButtonKt;->KeyButton-RjzzmI4(Ljava/lang/String;Lkotlin/jvm/functions/Function0;JJLandroidx/compose/ui/Modifier;ZLjava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/unit/TextUnit;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Ljava/lang/String;ZFFZLjava/lang/String;ZZLandroidx/compose/runtime/Composer;IIII)V
+HSPLcom/kingzcheung/xime/ui/keyboard/KeyButtonKt;->IconKeyButton-mFpbkwA(Landroidx/compose/ui/graphics/painter/Painter;Lkotlin/jvm/functions/Function0;JJLandroidx/compose/ui/Modifier;ZFLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ZFFLjava/lang/String;Ljava/lang/String;Lcom/kingzcheung/xime/ui/keyboard/GapLightKind;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;III)V
+# 方案/配置加载（ImeSchemaController 无 onStartInput，启动路径走 reloadConfig/applyCustomLayouts；onStartInput 在服务类上，见上）
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->reloadConfig$CyIME_app_debug()V
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->reloadConfig()V
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->applyCustomLayouts$CyIME_app_debug()V
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->applyCustomLayouts()V
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->applySpellingPatches$CyIME_app_debug()V
+HSPLcom/kingzcheung/xime/service/ImeSchemaController;->applySpellingPatches()V
+HSPLcom/kingzcheung/xime/settings/KeysConfigHelper;->loadConfig(Landroid/content/Context;)Lcom/kingzcheung/xime/settings/KeysConfig;
+HSPLcom/kingzcheung/xime/settings/KeysConfigHelper;->loadXimeConfig(Landroid/content/Context;)V
+# 解释表预载与解析
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->preload(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->load(Landroid/content/Context;)Lcom/kingzcheung/xime/ui/keyboard/CharExplain$Table;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->parse$CyIME_app_debug(Lkotlin/sequences/Sequence;)Lcom/kingzcheung/xime/ui/keyboard/CharExplain$Table;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->parse(Lkotlin/sequences/Sequence;)Lcom/kingzcheung/xime/ui/keyboard/CharExplain$Table;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->parseWhole$CyIME_app_debug(Lkotlin/sequences/Sequence;)Ljava/util/Map;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->parseWhole(Lkotlin/sequences/Sequence;)Ljava/util/Map;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain;->explain(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+HSPLcom/kingzcheung/xime/ui/keyboard/CharExplain$Table;->explain(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+# 首帧后初始化（预编译其代码，首帧放行后执行不卡顿）
+HSPLcom/kingzcheung/xime/plugin/core/runtime/PluginManager;->initialize(Landroid/app/Application;Lkotlin/jvm/functions/Function1;)V
+HSPLcom/kingzcheung/xime/model/ModelRuntime;->attach(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/model/DefaultModelInstaller;->start(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/settings/LanguagePreferences;->initialize(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/update/AppUpdater;->init(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/stats/TypingStats;->init(Landroid/content/Context;)V
+HSPLcom/kingzcheung/xime/report/TypoReports;->init(Landroid/content/Context;)V
+# 热路径类加载
 Lcom/kingzcheung/xime/XimeApplication;
 Lcom/kingzcheung/xime/service/XimeInputMethodService;
+Lcom/kingzcheung/xime/service/FirstFrameGate;
+Lcom/kingzcheung/xime/service/FirstShowTiming;
 Lcom/kingzcheung/xime/service/ImeSchemaController;
 Lcom/kingzcheung/xime/service/ImeKeyRouter;
-Lcom/kingzcheung/xime/service/ImeKeyboardCallbacks;
+Lcom/kingzcheung/xime/service/ImeKeyboardCallbacksKt;
 Lcom/kingzcheung/xime/viewmodel/KeyboardViewModel;
 Lcom/kingzcheung/xime/ui/keyboard/KeyboardViewKt;
 Lcom/kingzcheung/xime/ui/keyboard/CandidateBarKt;
+Lcom/kingzcheung/xime/ui/keyboard/KeyButtonKt;
 Lcom/kingzcheung/xime/ui/keyboard/ScreenReaderModeKt;
+Lcom/kingzcheung/xime/ui/keyboard/CharExplain;
 Lcom/kingzcheung/xime/settings/SettingsPreferences;
 Lcom/kingzcheung/xime/settings/KeysConfigHelper;
 Lcom/kingzcheung/xime/ui/theme/KeyboardThemes;

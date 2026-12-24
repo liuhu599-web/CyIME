@@ -11,7 +11,10 @@ import kotlin.math.abs
  * [MIN_CHARS] 字、学到的热词至少 [MIN_CHARS] 字，删选不等长也学（删 3 选 4、删 6 选 7/8：
  * 能成对学对，选上的四至六字词本身学热词）；不够靠删字处左右上下文扩张到四字以上
  * （优先向右、再向左补，如删「日志打给你」的「打」选「发」学「日志打给你→日志发给你」），
- * 扩不到不学，单字错词禁止无上下文全局替换。存量不足四字的对与词隔离：不应用、不作热词、
+ * 扩不到不学，单字错词禁止无上下文全局替换。第三十二版碎片守卫：扩张的差异段与相邻
+ * 上下文重复（如删「离职」选「模型」、右边正是「模型」，扩成「模型模型」）时对齐含糊，
+ * 整轮不学对；热词只学用户整段选上的完整词，扩张拼出的整段（里的上下、坦输入法、
+ * 剪贴板里这类截断碎片）只作纠错对的正边、不作热词。存量不足四字的对与词隔离：不应用、不作热词、
  * 不导出，词库编辑页提示数量并可一键删除。只在本机文件，不上传；无痕模式不学。
  * 打字候选学习（CandidateLearning 计数）不受四字门槛影响，不走这里。
  */
@@ -233,6 +236,11 @@ internal object VoiceSelfLearn {
      * 左「日志」右「给你」→「日志打给你→日志发给你」；删 3 选 4 不等长同样靠锚点
      * 扩成四字以上的对。锚点上下文不能全是功能字（的/了/是…），至少含一个实义字；
      * 扩张后的错词必须能在语音原文里找到（上下文对不上原文就不猜）。
+     * 碎片守卫（第三十二版，保守）：差异段（删掉的/选上的，两字以上）与紧挨着的
+     * 上下文重复时，扩张上下文与差异段对不齐——如删「离职」选「模型」、右上下文正是
+     * 「模型」，扩出来是相邻重复的「模型模型」，哪一段是纠正的说不清，整轮不学对
+     * （换锚点拼出的也多半是碎片，不逐档凑）。扩张正边恰好是两字以上单元的相邻
+     * 重复（模型模型）同样不学。用户整段删选四字以上走 [pairFor] 不受此限。
      */
     fun expandedPairFor(deleted: String, correct: String, leftContext: String,
         rightContext: String, voiceText: String): Pair<String, String>? {
@@ -243,6 +251,10 @@ internal object VoiceSelfLearn {
         if (wrong !in voiceText) return null
         val left = leftHanzi(leftContext)
         val right = rightHanzi(rightContext)
+        // 差异段与相邻上下文重复：扩张对齐含糊（模型模型式相邻重复），保守整轮不学。
+        if (listOf(wrong, correct).any { segment ->
+                segment.length >= 2 && (right.startsWith(segment) || left.endsWith(segment))
+            }) return null
         val need = maxOf(MIN_CHARS - wrong.length, MIN_CHARS - correct.length)
         // 向右优先：右上下文先取（至少取两字作锚点、取满需求为止），不够再向左补
         // （同样至少两字）；逐档回退试，取第一个锚点合格且能在原文找到的。
@@ -258,6 +270,8 @@ internal object VoiceSelfLearn {
                 val expandedWrong = left.takeLast(leftTake) + wrong + right.take(rightTake)
                 val expandedRight = left.takeLast(leftTake) + correct + right.take(rightTake)
                 if (expandedWrong !in voiceText) continue
+                // 扩张正边是相邻重复（模型模型）而错边不是：碎片，不学这一档。
+                if (isExactDouble(expandedRight) && !isExactDouble(expandedWrong)) continue
                 // 锚点取得多时正词可能超八个字上限：换少取一点的锚点再试，不整轮放弃。
                 val pair = expandedWrong to expandedRight
                 if (safePair(pair)) return pair
@@ -265,6 +279,21 @@ internal object VoiceSelfLearn {
         }
         return null
     }
+
+    /** 两字以上单元的相邻重复（模型模型、真的真的）；单字叠字（妈妈）不算。 */
+    internal fun isExactDouble(text: String): Boolean =
+        text.length >= 4 && text.length % 2 == 0 &&
+            text.substring(0, text.length / 2) == text.substring(text.length / 2)
+
+    /**
+     * 这一轮学哪些热词（第三十二版）：只学用户整段选上的完整词 [accumulated]
+     * （分段选攒成的整段也算），四至六字才入。扩张拼出的纠错对正边
+     * （[pair] 的第二边，如里的上下、坦输入法、上品分句、剪贴板里）是截断碎片，
+     * 只作替换对的正边、绝不作热词——热词会拿碎片去加分识别，越学越偏。
+     * 用户整段选上天坦输入法、长按触发这类完整词照常学。
+     */
+    internal fun hotwordsFor(accumulated: String, pair: Pair<String, String>?): List<String> =
+        listOf(accumulated).filter { learnedEligible(it) }
 
     /** 纯判断：这次选的词算不算语音纠错热词。四字门槛、必须先删过字、60 秒窗内。 */
     fun shouldLearn(word: String, voiceText: String, voiceAtMs: Long, nowMs: Long,
@@ -305,14 +334,13 @@ internal object VoiceSelfLearn {
             return word
         }
         // 攒满等长、或选得比删的多（删 3 选 4、删 6 选 7/8）：这一轮纠错完成。
-        // 成对（或扩张成对）就学对；热词学选上的词本身（删 3 选 4 的四字正词），
-        // 扩张出的整段在热词长度内也一并学（与等长扩张的旧口径一致）。
+        // 成对（或扩张成对）就学对；热词只学整段选上的完整词本身（删 3 选 4 的四字正词），
+        // 扩张拼出的整段是碎片、不作热词（第三十二版，见 hotwordsFor）。
         val pair = expandedPairFor(deletedText, accumulated, deletionLeftContext,
             deletionRightContext, lastVoiceText)
         val target = pair?.second ?: accumulated
-        val hotwords = listOf(accumulated, target).distinct().filter {
-            learnedEligible(it) &&
-                shouldLearn(it, lastVoiceText, lastDeletionAtMs, nowMs, deletedAfterVoice = true)
+        val hotwords = hotwordsFor(accumulated, pair).filter {
+            shouldLearn(it, lastVoiceText, lastDeletionAtMs, nowMs, deletedAfterVoice = true)
         }
         val learned = runCatching {
             if (pair != null) writePair(context, pair)

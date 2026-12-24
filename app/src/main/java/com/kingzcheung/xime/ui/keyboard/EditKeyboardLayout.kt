@@ -93,9 +93,6 @@ data class EditPanelState(
     val canRedo: Boolean = true,
 )
 
-/** 编辑面板上下键读屏长按首发阈值（第三十一版）：摸住 400ms 走第一行，之后 200ms 连发。 */
-internal const val EDIT_VERTICAL_SR_LONG_PRESS_INITIAL_MS = 400L
-
 private data class EditorKeyShadow(
     val enabled: Boolean = true,
     val elevation: Dp = 1.dp,
@@ -207,20 +204,25 @@ fun EditKeyboardLayout(
                     modifier = keyModifier,
                     repeatable = repeatable,
                     enabled = enabled,
-                    // 删除连删间隔跟主键盘读屏三档；方向键连发 200ms 一步，每步有朗读反馈，太快听不清。
+                    // 删除连删间隔跟主键盘读屏三档；四方向连发 200ms 一步。
+                    // 长按首发四方向与删除统一 600ms（第三十二版删上下键 400ms 特殊首发），
+                    // 摸到轻震、停稳 80ms、抬手强震音效一次都在共享 screenReaderLift 里。
                     srRepeatMs = if (command == "delete") {
                         LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
                     } else 200L,
-                    // 第三十一版：只有上下键长按首发提前到 400ms 走第一行、之后 200ms 连发；
-                    // 左右/删除仍 600ms 首发，空格语音阈值不在这条路，都不受影响。
-                    srLongPressInitialDelayMs = if (command == "up" || command == "down") {
-                        EDIT_VERTICAL_SR_LONG_PRESS_INITIAL_MS
-                    } else 600L,
-                    // 上下键长按来源进动作串：首发 long_first、之后 repeat:次数，日志能分清。
+                    // 四方向长按首发强震、连发每步轻震不加音效；删除键不带。
+                    srRepeatFeedback = command in setOf("up", "down", "left", "right"),
+                    // 上下键长按来源进动作串：首发 long_first、之后 repeat:次数，日志能分清；
+                    // 中间步控制器只震动不念，松手 long_end:最后序号念最终落点整行。
                     onSrLongPressIndexed = if ((command == "up" || command == "down") && screenReaderTyping) {
                         { index: Int ->
                             fire((if (selecting) "select_" else "") + "arrow_$command" +
                                 if (index == 0) "@long_first" else "@repeat:$index")
+                        }
+                    } else null,
+                    onSrLongPressEnd = if ((command == "up" || command == "down") && screenReaderTyping) {
+                        { index: Int ->
+                            fire((if (selecting) "select_" else "") + "arrow_$command@long_end:$index")
                         }
                     } else null,
                     onPastePlain = onPastePlain?.let { plain -> { plain(); refreshAfterAction() } },
@@ -323,12 +325,14 @@ internal fun EditorActionKey(
     onTab: (EditorTab) -> Unit = {},
     clickLabel: String? = null,
     enabled: Boolean = true,
-    /** 读屏模式长按连发间隔（删除跟主键盘三档，方向键 200ms）。 */
+    /** 读屏模式长按连发间隔（删除跟主键盘三档，四方向 200ms）；首发统一 600ms。 */
     srRepeatMs: Long = 200L,
-    /** 读屏模式长按首发阈值（上下键 400ms，其余键保持 600ms）。 */
-    srLongPressInitialDelayMs: Long = 600L,
+    /** 读屏长按连发震动反馈：四方向首发强震、连发轻震无音效；删除键不带。 */
+    srRepeatFeedback: Boolean = false,
     /** 读屏长按带序号回调（0 首发、1 起连发次数）；给了就代替普通长按连发，上下键用它带来源。 */
     onSrLongPressIndexed: ((Int) -> Unit)? = null,
+    /** 读屏长按松手回调（参数最后一步序号）；上下键用它念最终落点整行。 */
+    onSrLongPressEnd: ((Int) -> Unit)? = null,
 ) {
     val action by rememberUpdatedState(onAction)
     val tabAction by rememberUpdatedState(onTab)
@@ -388,8 +392,9 @@ internal fun EditorActionKey(
                 longPressAction = if (enabled && repeatable) fire else null,
                 minDwellMs = 80L,
                 longPressRepeatMs = srRepeatMs,
-                longPressInitialDelayMs = srLongPressInitialDelayMs,
                 longPressActionIndexed = if (enabled && repeatable) onSrLongPressIndexed else null,
+                longPressRepeatFeedback = enabled && repeatable && srRepeatFeedback,
+                onLongPressEnd = if (enabled && repeatable) onSrLongPressEnd else null,
             )
             // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
             // 语义 onClick 读屏模式保留（双击确认走这里）；下面 detectTapGestures 的

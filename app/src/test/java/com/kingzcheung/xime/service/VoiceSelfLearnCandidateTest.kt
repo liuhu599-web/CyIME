@@ -77,6 +77,8 @@ class VoiceSelfLearnCandidateTest {
             context, "推拿店里", "pkg|1|1", cursorBefore = 3, nowMs = 3_000)
         assertEquals("去推拿店里", learned)
         assertTrue("推拿店里" in VoiceSelfLearn.corrections(context))
+        // 第32版：扩张拼出的「去推拿店里」只作纠错对正边，不作热词。
+        assertFalse("去推拿店里" in VoiceSelfLearn.corrections(context))
         assertEquals(listOf("去推拉店" to "去推拿店里"), VoiceSelfLearn.pairs(context))
     }
 
@@ -99,6 +101,29 @@ class VoiceSelfLearnCandidateTest {
         assertEquals("天坦读屏真的好", learned)
         assertEquals(listOf("天坛毒品真的" to "天坦读屏真的好"), VoiceSelfLearn.pairs(context))
         assertFalse("天坦读屏真的好" in VoiceSelfLearn.corrections(context))
+    }
+
+    @Test fun expandedFragmentLearnsPairButNotHotword() {
+        // 第32版五例之探输入法→坦输入法：删「探」选「坦」，对学、碎片热词不学。
+        VoiceSelfLearn.recordVoiceCommit("探输入法", nowMs = 1_000)
+        VoiceSelfLearn.noteDeletion("探", "", "输入法", "pkg|1|1", cursorBefore = 1, nowMs = 2_000)
+        val learned = VoiceSelfLearn.learnFromCandidate(
+            context, "坦", "pkg|1|1", cursorBefore = 0, nowMs = 3_000)
+        assertEquals("坦输入法", learned)
+        assertEquals(listOf("探输入法" to "坦输入法"), VoiceSelfLearn.pairs(context))
+        assertFalse("坦输入法" in VoiceSelfLearn.corrections(context))
+        assertTrue(VoiceSelfLearn.corrections(context).isEmpty())
+    }
+
+    @Test fun adjacentRepeatExpansionLearnsNothing() {
+        // 第32版五例之离职模型→模型模型：差异段与右上下文重复，整轮不学。
+        VoiceSelfLearn.recordVoiceCommit("离职模型", nowMs = 1_000)
+        VoiceSelfLearn.noteDeletion("离职", "", "模型", "pkg|1|1", cursorBefore = 2, nowMs = 2_000)
+        val learned = VoiceSelfLearn.learnFromCandidate(
+            context, "模型", "pkg|1|1", cursorBefore = 0, nowMs = 3_000)
+        assertEquals(null, learned)
+        assertTrue(VoiceSelfLearn.pairs(context).isEmpty())
+        assertTrue(VoiceSelfLearn.corrections(context).isEmpty())
     }
 
     @Test fun deleteIsolatedKeepsIndependentHotwordAndCountMatches() {

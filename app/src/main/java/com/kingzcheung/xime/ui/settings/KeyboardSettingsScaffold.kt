@@ -1,7 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
 import android.content.Context
-import android.content.Intent
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -27,7 +26,6 @@ import androidx.compose.material3.*
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -40,8 +38,8 @@ import com.kingzcheung.xime.keyboard.KeyboardPanelLaunch
 
 /**
  * 设置页预览键盘盖住的高度。预览显示时设置列表铺到键盘后面，固定键盘两侧镂空处透出列表，和在别的应用里一样；
- * 列表末尾留出这么高，最后几项仍能滚到键盘上方。键盘收起、显示悬浮「显示键盘」按钮时为
- * [SHOW_KEYBOARD_BUTTON_SPACE]；没有预览的页为 0。
+ * 列表末尾留出这么高，最后几项仍能滚到键盘上方。键盘收起时为 0（第三十二版删悬浮按钮，
+ * 不再留 72dp 空白）；没有预览的页也为 0。
  */
 internal val LocalKeyboardPreviewInset = compositionLocalOf { 0.dp }
 
@@ -51,13 +49,7 @@ internal val LocalKeyboardPreviewInset = compositionLocalOf { 0.dp }
  */
 internal val LocalTypingTrialOpen = compositionLocalOf { false }
 
-/** 悬浮「显示键盘」按钮离页面底边的距离。 */
-internal val SHOW_KEYBOARD_BUTTON_MARGIN = 12.dp
-
-/** 有悬浮「显示键盘」按钮时列表末尾空出的高度：按钮 48dp、上下各 12dp，最后一项能滚到按钮上方。 */
-internal val SHOW_KEYBOARD_BUTTON_SPACE = 48.dp + SHOW_KEYBOARD_BUTTON_MARGIN * 2
-
-/** 设置列表的内边距：原有的上下边距，再加上预览键盘盖住的那段（或悬浮「显示键盘」按钮占的那段）。 */
+/** 设置列表的内边距：原有的上下边距，再加上预览键盘盖住的那段。 */
 @Composable
 internal fun keyboardPreviewContentPadding(top: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues =
     PaddingValues(top = top, bottom = bottom + LocalKeyboardPreviewInset.current)
@@ -151,12 +143,11 @@ internal fun KeyboardSettingsScaffold(
     content: @Composable (Modifier) -> Unit,
 ) {
     val context = LocalContext.current
-    val imm = remember(context) { context.getSystemService(InputMethodManager::class.java) }
     var selected by remember(context) { mutableStateOf(isCyimeSelected(context)) }
-    var enabled by remember(context) { mutableStateOf(false) }
     var editor by remember { mutableStateOf<StylePreviewEditor?>(null) }
-    // 进页面不自动弹键盘（11-01「进个页面就弹出键盘 什么设置都看不到」）：点「显示键盘」才弹，
-    // 或在尺寸／排列页点「调整尺寸」「编辑排列」时打开对应面板。
+    // 进页面不自动弹键盘（11-01「进个页面就弹出键盘 什么设置都看不到」）：第三十二版删了悬浮按钮，
+    // 只在尺寸／排列页点「调整尺寸」「编辑排列」时打开对应面板；试打覆盖层照旧由点只读预览键盘进入。
+    // 未启用/未选择时不在这里放启用选择入口，主界面的启用与选择步骤保留。
     var autoShow by rememberSaveable { mutableStateOf(false) }
     // 试打框：半透明盖在设置页上，真实输入框接收键盘输入（11-01：预览键盘点不了，改成能直接打字）。
     var typing by remember { mutableStateOf(false) }
@@ -164,7 +155,6 @@ internal fun KeyboardSettingsScaffold(
         DisposableEffect(context) {
             fun refresh() {
                 selected = isCyimeSelected(context)
-                enabled = isCyimeEnabled(context)
             }
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) = refresh()
@@ -213,10 +203,8 @@ internal fun KeyboardSettingsScaffold(
         val keyboardInset = if (visible || previewOwnsIme) with(density) {
             (WindowInsets.ime.getBottom(this).toDp() - padding.calculateBottomPadding()).coerceAtLeast(0.dp)
         } else 0.dp
-        // 「显示键盘」做成悬浮按钮（11-03「两边不能站满 应该做成浮动按钮」）：列表铺到页面底边，两侧露出设置；
-        // 列表末尾空出按钮的高度，滚到底最后一项在按钮上方。
-        val floatingButton = preview && !visible && !previewOwnsIme
-        val listEndInset = if (preview) maxOf(keyboardInset, SHOW_KEYBOARD_BUTTON_SPACE) else keyboardInset
+        // 第32版：没有悬浮按钮，列表末尾只留键盘实际盖住的那段，键盘收起时不留空白。
+        val listEndInset = keyboardInset
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
             .then(if (preview && !visible && !previewOwnsIme && !typing && !trialOwnsIme) Modifier.imePadding() else Modifier)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -229,25 +217,6 @@ internal fun KeyboardSettingsScaffold(
                         modifier = Modifier.padding(start = 24.dp, top = 8.dp),
                     ) { Text(if (editPanel == KeyboardPanelLaunch.Panel.RESIZE) "调整尺寸" else "编辑排列") }
                 }
-              }
-              if (floatingButton) {
-                FilledTonalButton(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = SHOW_KEYBOARD_BUTTON_MARGIN)
-                        .fillMaxWidth(0.54f).widthIn(max = 280.dp).heightIn(min = 48.dp).testTag("show-keyboard-button"),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface),
-                    // 浮在列表上面：带一点阴影，和后面滚过的设置分得开。
-                    elevation = ButtonDefaults.filledTonalButtonElevation(defaultElevation = 3.dp, pressedElevation = 3.dp),
-                    onClick = {
-                        // 已选中 CyIME：直接打开试打框，键盘弹出就能打字。
-                        when {
-                            selected -> typing = true
-                            enabled -> imm?.showInputMethodPicker()
-                            else -> context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                        }
-                        autoShow = true
-                    },
-                ) { Text(if (selected) "显示键盘" else if (enabled) "选择离线输入法" else "启用离线输入法") }
               }
             }
         }

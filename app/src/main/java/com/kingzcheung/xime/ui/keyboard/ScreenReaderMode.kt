@@ -104,6 +104,9 @@ private const val SR_STABLE_PX = 24f
 /** 工具栏停留宽容阈值：照天坦滑动最小偏移 15dp（约 48px），按钮内小幅移动不重置计时。 */
 const val SR_TOOLBAR_STABLE_PX = 48f
 
+/** 读屏长按首发阈值：所有键统一摸住 600ms 走第一步（第三十二版删掉编辑上下键 400ms 特殊首发）。 */
+internal const val SR_LONG_PRESS_INITIAL_MS = 600L
+
 private object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pending: Job? = null
@@ -285,20 +288,26 @@ fun Modifier.screenReaderLift(
     longPressAction: (() -> Unit)? = null,
     /** 防误触：手指须在本控件上停留满此时长，抬手才生效；快速滑过不触发，滑到别的控件重新计时。 */
     minDwellMs: Long = 0L,
-    /** 长按连发间隔（删除键连删三档 100/200/300，默认中速 200）。 */
+    /** 长按连发间隔（删除键连删三档 100/200/300，编辑方向键 200，默认中速 200）。 */
     longPressRepeatMs: Long = 200L,
-    /**
-     * 长按首发阈值：摸住满这么久走第一步，之后按 [longPressRepeatMs] 连发，首发后抬手不补发。
-     * 默认 600（删除连删等既有手感不变）；编辑面板上下键单独传 400（第三十一版），
-     * 不影响空格语音（[screenReaderSpace] 自己的 holdMs）和删除连删。
-     */
-    longPressInitialDelayMs: Long = 600L,
     /**
      * 带序号的长按连发回调：0 是首发、1 起是首发后第几次连发。给了就用它代替
      * [longPressAction] 走连发（编辑面板上下键靠它把来源写进动作串进日志）；
-     * [longPressOnce] 时只以 0 调用一次。
+     * [longPressOnce] 时只以 0 调用一次。首发统一摸住 [SR_LONG_PRESS_INITIAL_MS]，
+     * 不影响空格语音（[screenReaderSpace] 自己的 holdMs）。
      */
     longPressActionIndexed: ((Int) -> Unit)? = null,
+    /**
+     * 长按连发震动反馈（第三十二版，编辑面板四方向键用）：首发强震、之后每步轻震，都不加音效；
+     * 删除键连删不带（默认关），免得连删时震个不停。抬手点按的强震加音效只走抬手那一次。
+     */
+    longPressRepeatFeedback: Boolean = false,
+    /**
+     * 长按连发松手回调，参数是最后一步的序号（0 首发、1 起连发次数）：编辑面板上下键
+     * 靠它在松手时念最终落点整行。滑到相邻键（新键 Enter）会取消，与抬手生效同一防误触口径；
+     * [longPressOnce] 的单次长按不走这里。
+     */
+    onLongPressEnd: ((Int) -> Unit)? = null,
     /** 停稳阈值：移动超过才重置停留计时；工具栏传宽容值，按钮内小幅移动不重置。 */
     stablePx: Float = SR_STABLE_PX,
     /** 长按只触发一次不连发（回车长按换行）；删除键连删走默认连发。 */
@@ -312,6 +321,8 @@ fun Modifier.screenReaderLift(
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
     val currentLongIndexed = androidx.compose.runtime.rememberUpdatedState(longPressActionIndexed)
+    val currentRepeatFeedback = androidx.compose.runtime.rememberUpdatedState(longPressRepeatFeedback)
+    val currentLongEnd = androidx.compose.runtime.rememberUpdatedState(onLongPressEnd)
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
     return this
@@ -320,10 +331,11 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, longPressInitialDelayMs, stablePx, longPressOnce, twoStageDelete) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
+                var lastRepeatIndex = 0
                 var enteredAt = 0L
                 var anchor: androidx.compose.ui.geometry.Offset? = null
                 while (true) {
@@ -334,6 +346,7 @@ fun Modifier.screenReaderLift(
                             srVibrate(view, light = true)
                             playSrSound(view.context, SrSound.VIEW_ENTERED)
                             longFired = false
+                            lastRepeatIndex = 0
                             enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             anchor = event.changes.firstOrNull()?.position
                             val long = currentLong.value
@@ -341,7 +354,7 @@ fun Modifier.screenReaderLift(
                             if (long != null || longIndexed != null) {
                                 hoverJob?.cancel()
                                 hoverJob = SrLift.scope.launch {
-                                    delay(longPressInitialDelayMs)
+                                    delay(SR_LONG_PRESS_INITIAL_MS)
                                     // 首发前先置位：之后抬手 Exit 见 longFired 就不补发抬手动作。
                                     longFired = true
                                     if (longPressOnce) {
@@ -361,6 +374,12 @@ fun Modifier.screenReaderLift(
                                                     break
                                                 }
                                             }
+                                            // 四方向长按：首发强震、连发每步轻震，都不加音效；
+                                            // 删除键没开这个反馈，连删照旧不震。
+                                            if (currentRepeatFeedback.value) {
+                                                srVibrate(view, light = repeatIndex > 0)
+                                            }
+                                            lastRepeatIndex = repeatIndex
                                             if (longIndexed != null) longIndexed(repeatIndex++) else long?.invoke()
                                             delay(longPressRepeatMs)
                                         }
@@ -382,11 +401,19 @@ fun Modifier.screenReaderLift(
                             hoverJob?.cancel()
                             hoverJob = null
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                            // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
-                            if (!longFired && exitedAt - enteredAt >= minDwellMs) {
+                            val longEnd = currentLongEnd.value
+                            if (longFired && !longPressOnce && longEnd != null) {
+                                // 长按松手：不补抬手动作、不加震动音效，只报最后一步序号
+                                // （上下键念最终整行）；滑到相邻键会被新键 Enter 取消。
+                                val endIndex = lastRepeatIndex
+                                SrLift.exited { longEnd(endIndex) }
+                            } else if (!longFired && exitedAt - enteredAt >= minDwellMs) {
+                                // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
+                                // 抬手生效强震加音效只这一次。
                                 SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); currentAction.value() }
                             }
                             longFired = false
+                            lastRepeatIndex = 0
                             anchor = null
                         }
                         else -> Unit

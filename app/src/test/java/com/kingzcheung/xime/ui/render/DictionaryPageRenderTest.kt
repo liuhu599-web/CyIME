@@ -18,6 +18,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -75,6 +78,40 @@ class DictionaryPageRenderTest {
         rule.runOnIdle { org.junit.Assert.assertEquals(listOf(id), removed) }
     }
 
+    /** 第三十二版五标签顺序与语音自学习标签：全名、选中语义、错词反馈常驻、空词库只留导入新建。 */
+    @Test fun dictionaryTabsOrderAndSelfLearnTab() {
+        rule.setContent {
+            XimeTheme(darkTheme = false) {
+                DictionarySettingsContent(onBack = {}, initialTab = 1)
+            }
+        }
+        val titles = listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词")
+        var previousLeft = -1f
+        titles.forEachIndexed { index, title ->
+            val node = rule.onNodeWithTag("dictionary-tab-$index")
+            node.assertIsDisplayed()
+            val left = node.fetchSemanticsNode().boundsInRoot.left
+            org.junit.Assert.assertTrue("$title 应排在前一标签右边", left > previousLeft)
+            previousLeft = left
+            rule.onAllNodesWithText(title)[0].assertIsDisplayed()
+        }
+        rule.onNodeWithTag("dictionary-tab-1").assertIsSelected()
+        // 错词反馈常驻行不随标签消失；状态行与四字规则在。
+        rule.onNodeWithText("错词反馈").assertIsDisplayed()
+        rule.onNodeWithTag("self-learn-status").assertIsDisplayed()
+        rule.onNodeWithText("只学四个字以上的完整词和纠错对", substring = true).assertIsDisplayed()
+        // 打字候选学习单独成组、标明只管打字排位。
+        rule.onNodeWithText("打字候选学习").assertIsDisplayed()
+        rule.onNodeWithText("选词记忆").assertIsDisplayed()
+        rule.onNodeWithText("只管打字候选排位", substring = true).assertIsDisplayed()
+        // 空词库（全新 filesDir）只留导入与新建，没有导出/编辑/删除假入口。
+        rule.onNodeWithTag("self-learn-import").assertExists()
+        rule.onNodeWithTag("self-learn-new").assertExists()
+        rule.onNodeWithTag("self-learn-export").assertDoesNotExist()
+        rule.onNodeWithTag("self-learn-edit").assertDoesNotExist()
+        rule.onNodeWithTag("self-learn-delete").assertDoesNotExist()
+    }
+
     @Test fun renderDictionaryPage() {
         val out = System.getenv("CYIME_RENDER_OUT")
         assumeTrue(!out.isNullOrEmpty())
@@ -118,9 +155,9 @@ class DictionaryPageRenderTest {
             rule.runOnIdle { dark.value = theme == "dark" }
             rule.onAllNodesWithText("我的短语")[0].performClick()
             shot("phrases-$theme")
-            rule.onAllNodesWithText("查词")[0].performClick()
+            rule.onAllNodesWithText("查词")[0].performSemanticsAction(SemanticsActions.OnClick)
             shot("lookup-$theme")
-            rule.onAllNodesWithText("删掉的候选")[0].performClick()
+            rule.onAllNodesWithText("删掉的候选")[0].performSemanticsAction(SemanticsActions.OnClick)
             shot("removed-$theme")
         }
     }

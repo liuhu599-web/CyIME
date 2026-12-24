@@ -91,10 +91,10 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 首页入口（整页）
         page("语言与方案", input, "languages", "语言 输入方案 键盘布局 切换方式 双拼 英语 26键 语言管理 中文 英文 拼音 全拼 小鹤双拼 方案语言"),
         page("键盘布局", input, layoutIndex, "布局 26键 布局与显示 键盘高度 键宽 工具栏"),
-        page("按键与手势", input, gesturePage, "读屏打字 按住空格说话 工具栏停留 删除连删 选词记忆"),
+        page("按键与手势", input, gesturePage, "读屏打字 按住空格说话 工具栏停留 删除连删"),
         page("候选词", look, candidatePage, "候选 候选栏 每页候选数 取消键 联想"),
         page("按键效果", look, SettingsRoutes.KeyEffect, "按键音 声音 音效 振动 震动 反馈"),
-        page("词库", smart, SettingsRoutes.Dictionary, "我的短语 导入的词库 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理 导入词库"),
+        page("词库", smart, SettingsRoutes.Dictionary, "我的短语 语音自学习 自学习词库 选词记忆 导入的词库 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理 导入词库"),
         page("智能联想", smart, SettingsRoutes.SmartPrediction, "中文联想 预测 个人学习"),
         page("语音转文本", smart, SettingsRoutes.SpeechToText, "语音 识别 麦克风 说话 听写 本地 语音输入 开关 语音在哪 语音输入在哪 怎么说话 排查日志"),
         page("剪贴板", system, SettingsRoutes.ClipboardPanel, "剪贴板 剪贴板面板 菜单 更多 设置 面板 验证码 短信 复制"),
@@ -165,13 +165,12 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("123 和 !@# 对调", qwertyPath, qwerty, "123 !@# 对调 互换 交换 位置 数字键 符号键 左边 底排 模式键"),
         SettingsSearchEntry("空格右侧句号键", qwertyPath, qwerty, "句号 空格 标点"),
         SettingsSearchEntry("单击 Shift 锁定大写", qwertyPath, qwerty, "Shift 大写锁定 锁定大写 一直大写 全大写 大写键 Caps Lock 大小写 单次大写 连点两下"),
-        // 输入 › 按键与手势（只留读屏打字、停留、连删、空格长按语音、选词记忆与自学习词库）
+        // 输入 › 按键与手势（第三十二版只剩读屏打字、空格长按语音时长、工具栏停留、删除连删；
+        // 选词记忆与自学习词库搬到智能 › 词库 › 语音自学习，条目在下面词库组）
         SettingsSearchEntry("读屏打字模式", gestures, gesturePage, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
         SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("空格长按语音时长", gestures, gesturePage, "空格 长按 语音 录音 时长 震动"),
-        SettingsSearchEntry("选词记忆", gestures, gesturePage, "选词记忆 自学习 自学习词库 导出词库 导入词库 候选学习 常用字 简拼 首字母 学习 记忆 调频 词频 排前面 用户词典"),
-        SettingsSearchEntry("自学习词库", gestures, gesturePage, "自学习词库 导出自学习词库 导入自学习词库 导出词库 导入词库 语音学习 错词正词 候选次数 单字", anchor = "自学习词库导出导入"),
         // 外观 › 候选词
         // 11-09 反馈：有人按「取消候选按钮」「关闭候选按钮」找，记不住「候选栏」在前。
         // 11-24 照效果图改名「显示 ‹ 取消键」「关联想用 ⊗」，原来的名字留作关键词；两个开关各管各的。
@@ -188,9 +187,27 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 智能 › 词库
         page("导入的词库", dictionary, SettingsRoutes.CellDictionaries, "分类词库 细胞词库 scel txt json 导入词库 本地导入 删除词库 导出词库 导出 QQ 百度 Gboard dctx 电脑版"),
         SettingsSearchEntry("分类词库英文候选", "$dictionary › 导入的词库", SettingsRoutes.CellDictionaries, "词库 英文 英文词 中文键盘 分类词库 细胞词库 英文候选"),
-        SettingsSearchEntry("我的短语", dictionary, SettingsRoutes.Dictionary, "自定义短语 短语 快捷短语 常用语 编码", anchor = null),
-        SettingsSearchEntry("查词", dictionary, SettingsRoutes.Dictionary, "方案词库 词库 词条 编码 查找 固定在第一 删除列表 已删除", anchor = null),
-        SettingsSearchEntry("删掉的候选", dictionary, SettingsRoutes.Dictionary, "删除列表 已删除 已删除的字词 删除的字 删除的词 删掉的字 屏蔽的候选 屏蔽 恢复 放回 查词删除 候选 删词 忘记", anchor = null),
+        // 词库五标签各落对标签（dictionary?tab=…）：我的短语/语音自学习/导入词库/删掉的候选/查词。
+        SettingsSearchEntry("我的短语", "$dictionary › 我的短语",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabPhrases), "自定义短语 短语 快捷短语 常用语 编码", anchor = null),
+        SettingsSearchEntry("语音自学习", "$dictionary › 语音自学习",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
+            "语音自学习 自学习 自学习词库 热词 纠错对 错词正词 四字 隔离", anchor = "自学习词库导出导入"),
+        SettingsSearchEntry("自学习词库", "$dictionary › 语音自学习",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
+            "自学习词库 导出自学习词库 导入自学习词库 导出词库 导入词库 语音学习 错词正词 候选次数 单字", anchor = "自学习词库导出导入"),
+        SettingsSearchEntry("选词记忆", "$dictionary › 语音自学习",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
+            "选词记忆 自学习 候选学习 打字排位 常用字 简拼 首字母 学习 记忆 调频 词频 排前面 用户词典"),
+        SettingsSearchEntry("导入词库", "$dictionary › 导入词库",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabImport),
+            "导入词库 分类词库 细胞词库 scel txt json 本地导入 删除词库 导出词库", anchor = null),
+        SettingsSearchEntry("查词", "$dictionary › 查词",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabLookup),
+            "方案词库 词库 词条 编码 查找 固定在第一 删除列表 已删除", anchor = null),
+        SettingsSearchEntry("删掉的候选", "$dictionary › 删掉的候选",
+            SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSuppressed),
+            "删除列表 已删除 已删除的字词 删除的字 删除的词 删掉的字 屏蔽的候选 屏蔽 恢复 放回 查词删除 候选 删词 忘记", anchor = null),
         SettingsSearchEntry("错词反馈", dictionary, SettingsRoutes.TypoReport, "错词 反馈错词 纠错记录 打错了 打错的句子 打错 报错 错句 打不出来 首选不对 删了重打 上传 反馈 改进 自动记下", anchor = null),
         SettingsSearchEntry("自动记录错词", "$dictionary › 错词反馈", SettingsRoutes.TypoReport, "自动记录输入错误 打错 记录 自动记录 错句 反馈 上传 关闭记录"),
         // 智能 › 智能联想

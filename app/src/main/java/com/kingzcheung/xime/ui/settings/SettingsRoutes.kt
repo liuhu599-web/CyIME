@@ -23,6 +23,13 @@ object SettingsRoutes {
     const val Performance = "performance"
     const val LayoutDisplay = "layout_display"
     const val Dictionary = "dictionary"
+    /** 词库页标签参数值（dictionary?tab=…）：顺序我的短语/语音自学习/导入词库/删掉的候选/查词。 */
+    const val DictionaryTabPhrases = "phrases"
+    const val DictionaryTabSelfLearn = "self_learn"
+    const val DictionaryTabImport = "import"
+    const val DictionaryTabSuppressed = "suppressed"
+    const val DictionaryTabLookup = "lookup"
+    fun dictionary(tab: String): String = "$Dictionary?tab=$tab"
     const val DictContribute = "dict_contribute"
     const val TypoReport = "typo_report"
     const val CellDictionaries = "cell_dictionaries"

@@ -42,15 +42,22 @@ class XimeApplication : Application(), ImageLoaderFactory {
     companion object {
         private const val TAG = "XimeApplication"
 
-        /** 第31版首开诊断：ensureUnlockedInitialized 同步段耗时，FirstShowTiming 一并记。 */
+        /** 第31版首开诊断：ensureUnlockedInitialized 同步段耗时（第32版起首帧后任务不计），FirstShowTiming 一并记。 */
         @Volatile var unlockedInitMs: Long = -1L
+
+        /** 第32版首开诊断：进程启动→Application.onCreate 入口的毫秒数，FirstShowTiming 一并记。 */
+        @Volatile var procToAppMs: Long = -1L
     }
-    
+
     private val applicationScope = CoroutineScope(Dispatchers.IO)
     private var unlockedInitialized = false
     private var cancelDirectBootUnlock: (() -> Unit)? = null
-    
+
+    /** 设置页首帧放行 app 门的钩子只挂一次（键盘首帧也会放行，见 FirstFrameGate）。 */
+    private val activityFrameHooked = java.util.concurrent.atomic.AtomicBoolean(false)
+
     override fun onCreate() {
+        procToAppMs = android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()
         super.onCreate()
 
         FileLogger.fileHeader = com.kingzcheung.xime.platform.AndroidPlatform.diagnosticHeader(
@@ -91,7 +98,26 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 com.kingzcheung.xime.service.CpuUsageLog.onActivityStopped(activity.javaClass.name)
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
-            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) {
+                // 第32版首开分级：设置页第一帧画完放行 Application 后台初始化（app 门）。
+                // OnDraw 在绘制遍历开始时回调，再 post 一下等主线程把这一帧画完才放行，
+                // 后台活不与首帧绘制抢主线程。只挂一次；这个 Activity 没画就销毁时
+                // 键盘首帧仍会放行 app 门，不会永久堵住。
+                if (com.kingzcheung.xime.service.FirstFrameGate.app.isReleased) return
+                val decor = activity.window?.decorView ?: return
+                if (!activityFrameHooked.compareAndSet(false, true)) return
+                decor.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                    private var posted = false
+                    override fun onDraw() {
+                        if (posted) return
+                        posted = true
+                        decor.post {
+                            runCatching { decor.viewTreeObserver.removeOnDrawListener(this) }
+                            com.kingzcheung.xime.service.FirstFrameGate.app.release("activity-first-frame")
+                        }
+                    }
+                })
+            }
             override fun onActivityPaused(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
@@ -118,79 +144,110 @@ class XimeApplication : Application(), ImageLoaderFactory {
         cancelDirectBootUnlock?.invoke()
         cancelDirectBootUnlock = null
 
+        // 第32版首开分级：同步段只留首帧前必须就绪的——日志（崩溃也要记）、
+        // 无痕版本重置（首帧读到的无痕状态必须是对的）、崩溃录制监听、
+        // 设备默认配置（首装原子快照，必须先于其它首装 prefs 写入者，见
+        // DeviceDefaults.initialize 注释，挪不动）、外观 prefs、字体目录登记、
+        // 插件配置工厂登记。其余全部绑 app 首帧门（设置页或键盘任一首帧画完
+        // 再启动），不再进程起来就立即 launch 与首帧组合绘制抢 CPU。
         FileLogger.init(this)
         SettingsPreferences.initializeIncognitoForVersion(this, BuildConfig.VERSION_CODE)
-        // 上次为什么结束（被划掉、被清理、崩溃）写进日志，见 LastProcessExit。问系统要走一次跨进程调用，放后台。
-        if (com.kingzcheung.xime.platform.AndroidPlatform.processExitReasons) applicationScope.launch {
-            com.kingzcheung.xime.platform.LastProcessExit.log(this@XimeApplication)
-        }
-        applicationScope.launch {
-            com.kingzcheung.xime.platform.ImeEnableRecovery.recordAndCheck(this@XimeApplication)
-            com.kingzcheung.xime.platform.ImeEnableRecovery.publishRestoreShortcut(this@XimeApplication)
-        }
         com.kingzcheung.xime.feedback.Feedbacks.init(this)
-        // 先于任何下载、导入和词库准备列出上次中断的残留，后台删除。
-        com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this, applicationScope)
         com.kingzcheung.xime.model.DeviceDefaults.initialize(this)
-        // 第31版首开分级：模型目录缓存读盘推迟到 IO 线程，不堵键盘首帧；
-        // 模型管理页打开时读的是同一份缓存，晚几百毫秒补上无感知。
-        applicationScope.launch {
-            runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this@XimeApplication) }
-        }
-        com.kingzcheung.xime.settings.LanguagePreferences.initialize(this)
-        com.kingzcheung.xime.update.AppUpdater.init(this)
-        com.kingzcheung.xime.ui.theme.VisualStyles.current = SettingsPreferences.getVisualStyle(this)
-        com.kingzcheung.xime.ui.theme.KeyShapes.current = SettingsPreferences.getKeyShape(this)
-        com.kingzcheung.xime.ui.theme.IconAppearance.reload(this)
-        // 第31版首开分级：桌面图标同步与键盘首帧无关，推迟 IO 线程。
-        applicationScope.launch {
-            try {
-                com.kingzcheung.xime.ui.theme.LauncherIcons.apply(this@XimeApplication, com.kingzcheung.xime.ui.theme.IconAppearance.effective)
-            } catch (e: RuntimeException) {
-                // A launcher failure must not prevent typing. The explicit settings action reports it too.
-                FileLogger.e(TAG, "Unable to synchronize launcher icon", e)
-            }
-        }
+        // 外观 prefs 合并成一次读取：同一份 kime_settings 只开一次句柄，
+        // 视觉风格/键形/图标外观一次读齐（以前三处各开一次、图标还重读一遍
+        // 视觉风格）。首帧主题靠这几个值，必须同步。
+        val appearancePrefs = SettingsPreferences.getPrefsPublic(this)
+        val visualStyleId = appearancePrefs.getString(SettingsPreferences.KEY_VISUAL_STYLE, null)
+        com.kingzcheung.xime.ui.theme.VisualStyles.current =
+            com.kingzcheung.xime.ui.theme.VisualStyle.forKeyboard(
+                com.kingzcheung.xime.ui.theme.VisualStyle.fromId(visualStyleId))
+        com.kingzcheung.xime.ui.theme.KeyShapes.current =
+            com.kingzcheung.xime.ui.theme.KeyShape.fromId(
+                appearancePrefs.getString(SettingsPreferences.KEY_KEY_SHAPE, null))
+        com.kingzcheung.xime.ui.theme.IconAppearance.reload(appearancePrefs, visualStyleId)
         AppFonts.initialize(this)
 
-        val isDebug = BuildConfig.DEBUG
         PluginManager.configStoreFactory =
             PluginManager.PluginConfigStoreFactory { app, pluginId ->
                 PluginConfigStoreImpl(app, pluginId)
             }
         // 第二十七版纵深防御：不再注入 ws/http/sse/crypto/quickSend/剪贴板/离线翻译 HostApi 工厂。
         // 插件本就不加载（生命周期早返回）；即使那层被误改，Lua 也拿不到网络和剪贴板全文接口。
-        // PluginManager.initialize 保留：多处未判 isInitialized 直接查已装列表，不初始化会崩。
-        PluginManager.initialize(this) {
-            // 第二十六版插件/字幕已删：不安装、不加载插件。
-            // 日语不再是插件（12-14，和别的语言一样在「语言与方案」开关）：装着的日语插件收掉一次，日语开关和词库不动。
-            com.kingzcheung.xime.settings.JapanesePlugin.retireOnce(this@XimeApplication)
-            com.kingzcheung.xime.transcribe.TranscribePlugin.sync(this@XimeApplication)
-        }
-        
-        // 第31版首开分级：WindowsDevices/ExtensionManager 与键盘首帧无关，推迟 IO 线程。
-        // PluginManager.initialize 保留同步（多处未判 isInitialized 直接查已装列表，不初始化会崩）。
-        applicationScope.launch {
-            com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this@XimeApplication)
-            ExtensionManager.initialize(this@XimeApplication)
-        }
 
-        // 第31版首开分级：xime.yaml 配色与默认主题解析（66KB YAML 冷解析）推迟 IO 线程。
+        val gate = com.kingzcheung.xime.service.FirstFrameGate.app
+        // PluginManager.initialize 首帧后同步执行（构造注册表对象，onSetup 本就异步）：
+        // 首帧组合里查已装列表的入口已在 PluginManager 内补判空，未初始化返回空表不崩；
+        // 放行后、用户能点任何东西之前就初始化完，installerManager 等强依赖入口照常可用。
+        gate.runAfterFirstFrame {
+            PluginManager.initialize(this) {
+                // 第二十六版插件/字幕已删：不安装、不加载插件。
+                // 日语不再是插件（12-14，和别的语言一样在「语言与方案」开关）：装着的日语插件收掉一次，日语开关和词库不动。
+                com.kingzcheung.xime.settings.JapanesePlugin.retireOnce(this@XimeApplication)
+                com.kingzcheung.xime.transcribe.TranscribePlugin.sync(this@XimeApplication)
+            }
+        }
+        // 模型运行时（内存压力回调登记）：首帧前没有模型加载，晚登记无影响。
+        gate.runAfterFirstFrame { ModelRuntime.attach(this) }
+        // 语言默认集补写（commit 同步落盘）、语音本地迁移标记、更新器安装来源
+        // 查询（PackageManager IPC）：都不影响首帧，首帧后 IO 线程逐项做，
+        // 一项失败不拖累其它项。语言读取端对未补写的默认集有兜底（enabled()）。
+        gate.runAfterFirstFrame {
+            applicationScope.launch {
+                runCatching { com.kingzcheung.xime.settings.LanguagePreferences.initialize(this@XimeApplication) }
+                runCatching { SettingsPreferences.migrateSttUseLocalOnce(this@XimeApplication) }
+                runCatching { com.kingzcheung.xime.update.AppUpdater.init(this@XimeApplication) }
+            }
+        }
+        // 残留清理的目录列举以前在主线程同步做；现在首帧后 IO 线程列举，
+        // 仍排在默认模型下载之前（同一协程顺序执行），保持「先列残留再下载」。
+        // 模型目录缓存读盘也在下载前补上（模型管理页读同一份缓存）。
+        gate.runAfterFirstFrame {
+            applicationScope.launch {
+                com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this@XimeApplication, applicationScope)
+                runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this@XimeApplication) }
+                com.kingzcheung.xime.model.DefaultModelInstaller.start(this@XimeApplication)
+            }
+        }
+        // xime.yaml 配色与默认主题解析（66KB YAML 冷解析）+ 桌面图标同步：
         // 首帧先用内置默认主题缓存（themesCache 是 Compose 状态，解析完自动重组刷新）；
-        // 用户自选主题存 prefs 不受影响，只有没选过主题时默认主题晚几百毫秒补上。
-        applicationScope.launch {
-            KeyboardThemes.initFromConfig(this@XimeApplication)
-            SettingsPreferences.defaultKeyboardTheme = KeysConfigHelper.loadDefaultThemeId(this@XimeApplication)
-            SettingsPreferences.defaultDarkMode = KeysConfigHelper.loadDefaultDarkMode(this@XimeApplication)
-            SettingsPreferences.applyForkThemeDefaults(this@XimeApplication)
+        // 用户自选主题存 prefs 不受影响，只有没选过主题时默认主题晚一帧补上。
+        gate.runAfterFirstFrame {
+            applicationScope.launch {
+                KeyboardThemes.initFromConfig(this@XimeApplication)
+                SettingsPreferences.defaultKeyboardTheme = KeysConfigHelper.loadDefaultThemeId(this@XimeApplication)
+                SettingsPreferences.defaultDarkMode = KeysConfigHelper.loadDefaultDarkMode(this@XimeApplication)
+                SettingsPreferences.applyForkThemeDefaults(this@XimeApplication)
+                try {
+                    com.kingzcheung.xime.ui.theme.LauncherIcons.apply(this@XimeApplication, com.kingzcheung.xime.ui.theme.IconAppearance.effective)
+                } catch (e: RuntimeException) {
+                    // A launcher failure must not prevent typing. The explicit settings action reports it too.
+                    FileLogger.e(TAG, "Unable to synchronize launcher icon", e)
+                }
+            }
         }
-        SettingsPreferences.migrateSttUseLocalOnce(this)
-
-        // 初始化模型运行时（内存管理 + 生命周期）
-        ModelRuntime.attach(this)
-
-        com.kingzcheung.xime.model.DefaultModelInstaller.start(this)
-        preInitializeRimeEngine()
+        // WindowsDevices/ExtensionManager 与首帧无关。ExtensionManager 依赖
+        // PluginManager 已初始化：上面 PluginManager 任务在门队列里排在前面、
+        // 同步执行完才轮到这里 launch，顺序有保证。
+        gate.runAfterFirstFrame {
+            applicationScope.launch {
+                com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this@XimeApplication)
+                ExtensionManager.initialize(this@XimeApplication)
+            }
+        }
+        // 诊断类：上次为什么结束（问系统走跨进程调用）、输入法启用恢复检查。
+        gate.runAfterFirstFrame {
+            applicationScope.launch {
+                if (com.kingzcheung.xime.platform.AndroidPlatform.processExitReasons) {
+                    com.kingzcheung.xime.platform.LastProcessExit.log(this@XimeApplication)
+                }
+                com.kingzcheung.xime.platform.ImeEnableRecovery.recordAndCheck(this@XimeApplication)
+                com.kingzcheung.xime.platform.ImeEnableRecovery.publishRestoreShortcut(this@XimeApplication)
+            }
+        }
+        // Rime 预部署也等首帧：键盘先出（部署遮罩在），部署随后在 IO 线程跑；
+        // 与服务 initRimeEngine 的部署由 preparationMutex 串行限并发，不重复编译。
+        gate.runAfterFirstFrame { preInitializeRimeEngine() }
         unlockedInitMs = android.os.SystemClock.uptimeMillis() - initT0
     }
     

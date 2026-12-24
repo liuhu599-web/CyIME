@@ -1018,137 +1018,284 @@ class EditorCursorTest {
         assertEquals("未能跳到开头", documentBoundaryAnnouncement(false, secret = false, atBoundary = false, edgeChar = null))
     }
 
-    @Test fun `line start probe finds the logical line first character`() {
-        assertEquals(LineStartProbe("a", false), lineStartProbe("one\nabcd", reachedDocumentStart = false, afterActive = "ef"))
-        assertEquals(LineStartProbe("a", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = "abcd"))
-        assertEquals(LineStartProbe("", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = "\nxyz"))
-        assertEquals(LineStartProbe("", false), lineStartProbe("one\n", reachedDocumentStart = false, afterActive = ""))
-        assertEquals(LineStartProbe("a", true), lineStartProbe("abcd", reachedDocumentStart = true, afterActive = ""))
-        assertEquals(LineStartProbe("x", true), lineStartProbe("", reachedDocumentStart = true, afterActive = "xyz"))
-        assertEquals(LineStartProbe("", true), lineStartProbe("", reachedDocumentStart = true, afterActive = ""))
-        assertEquals(LineStartProbe(" ", false), lineStartProbe("one\n ab", reachedDocumentStart = false, afterActive = ""))
-        assertEquals(LineStartProbe("a", false), lineStartProbe("one\r\nab", reachedDocumentStart = false, afterActive = ""))
-        // 软折行段落首字在探到的范围外：不猜。
-        assertEquals(LineStartProbe(null, null), lineStartProbe("abcd", reachedDocumentStart = false, afterActive = "ef"))
-        assertEquals(LineStartProbe(null, null), lineStartProbe(null, reachedDocumentStart = false, afterActive = "ef"))
-        assertEquals(false, atLastLineProbe("ab\ncd", reachedDocumentEnd = false))
-        assertEquals(true, atLastLineProbe("abcd", reachedDocumentEnd = true))
-        assertEquals(null, atLastLineProbe("abcd", reachedDocumentEnd = false))
-        assertEquals(null, atLastLineProbe(null, reachedDocumentEnd = true))
+    // 第三十二版编辑面板上下键：外部框同步逻辑行 setSelection、念落点整行，
+    // 不再 DPAD 复探补偿；读不到文字或 setSelection 被拒才一次 DPAD 后备。
+    @Test fun `edit panel vertical moves by logical line synchronously and returns whole landing line`() {
+        val up = editor(6, text = "one\nabcd\nlast")
+        val upResult = EditorCursor().moveEditPanelVertical(up, -1)
+        assertEquals(6 to 6, upResult.before)
+        assertEquals(2 to 2, upResult.after)
+        assertEquals(true, upResult.changed)
+        assertEquals(VerticalRoute.LOGICAL, upResult.route)
+        assertEquals("one", upResult.lineText)
+        verify(up).setSelection(2, 2)
+        verify(up, never()).sendKeyEvent(any())
+
+        val down = editor(6, text = "one\nabcd\nlast")
+        val downResult = EditorCursor().moveEditPanelVertical(down, 1)
+        assertEquals(11 to 11, downResult.after)
+        assertEquals("last", downResult.lineText)
+        assertEquals("last", verticalMoveAnnouncement(1, secret = false, downResult))
+        verify(down).setSelection(11, 11)
+        verify(down, never()).sendKeyEvent(any())
     }
 
-    private fun vertical(
-        direction: Int = -1,
-        selecting: Boolean = false,
-        secret: Boolean = false,
+    @Test fun `edit panel vertical selecting keeps anchor in both directions`() {
+        val forward = editor(6, text = "one\nabcd\nlast", normalized = true)
+        val forwardCursor = EditorCursor()
+        forwardCursor.beginSelection(forward)
+        val downResult = forwardCursor.moveEditPanelVertical(forward, 1, selecting = true)
+        assertEquals(6 to 11, downResult.after)
+        assertEquals("last", downResult.lineText)
+        assertEquals(6 to 11, forwardCursor.selectionAnchorActive())
+        verify(forward).setSelection(6, 11)
+        verify(forward, never()).sendKeyEvent(any())
+
+        // 活动端在锚点左边也直接带锚点设选区，不折叠、不发 Shift+DPAD 等回报。
+        val reverse = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
+        val reverseCursor = EditorCursor()
+        reverseCursor.beginSelection(reverse)
+        reverseCursor.move(reverse, -1, selecting = true)
+        clearInvocations(reverse)
+        val upResult = reverseCursor.moveEditPanelVertical(reverse, -1, selecting = true)
+        assertEquals(1 to 6, upResult.after)
+        assertEquals("one", upResult.lineText)
+        assertEquals(6 to 1, reverseCursor.selectionAnchorActive())
+        verify(reverse).setSelection(1, 6)
+        verify(reverse, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical collapses an existing selection to the direction end first`() {
+        val up = editor(4, 9, text = "one\nabcd\nlast")
+        val upResult = EditorCursor().moveEditPanelVertical(up, -1)
+        assertEquals(4 to 4, upResult.after)
+        assertEquals(true, upResult.changed)
+        assertEquals("abcd", upResult.lineText)
+        verify(up).setSelection(4, 4)
+        verify(up, never()).sendKeyEvent(any())
+
+        val down = editor(4, 9, text = "one\nabcd\nlast")
+        val downResult = EditorCursor().moveEditPanelVertical(down, 1)
+        assertEquals(9 to 9, downResult.after)
+        assertEquals("last", downResult.lineText)
+        verify(down).setSelection(9, 9)
+        verify(down, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical announces empty line and document edges without dpad`() {
+        val empty = editor(1, text = "one\n\nlast")
+        val emptyResult = EditorCursor().moveEditPanelVertical(empty, 1)
+        assertEquals(4 to 4, emptyResult.after)
+        assertEquals("", emptyResult.lineText)
+        assertEquals("空行", verticalMoveAnnouncement(1, secret = false, emptyResult))
+        verify(empty, never()).sendKeyEvent(any())
+
+        val first = editor(0, text = "one\nabcd\nlast")
+        val firstResult = EditorCursor().moveEditPanelVertical(first, -1)
+        assertEquals(false, firstResult.changed)
+        assertEquals(VerticalRoute.EDGE, firstResult.route)
+        assertEquals("已到文首，one", verticalMoveAnnouncement(-1, secret = false, firstResult))
+        verify(first, never()).setSelection(any(), any())
+        verify(first, never()).sendKeyEvent(any())
+
+        val last = editor(13, text = "one\nabcd\nlast")
+        val lastResult = EditorCursor().moveEditPanelVertical(last, 1)
+        assertEquals(false, lastResult.changed)
+        assertEquals(VerticalRoute.EDGE, lastResult.route)
+        assertEquals("已到文末，last", verticalMoveAnnouncement(1, secret = false, lastResult))
+        verify(last, never()).setSelection(any(), any())
+        verify(last, never()).sendKeyEvent(any())
+
+        // 第一行里按上到文首、最后一行里按下到文末，念明文首/文末加整行。
+        val toStart = EditorCursor().moveEditPanelVertical(editor(2, text = "one\nabcd"), -1)
+        assertEquals(0 to 0, toStart.after)
+        assertEquals("文首，one", verticalMoveAnnouncement(-1, secret = false, toStart))
+        val toEnd = EditorCursor().moveEditPanelVertical(editor(11, text = "one\nabcd\nlast"), 1)
+        assertEquals(13 to 13, toEnd.after)
+        assertEquals("文末，last", verticalMoveAnnouncement(1, secret = false, toEnd))
+    }
+
+    @Test fun `edit panel vertical expands a partial window before computing the logical line`() {
+        val full = "0123\nabcdefghij\nlast"
+        val up = partialEditor(full, position = 10, windowStart = 8, windowEnd = 13, partialEndOffset = 1)
+        val upResult = EditorCursor().moveEditPanelVertical(up, -1)
+        assertEquals(4 to 4, upResult.after)
+        assertEquals("0123", upResult.lineText)
+        verify(up).setSelection(4, 4)
+        verify(up, never()).sendKeyEvent(any())
+
+        val down = partialEditor(full, position = 10, windowStart = 8, windowEnd = 13, partialEndOffset = 1)
+        val downResult = EditorCursor().moveEditPanelVertical(down, 1)
+        assertEquals(20 to 20, downResult.after)
+        assertEquals("last", downResult.lineText)
+        assertEquals("文末，last", verticalMoveAnnouncement(1, secret = false, downResult))
+        verify(down).setSelection(20, 20)
+        verify(down, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical internal editor follows visual lines and never sends dpad`() {
+        val ic = editor(6, text = "abcdefghij")
+        val cursor = EditorCursor()
+        val upResult = cursor.moveEditPanelVertical(ic, -1, lines = fourPerLine)
+        assertEquals(2 to 2, upResult.after)
+        assertEquals(VerticalRoute.VISUAL, upResult.route)
+        verify(ic).setSelection(2, 2)
+        val downResult = cursor.moveEditPanelVertical(ic, 1, selecting = true, lines = fourPerLine)
+        assertEquals(2 to 6, downResult.after)
+        assertEquals(VerticalRoute.VISUAL, downResult.route)
+        verify(ic, never()).sendKeyEvent(any())
+
+        // 内部框 setSelection 被拒也不发 DPAD（会被系统丢掉），直接报失败。
+        val refused = editor(6, text = "abcdefghij")
+        doReturn(false).whenever(refused).setSelection(any(), any())
+        val refusedResult = EditorCursor().moveEditPanelVertical(refused, -1, lines = fourPerLine)
+        assertEquals(VerticalRoute.FAILED, refusedResult.route)
+        assertEquals(false, refusedResult.changed)
+        assertEquals("未能向上移动", verticalMoveAnnouncement(-1, secret = false, refusedResult))
+        verify(refused, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical unreadable text sends one dpad fallback with real timestamps`() {
+        val ic = mock<InputConnection>()
+        whenever(ic.getTextBeforeCursor(1, 0)).thenReturn("x")
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        val times = mutableListOf<Pair<Long, Long>>()
+        lateinit var result: VerticalMoveResult
+        org.mockito.Mockito.mockStatic(
+            android.os.SystemClock::class.java,
+            org.mockito.stubbing.Answer { call ->
+                if (call.method.name == "uptimeMillis") 123_456L
+                else org.mockito.Answers.RETURNS_DEFAULTS.answer(call)
+            },
+        ).use {
+            mockConstruction(KeyEvent::class.java) { _, construction ->
+                val args = construction.arguments()
+                times += (args[0] as Long) to (args[1] as Long)
+            }.use {
+                result = EditorCursor().moveEditPanelVertical(ic, -1)
+            }
+        }
+        assertEquals(VerticalRoute.DPAD_FALLBACK, result.route)
+        assertEquals(null, result.changed)
+        assertEquals(true, result.accepted)
+        assertEquals(null, result.after)
+        assertEquals("上一行", verticalMoveAnnouncement(-1, secret = false, result))
+        // 只发一次按下/抬起，时间戳是真实 uptime 不是 0。
+        verify(ic, times(2)).sendKeyEvent(any())
+        assertEquals(listOf(123_456L to 123_456L, 123_456L to 123_456L), times)
+    }
+
+    @Test fun `edit panel vertical selecting fallback holds shift and refused fallback is not silent`() {
+        val selecting = mock<InputConnection>()
+        whenever(selecting.getTextAfterCursor(1, 0)).thenReturn("x")
+        doReturn(true).whenever(selecting).sendKeyEvent(any())
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        assertEquals(
+            listOf(
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, shift),
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, shift),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN, shift),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0),
+            ),
+            keyEvents {
+                val result = EditorCursor().moveEditPanelVertical(selecting, 1, selecting = true)
+                assertEquals(VerticalRoute.DPAD_FALLBACK, result.route)
+                assertEquals("下一行", verticalMoveAnnouncement(1, secret = false, result))
+            },
+        )
+        verify(selecting, times(4)).sendKeyEvent(any())
+
+        val refused = mock<InputConnection>()
+        whenever(refused.getTextAfterCursor(1, 0)).thenReturn("x")
+        val refusedResult = EditorCursor().moveEditPanelVertical(refused, 1)
+        assertEquals(VerticalRoute.DPAD_FALLBACK, refusedResult.route)
+        assertEquals(false, refusedResult.changed)
+        assertEquals(false, refusedResult.accepted)
+        assertEquals("未能向下移动", verticalMoveAnnouncement(1, secret = false, refusedResult))
+        verify(refused, times(2)).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical refused setSelection sends exactly one dpad fallback`() {
+        val ic = editor(6, text = "one\nabcd\nlast")
+        doReturn(false).whenever(ic).setSelection(any(), any())
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        val result = EditorCursor().moveEditPanelVertical(ic, 1)
+        assertEquals(VerticalRoute.DPAD_FALLBACK, result.route)
+        assertEquals(null, result.changed)
+        assertEquals("下一行", verticalMoveAnnouncement(1, secret = false, result))
+        verify(ic).setSelection(11, 11)
+        verify(ic, times(2)).sendKeyEvent(any())
+    }
+
+    @Test fun `edit panel vertical unreadable at document edge sends no dpad`() {
+        val first = mock<InputConnection>()
+        whenever(first.getTextBeforeCursor(1, 0)).thenReturn("")
+        val firstResult = EditorCursor().moveEditPanelVertical(first, -1)
+        assertEquals(VerticalRoute.EDGE, firstResult.route)
+        assertEquals("已到文首", verticalMoveAnnouncement(-1, secret = false, firstResult))
+        verify(first, never()).sendKeyEvent(any())
+
+        val last = mock<InputConnection>()
+        whenever(last.getTextAfterCursor(1, 0)).thenReturn("")
+        val lastResult = EditorCursor().moveEditPanelVertical(last, 1)
+        assertEquals(VerticalRoute.EDGE, lastResult.route)
+        assertEquals("已到文末", verticalMoveAnnouncement(1, secret = false, lastResult))
+        verify(last, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `current vertical line returns the whole landing line for long press release`() {
+        val ic = editor(6, text = "one\nabcd\nlast")
+        val snapshot = EditorCursor().currentVerticalLine(ic, 1)
+        assertEquals("abcd", snapshot?.lineText)
+        assertEquals(false, snapshot?.atDocumentStart)
+        assertEquals(false, snapshot?.atDocumentEnd)
+        verify(ic, never()).sendKeyEvent(any())
+    }
+
+    private fun verticalResult(
         changed: Boolean? = true,
         accepted: Boolean = true,
-        firstChar: String? = "甲",
-        atFirst: Boolean? = false,
-        atLast: Boolean? = false,
-        segment: String? = null,
-    ): String = verticalMoveAnnouncement(
-        VerticalAnnounceInput(direction, selecting, secret, changed, accepted, firstChar, atFirst, atLast, segment),
-    )
+        lineText: String? = "甲乙丙",
+        atStart: Boolean? = false,
+        atEnd: Boolean? = false,
+        route: VerticalRoute = VerticalRoute.LOGICAL,
+    ) = VerticalMoveResult(null, null, changed, route, accepted, lineText, atStart, atEnd)
 
-    @Test fun `vertical announcement speaks only the landing line first character`() {
-        assertEquals("甲", vertical())
-        assertEquals("空格", vertical(firstChar = " "))
-        assertEquals("空行", vertical(firstChar = ""))
-        assertEquals("上一行", vertical(firstChar = null))
-        assertEquals("下一行", vertical(direction = 1, firstChar = null))
-        // 密码框只念上一行/下一行，不念字。
-        assertEquals("上一行", vertical(secret = true))
-        assertEquals("下一行", vertical(direction = 1, secret = true))
-    }
-
-    @Test fun `vertical announcement never stays silent when nothing moved`() {
-        assertEquals("第一行，甲", vertical(changed = false, atFirst = true))
-        assertEquals("最后一行，空行", vertical(direction = 1, changed = false, firstChar = "", atLast = true))
-        assertEquals("第一行", vertical(changed = false, secret = true, atFirst = true))
-        assertEquals("未能向上移动", vertical(changed = false, atFirst = false))
-        assertEquals("未能向下移动", vertical(direction = 1, changed = false, atLast = false))
-        // 没动、是不是边行探不到：按意图念，不静默也不误报失败。
-        assertEquals("第一行，甲", vertical(changed = false, atFirst = null))
-        assertEquals("最后一行", vertical(direction = 1, changed = false, firstChar = null, atLast = null))
-    }
-
-    @Test fun `vertical announcement falls back by intent when probing fails`() {
-        assertEquals("甲", vertical(changed = null))
-        assertEquals("上一行", vertical(changed = null, firstChar = null))
-        assertEquals("未能向上移动", vertical(changed = null, accepted = false, firstChar = null, atFirst = false))
-        assertEquals("第一行", vertical(changed = null, accepted = false, firstChar = null, atFirst = null))
-        assertEquals("下一行", vertical(direction = 1, changed = null, secret = true, firstChar = null))
-    }
-
-    @Test fun `selecting vertical announcement prefers the changed segment but speaks when unchanged`() {
-        assertEquals("甲乙，已选中", vertical(selecting = true, segment = "甲乙，已选中"))
-        assertEquals("第一行，甲", vertical(selecting = true, changed = false, atFirst = true))
-        assertEquals("未能向下移动", vertical(direction = 1, selecting = true, changed = false, atLast = false))
-        assertEquals("甲", vertical(selecting = true, changed = true, segment = null))
-    }
-    // 第三十一版：宿主吞第一次 DPAD 时复探补偿——先补发一次，再没变逻辑行兜底。
-    private fun compensation(
-        hostDpad: Boolean = true,
-        changed: Boolean? = false,
-        pendingAnchorUnmoved: Boolean = false,
-        atEdge: Boolean? = false,
-        sameSession: Boolean = true,
-        generationCurrent: Boolean = true,
-        stage: Int = 0,
-        collapseOnly: Boolean = false,
-        fullDelayReprobe: Boolean = true,
-    ): VerticalCompensation = verticalCompensation(
-        VerticalCompensationInput(
-            hostDpad, changed, pendingAnchorUnmoved, atEdge,
-            sameSession, generationCurrent, stage, collapseOnly, fullDelayReprobe,
-        ),
-    )
-
-    @Test fun `vertical compensation resends once then falls back to logical line`() {
-        assertEquals(VerticalCompensation.RESEND_DPAD, compensation(stage = 0))
-        assertEquals(VerticalCompensation.LOGICAL_FALLBACK, compensation(stage = 1))
-        // 兜底之后不再补，免得宿主其实已处理时多走行。
-        assertEquals(VerticalCompensation.NONE, compensation(stage = 2))
-    }
-
-    @Test fun `vertical compensation never fires when moved unknown or at document edge`() {
-        assertEquals(VerticalCompensation.NONE, compensation(changed = true))
-        // 探不到动没动就不补：补错了就是多走一行。
-        assertEquals(VerticalCompensation.NONE, compensation(changed = null))
-        assertEquals(VerticalCompensation.NONE, compensation(atEdge = true))
-        assertEquals(VerticalCompensation.NONE, compensation(atEdge = null))
-        // 内部框/单行框自己 setSelection，没有吞键这回事，不补发方向键。
-        assertEquals(VerticalCompensation.NONE, compensation(hostDpad = false))
-        // 非选择模式已有选区时这一步只折叠、没发 DPAD，不按吞键补偿。
-        assertEquals(VerticalCompensation.NONE, compensation(collapseOnly = true))
-    }
-
-    @Test fun `vertical compensation requires same session and current generation`() {
-        assertEquals(VerticalCompensation.NONE, compensation(sameSession = false))
-        // 长按连发每步换代次：旧步复探时已有新上下动作，不许再补行重复走。
-        assertEquals(VerticalCompensation.NONE, compensation(generationCurrent = false))
-        assertEquals(VerticalCompensation.NONE, compensation(stage = 1, generationCurrent = false))
-        // 选区回报触发的提前复探不补偿：首发可能还在宿主路上，补发会叠成两行。
-        assertEquals(VerticalCompensation.NONE, compensation(fullDelayReprobe = false))
+    @Test fun `vertical announcement speaks whole line empty blank secret and failure`() {
+        assertEquals("甲乙丙", verticalMoveAnnouncement(-1, secret = false, verticalResult()))
+        assertEquals("空行", verticalMoveAnnouncement(1, secret = false, verticalResult(lineText = "")))
+        assertEquals("空格，空格", verticalMoveAnnouncement(1, secret = false, verticalResult(lineText = "  ")))
+        // 密码框不念整行，只念方向；文首文末仍念明。
+        assertEquals("上一行", verticalMoveAnnouncement(-1, secret = true, verticalResult()))
         assertEquals(
-            VerticalCompensation.NONE,
-            compensation(changed = true, pendingAnchorUnmoved = true, fullDelayReprobe = false),
+            "已到文首",
+            verticalMoveAnnouncement(
+                -1, secret = true,
+                verticalResult(changed = false, accepted = false, atStart = true, route = VerticalRoute.EDGE),
+            ),
         )
-    }
-
-    @Test fun `vertical compensation treats unmoved collapsed selection as not moved`() {
-        // 选择活动端在锚点左边：选区折叠等回报，偏移看着变了，活动端其实一步没走。
+        // DPAD 后备落点未知念上一行/下一行；确认没动念未能移动，带当前行也不静默。
         assertEquals(
-            VerticalCompensation.RESEND_DPAD,
-            compensation(changed = true, pendingAnchorUnmoved = true, stage = 0),
+            "下一行",
+            verticalMoveAnnouncement(
+                1, secret = false,
+                verticalResult(changed = null, lineText = null, route = VerticalRoute.DPAD_FALLBACK),
+            ),
         )
         assertEquals(
-            VerticalCompensation.LOGICAL_FALLBACK,
-            compensation(changed = true, pendingAnchorUnmoved = true, stage = 1),
+            "未能向下移动",
+            verticalMoveAnnouncement(
+                1, secret = false,
+                verticalResult(changed = false, accepted = false, lineText = null, route = VerticalRoute.FAILED),
+            ),
         )
-        // 折叠位置真变了（宿主动了）不走这条：pendingAnchorUnmoved 为 false 且 changed 为 true。
-        assertEquals(VerticalCompensation.NONE, compensation(changed = true, pendingAnchorUnmoved = false))
+        assertEquals(
+            "未能向上移动，甲乙丙",
+            verticalMoveAnnouncement(
+                -1, secret = false,
+                verticalResult(changed = false, accepted = false, route = VerticalRoute.FAILED),
+            ),
+        )
     }
 
     @Test fun `vertical action parsing strips source suffix and keeps base action`() {
@@ -1164,6 +1311,15 @@ class EditorCursorTest {
             VerticalEditAction("arrow_down", 1, false, VerticalMoveSource.REPEAT, 3),
             parseVerticalAction("arrow_down@repeat:3"),
         )
+        // 长按松手带最后一步序号，控制器只念最终整行、不移动。
+        assertEquals(
+            VerticalEditAction("arrow_down", 1, false, VerticalMoveSource.LONG_END, 3),
+            parseVerticalAction("arrow_down@long_end:3"),
+        )
+        assertEquals(
+            VerticalEditAction("select_arrow_up", -1, true, VerticalMoveSource.LONG_END, 0),
+            parseVerticalAction("select_arrow_up@long_end:0"),
+        )
         // 没带来源的旧调用照常是上下动作，来源不明。
         assertEquals(
             VerticalEditAction("arrow_up", -1, false, VerticalMoveSource.UNKNOWN, 0),
@@ -1172,98 +1328,16 @@ class EditorCursorTest {
         // 后缀写坏不丢动作，只记来源不明。
         assertEquals(VerticalMoveSource.UNKNOWN, parseVerticalAction("arrow_up@repeat:x")?.source)
         assertEquals(VerticalMoveSource.UNKNOWN, parseVerticalAction("arrow_up@repeat:0")?.source)
+        assertEquals(VerticalMoveSource.UNKNOWN, parseVerticalAction("arrow_up@long_end:x")?.source)
         // 不是上下动作不解析，左右键与删除不受影响。
         assertEquals(null, parseVerticalAction("arrow_left@lift"))
         assertEquals(null, parseVerticalAction("delete"))
         assertEquals(null, parseVerticalAction("select_all"))
     }
 
-    @Test fun `resent vertical key keeps pending anchor and unshifted direction`() {
-        val ic = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
-        doReturn(true).whenever(ic).sendKeyEvent(any())
-        val cursor = EditorCursor()
-        cursor.beginSelection(ic)
-        cursor.move(ic, -1, true)
-        // 首发：折叠到活动端 5、发不带 Shift 的 DPAD_UP，等宿主回报接回锚点 6。
-        assertEquals(true, cursor.moveLine(ic, -1, selecting = true, multiLine = true))
-        verify(ic).setSelection(5, 5)
-        assertEquals(5, cursor.pendingAnchorFromOffset())
-        clearInvocations(ic)
-        // 宿主吞了首发：补发同一方向键，仍不带 Shift，锚点等待状态保留。
-        assertEquals(
-            listOf(
-                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP, 0),
-                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP, 0),
-            ),
-            keyEvents { assertEquals(true, cursor.resendVerticalHostKey(ic, -1, selecting = true)) },
-        )
-        verify(ic, never()).setSelection(any(), any())
-        assertEquals(5, cursor.pendingAnchorFromOffset())
-        // 补发后宿主动了：回报新位置接回锚点。
-        cursor.observeSelection(ic, 1, 1)
-        verify(ic).setSelection(1, 6)
-    }
-
-    @Test fun `logical fallback moves by paragraph and keeps selection anchor`() {
-        val ic = editor(6, text = "one\nabcd\nlast")
-        val cursor = EditorCursor()
-        cursor.beginSelection(ic)
-        // 活动端 6 在第二段第 2 列，逻辑行兜底到第一段第 2 列（偏移 2），锚点 6 不变。
-        assertEquals(true, cursor.fallbackVerticalLogical(ic, -1, selecting = true))
-        verify(ic).setSelection(2, 6)
-        assertEquals(6 to 2, cursor.selectionAnchorActive())
-        // 非选择模式兜底直接落到逻辑行对应列。
-        val plain = editor(6, text = "one\nabcd\nlast")
-        assertEquals(true, EditorCursor().fallbackVerticalLogical(plain, 1, selecting = false))
-        verify(plain).setSelection(11, 11)
-    }
-
-    @Test fun `logical fallback restores anchor after collapsed pending selection`() {
-        val ic = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
-        doReturn(true).whenever(ic).sendKeyEvent(any())
-        val cursor = EditorCursor()
-        cursor.beginSelection(ic)
-        cursor.move(ic, -1, true)
-        cursor.moveLine(ic, -1, selecting = true, multiLine = true)
-        verify(ic).setSelection(5, 5)
-        clearInvocations(ic)
-        // 首发补发都被吞：兜底先把锚点 6 接回来，活动端 5 按逻辑行到偏移 1，选区 1..6 不丢。
-        assertEquals(true, cursor.fallbackVerticalLogical(ic, -1, selecting = true))
-        verify(ic).setSelection(1, 6)
-        assertEquals(6 to 1, cursor.selectionAnchorActive())
-        assertEquals(null, cursor.pendingAnchorFromOffset())
-    }
-
-    @Test fun `resent vertical key never leaves the text at document edges`() {
-        val first = editor(0, text = "one\nabcd")
-        val last = editor(8, text = "one\nabcd")
-        val cursor = EditorCursor()
-        assertEquals(false, cursor.resendVerticalHostKey(first, -1, selecting = false))
-        assertEquals(false, cursor.resendVerticalHostKey(last, 1, selecting = false))
-        verify(first, never()).sendKeyEvent(any())
-        verify(last, never()).sendKeyEvent(any())
-    }
-
-    @Test fun `host direction key pair carries real uptime timestamps`() {
-        val ic = editor(6, text = "one\nabcd\nlast")
-        doReturn(true).whenever(ic).sendKeyEvent(any())
-        val times = mutableListOf<Pair<Long, Long>>()
-        org.mockito.Mockito.mockStatic(
-            android.os.SystemClock::class.java,
-            org.mockito.stubbing.Answer { call ->
-                if (call.method.name == "uptimeMillis") 123_456L
-                else org.mockito.Answers.RETURNS_DEFAULTS.answer(call)
-            },
-        ).use {
-            mockConstruction(KeyEvent::class.java) { _, construction ->
-                val args = construction.arguments()
-                times += (args[0] as Long) to (args[1] as Long)
-            }.use {
-                assertEquals(true, EditorCursor().moveLine(ic, -1, multiLine = true))
-            }
-        }
-        // down/up 两事件都带真实 uptime，不再是会被宿主丢掉的 0 时间戳。
-        assertEquals(listOf(123_456L to 123_456L, 123_456L to 123_456L), times)
+    @Test fun `screen reader long press first fire is unified at six hundred milliseconds`() {
+        // 第三十二版删编辑上下键 400ms 特殊首发，四方向与删除统一 600ms。
+        assertEquals(600L, com.kingzcheung.xime.ui.keyboard.SR_LONG_PRESS_INITIAL_MS)
     }
 
 }

@@ -30,10 +30,21 @@ object IconAppearance {
 
     fun reload(context: Context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
+        reload(prefs, prefs.getString(SettingsPreferences.KEY_VISUAL_STYLE, null))
+    }
+
+    /**
+     * 第32版首开 prefs 合并：Application 同步段已开好同一份 prefs、读过视觉风格，
+     * 直接传进来一次读齐，不再重复开句柄、重读视觉风格。
+     * [visualStyleId] 为存的视觉风格 id（没存过为 null），语义与旧 reload 一致：
+     * 图标样式没存过时跟随键盘视觉风格（经 forKeyboard 归一后的 id）。
+     */
+    fun reload(prefs: android.content.SharedPreferences, visualStyleId: String?) {
         linked = prefs.getBoolean(KEY_LINKED, true)
         framed = prefs.getBoolean(KEY_FRAMED, true)
         followTheme = prefs.getBoolean(KEY_FOLLOW_THEME, false)
-        selected = VisualStyle.fromId(prefs.getString(KEY_STYLE, SettingsPreferences.getVisualStyle(context).id))
+        selected = VisualStyle.fromId(
+            prefs.getString(KEY_STYLE, VisualStyle.forKeyboard(VisualStyle.fromId(visualStyleId)).id))
     }
 
     fun setKeyboardStyle(context: Context, style: VisualStyle) {

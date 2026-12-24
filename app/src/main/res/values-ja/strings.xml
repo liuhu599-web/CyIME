@@ -37,7 +37,7 @@
     <string name="item_key_effect_summary">キー音とバイブレーション</string>
     <string name="section_smart">スマート</string>
     <string name="item_dictionary_title">辞書</string>
-    <string name="item_dictionary_summary">マイフレーズ、取り込んだ辞書、削除した候補、単語の検索</string>
+    <string name="item_dictionary_summary">マイフレーズ、音声自己学習、取り込んだ辞書、削除した候補、単語の検索</string>
     <string name="item_prediction_title">スマート予測</string>
     <string name="item_prediction_summary">中国語の予測、英単語の補完と次の単語の予測</string>
     <string name="item_speech_title">音声入力</string>

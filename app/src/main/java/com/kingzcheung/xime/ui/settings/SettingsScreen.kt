@@ -204,12 +204,16 @@ fun SettingsScreen(
                 onNavigateToPluginSettings = {}, // 第二十七版插件设置页已删
             )
         }
-        composable(SettingsRoutes.Dictionary) {
+        // 词库页带 tab 参数（dictionary?tab=self_learn 等）：深链/内部跳转落对应标签，
+        // 不带参数照旧进「我的短语」。标签值见 SettingsRoutes.DictionaryTab* 与 dictionaryTabIndex。
+        composable("${SettingsRoutes.Dictionary}?tab={tab}",
+            arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
             DictionarySettingsContent(
                 onBack = { navController.popBackStack() },
                 onCellDictionaries = { navController.navigate(SettingsRoutes.CellDictionaries) },
                 onContribute = { navController.navigate(SettingsRoutes.DictContribute) },
-                onTypoReport = { navController.navigate(SettingsRoutes.TypoReport) }
+                onTypoReport = { navController.navigate(SettingsRoutes.TypoReport) },
+                initialTab = dictionaryTabIndex(entry.arguments?.getString("tab")),
             )
         }
         composable(SettingsRoutes.DictContribute) {

@@ -37,7 +37,7 @@
     <string name="item_key_effect_summary">Key sounds and vibration</string>
     <string name="section_smart">Smart</string>
     <string name="item_dictionary_title">Dictionaries</string>
-    <string name="item_dictionary_summary">My phrases, imported dictionaries, removed candidates, word lookup</string>
+    <string name="item_dictionary_summary">My phrases, voice self-learning, imported dictionaries, removed candidates, word lookup</string>
     <string name="item_prediction_title">Smart prediction</string>
     <string name="item_prediction_summary">Chinese predictions, English completions and next-word suggestions</string>
     <string name="item_speech_title">Voice to text</string>

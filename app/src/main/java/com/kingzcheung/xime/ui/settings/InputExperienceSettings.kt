@@ -1,10 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
@@ -14,7 +10,6 @@ import androidx.compose.ui.platform.testTag
 import com.kingzcheung.xime.ui.keyboard.normalizeHandwritingPause
 import com.kingzcheung.xime.ui.keyboard.normalizeSymbolLongPressSeconds
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.ui.keyboard.FormulaDelimiter
@@ -22,20 +17,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
-import com.kingzcheung.xime.settings.SettingsPreferences
 
 // Groups of [InputExperienceSettings]; the 布局与显示 sub-pages each show some of them.
 /**
@@ -260,266 +247,8 @@ internal fun InputExperienceSettings(
                     settings.srDeleteRepeatMs) {
                     settings = settings.copy(srDeleteRepeatMs = it); settings.save(context)
                 }
-                // 选词记忆（自学习）默认开：选过的字词下次同拼音排前面（Rime 用户词典调频）。
-                // 它就是「智能联想 › 无痕 › 锁定词序」的反面，同一个开关两处显示；无痕开着时仍不学习。
-                var selfLearning by remember { mutableStateOf(!SettingsPreferences.isLockWordOrder(context)) }
-                Row(Modifier.settingsSearchAnchor("选词记忆", bleed = 16.dp, bleedVertical = 6.dp)
-                    .fillMaxWidth()
-                    .toggleable(value = selfLearning, role = Role.Switch) {
-                        selfLearning = it
-                        SettingsPreferences.setLockWordOrder(context, !it)
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("选词记忆（自学习）", style = MaterialTheme.typography.titleSmall)
-                        Text("选过的字词下次同拼音排前面；无痕模式开着时不学习", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = selfLearning, onCheckedChange = null)
-                }
-
-                // 自学习词库导出/导入：一行一个词的文本文件，用久了可以给别人用，别人导入同样生效。
-                var lexiconStatus by remember { mutableStateOf("") }
-                // 第二十一版：导入替换可选（默认替换，干净词库导入不再被旧污染合并回来）、
-                // 删除自学习词库、新建空词库重新学习。没词库时不显示删除（没可删对象）。
-                var lexiconReplace by remember { mutableStateOf(true) }
-                var lexiconConfirmDelete by remember { mutableStateOf(false) }
-                // 第三十版四字门槛：存量不足四字的对与词隔离（不应用、不作热词、不导出），
-                // 数量单独记，置顶提示并可一键删除；总条数含隔离项，免得只剩隔离项时没删除入口。
-                var lexiconIsolated by remember { mutableStateOf(
-                    com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context)) }
-                var lexiconCount by remember { mutableStateOf(
-                    com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
-                    com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
-                    com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context) +
-                    com.kingzcheung.xime.service.CandidateLearning.counts(context).size) }
-                val lexiconView = LocalView.current
-                var lexiconEditText by remember { mutableStateOf<String?>(null) }
-                fun announceLexicon(msg: String) { lexiconStatus = msg; lexiconView.announceForAccessibility(msg) }
-                fun refreshLexiconCount() {
-                    lexiconIsolated = com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context)
-                    lexiconCount = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
-                        com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
-                        lexiconIsolated +
-                        com.kingzcheung.xime.service.CandidateLearning.counts(context).size
-                }
-                val lexiconExport = rememberLauncherForActivityResult(
-                    ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-                    if (uri != null) {
-                        val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
-                        val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
-                        runCatching {
-                            context.contentResolver.openOutputStream(uri)?.use {
-                                val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
-                                it.write((com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
-                                    cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n"))
-                                    .toByteArray(Charsets.UTF_8))
-                            }
-                        }.onSuccess { lexiconStatus = "自学习词库已导出，共 ${words.size} 个词、${pairs.size} 对错词正词" }
-                            .onFailure { lexiconStatus = "导出失败：${it.message}" }
-                    }
-                }
-                val lexiconImport = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocument()) { uri ->
-                    if (uri != null) {
-                        runCatching {
-                            val text = context.contentResolver.openInputStream(uri)?.use {
-                                it.readBytes().toString(Charsets.UTF_8)
-                            }.orEmpty()
-                            val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
-                            val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
-                            val cand = com.kingzcheung.xime.service.CandidateLearning.parseImport(text)
-                            val importable = words.isNotEmpty() || pairs.isNotEmpty() || cand.isNotEmpty()
-                            if (lexiconReplace && importable) {
-                                com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, words, pairs)
-                                com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, cand)
-                            } else if (importable) {
-                                pairs.forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
-                                com.kingzcheung.xime.service.CandidateLearning.importCounts(context, cand)
-                                com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
-                            }
-                            // 文件里只有不足四个字等不符合规则的项时什么都没导入、旧词库没动，
-                            // 提示不能说已替换/已合并。
-                            words.size to importable
-                        }.onSuccess { (count, importable) ->
-                            lexiconStatus = if (!importable)
-                                "导入文件里没有符合四字以上规则的词条，旧词库未改动"
-                            else "自学习词库已导入 $count 个词" +
-                                if (lexiconReplace) "，已替换旧词库" else "，已合并到旧词库"
-                            refreshLexiconCount()
-                        }
-                            .onFailure { lexiconStatus = "导入失败：${it.message}" }
-                    }
-                }
-                Column(Modifier.settingsSearchAnchor("自学习词库导出导入", bleed = 16.dp, bleedVertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("自学习词库", style = MaterialTheme.typography.titleSmall)
-                    Text("语音改错学到的词都在这里，一行一个词的文本文件，可以导出给别人，别人导入同样能用。$lexiconStatus",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (lexiconIsolated > 0) {
-                        Text("有 $lexiconIsolated 条旧记录不符合四字以上自学习规则，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = {
-                            val removed = com.kingzcheung.xime.service.VoiceSelfLearn.deleteIsolated(context)
-                            refreshLexiconCount()
-                            announceLexicon("已删除 $removed 条隔离的旧记录")
-                        }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                            Text("删除隔离的旧记录（$lexiconIsolated 条）") }
-                    }
-                    Row(Modifier.fillMaxWidth().toggleable(value = lexiconReplace, role = Role.Switch) {
-                        lexiconReplace = it
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("导入时替换旧词库", style = MaterialTheme.typography.titleSmall)
-                            Text("开着导入干净词库会清掉旧的污染词；关掉是合并", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = lexiconReplace, onCheckedChange = null)
-                    }
-                    Button(onClick = { lexiconExport.launch("离线输入法-自学习词库.txt") },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导出自学习词库") }
-                    Button(onClick = { lexiconImport.launch(arrayOf("text/plain", "*/*")) },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导入自学习词库") }
-                    if (lexiconCount > 0) {
-                        Button(onClick = {
-                            if (!lexiconConfirmDelete) {
-                                lexiconConfirmDelete = true
-                                announceLexicon("再点一次确认删除全部自学习词库")
-                            } else {
-                                com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
-                                com.kingzcheung.xime.service.CandidateLearning.clear(context)
-                                lexiconConfirmDelete = false
-                                announceLexicon("自学习词库已删除")
-                                refreshLexiconCount()
-                            }
-                        }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                            Text(if (lexiconConfirmDelete) "确认删除自学习词库" else "删除自学习词库")
-                        }
-                    }
-                    // 第二十三版编辑现有词库：打开就是全部词条，一行一个，光标挪到错行删掉改掉，保存生效。
-                    Button(onClick = {
-                        val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
-                        val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
-                        val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
-                        lexiconEditText = com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
-                            cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n")
-                        announceLexicon("已打开自学习词库编辑，语音纠错和候选记录分开列，每行有删除按钮，删完点保存词库")
-                    }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("编辑现有词库") }
-                    Button(onClick = {
-                        // 第二十三版：新建必须有反应——先确认再清、清完朗读；本来就是空的也朗读说明。
-                        if (lexiconCount == 0) {
-                            announceLexicon("词库已经是空的，之后改错和选词会自动学习")
-                        } else if (!lexiconConfirmDelete) {
-                            lexiconConfirmDelete = true
-                            announceLexicon("新建学习词库会清空现有 $lexiconCount 条，再点一次确认新建")
-                        } else {
-                            com.kingzcheung.xime.service.VoiceSelfLearn.clearAll(context)
-                            com.kingzcheung.xime.service.CandidateLearning.clear(context)
-                            lexiconConfirmDelete = false
-                            refreshLexiconCount()
-                            announceLexicon("已新建空学习词库，之后改错和选词重新学习")
-                        }
-                    }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("新建学习词库") }
-                    lexiconEditText?.let { initial ->
-                        // 第二十四版词库编辑分开列：语音纠错（错词→正词、学到的词）与候选记录分两组，
-                        // 每行一个删除按钮，读屏逐行滑到就能删，不用在文本框里挪光标找行。
-                        var editWords by remember(initial) { mutableStateOf(
-                            com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)) }
-                        var editPairs by remember(initial) { mutableStateOf(
-                            com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)) }
-                        var editCand by remember(initial) { mutableStateOf(
-                            com.kingzcheung.xime.service.CandidateLearning.counts(context).entries
-                                .sortedByDescending { it.value }
-                                .map { Triple(it.key.first, it.key.second, it.value) }) }
-                        AlertDialog(onDismissRequest = { lexiconEditText = null },
-                            title = { Text("编辑自学习词库") },
-                            text = {
-                                LazyColumn(Modifier.fillMaxWidth().height(420.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (lexiconIsolated > 0) item {
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("有 $lexiconIsolated 条旧记录不符合四字以上自学习规则，已隔离不再使用，也不会导出。",
-                                                style = MaterialTheme.typography.bodySmall)
-                                            Button(onClick = {
-                                                val removed = com.kingzcheung.xime.service.VoiceSelfLearn
-                                                    .deleteIsolated(context)
-                                                // 不从文件重读编辑列表：删隔离只删隔离项本身、
-                                                // 不联动删四字以上热词，列表里的词不受影响；
-                                                // 重读会把用户还没保存的删除改动复活回来。
-                                                refreshLexiconCount()
-                                                announceLexicon("已删除 $removed 条隔离的旧记录")
-                                            }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                                                Text("删除隔离的旧记录（$lexiconIsolated 条）") }
-                                        }
-                                    }
-                                    item { Text("语音纠错：错词→正词（${editPairs.size} 对）",
-                                        style = MaterialTheme.typography.titleSmall) }
-                                    if (editPairs.isEmpty()) item { Text("没有错词正词对",
-                                        style = MaterialTheme.typography.bodySmall) }
-                                    items(editPairs) { pair ->
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${pair.first}→${pair.second}", Modifier.weight(1f))
-                                            Button(onClick = {
-                                                editPairs = editPairs - pair
-                                                announceLexicon("已删除错词正词对 ${pair.first}到${pair.second}，保存后生效")
-                                            }, modifier = Modifier.semantics {
-                                                contentDescription = "删除错词正词对 ${pair.first}到${pair.second}" }) {
-                                                Text("删除") }
-                                        }
-                                    }
-                                    item { Text("学到的词（${editWords.size} 个）",
-                                        style = MaterialTheme.typography.titleSmall) }
-                                    if (editWords.isEmpty()) item { Text("没有学到的词",
-                                        style = MaterialTheme.typography.bodySmall) }
-                                    items(editWords) { word ->
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(word, Modifier.weight(1f))
-                                            Button(onClick = {
-                                                editWords = editWords - word
-                                                announceLexicon("已删除词 $word，保存后生效")
-                                            }, modifier = Modifier.semantics {
-                                                contentDescription = "删除词 $word" }) { Text("删除") }
-                                        }
-                                    }
-                                    item { Text("候选记录：拼音 词 次数（${editCand.size} 条，只管打字排位）",
-                                        style = MaterialTheme.typography.titleSmall) }
-                                    if (editCand.isEmpty()) item { Text("没有候选记录",
-                                        style = MaterialTheme.typography.bodySmall) }
-                                    items(editCand) { cand ->
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${cand.first} ${cand.second} ${cand.third}次", Modifier.weight(1f))
-                                            Button(onClick = {
-                                                editCand = editCand - cand
-                                                announceLexicon("已删除候选记录 ${cand.second}，保存后生效")
-                                            }, modifier = Modifier.semantics {
-                                                contentDescription = "删除候选记录 ${cand.first} ${cand.second}" }) {
-                                                Text("删除") }
-                                        }
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                Button(onClick = {
-                                    // 删对联动：被删对的正词热词无其他对支撑时一并删；
-                                    // 隔离项不在编辑列表里，保存时保留等一键删除，不悄悄清。
-                                    val removedPairs = com.kingzcheung.xime.service.VoiceSelfLearn
-                                        .pairs(context).filter { it !in editPairs }
-                                    val keptWords = com.kingzcheung.xime.service.VoiceSelfLearn
-                                        .pruneUnsupportedHotwords(editWords, editPairs, removedPairs)
-                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(
-                                        context, keptWords, editPairs, preserveIsolated = true)
-                                    com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, editCand)
-                                    lexiconEditText = null
-                                    refreshLexiconCount()
-                                    announceLexicon("词库已保存，共 ${keptWords.size} 个词、${editPairs.size} 对错词正词、${editCand.size} 条候选记录")
-                                }) { Text("保存词库") }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { lexiconEditText = null }) { Text("取消") }
-                            })
-                    }
-                }
+                // 第三十二版：选词记忆与自学习词库搬到「智能 › 词库 › 语音自学习」标签
+                // （SelfLearnLexiconContent），这里只剩读屏打字、空格时长、工具栏停留、删除连删。
             }
             }
         }

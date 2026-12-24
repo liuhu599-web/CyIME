@@ -3,7 +3,7 @@ package com.kingzcheung.xime.platform
 import com.kingzcheung.xime.BuildConfig
 
 /**
- * 第31版名字版本统一：本应用对外叫「离线输入法」，版本 1.31.0 第31版，基于上游 CyIME 1.16.13。
+ * 第32版名字版本统一：本应用对外叫「离线输入法」，版本 1.32.0 第32版，基于上游 CyIME 1.16.13。
  *
  * 这里只放名字/版本/导出命名的常量与拼法，单测见 AppIdentityTest。
  * 注意：AndroidManifest 里的输入法服务与通知读取 label 必须写字面量（系统更新途中读不到资源时会退回类名），
@@ -34,7 +34,7 @@ object AppIdentity {
         name.startsWith(DIAGNOSTIC_LOG_PREFIX) && name.endsWith(".log")
 
     /**
-     * 日志头第一行：「离线输入法 1.31.0 第31版 (20261639) | 机型」。
+     * 日志头第一行：「离线输入法 1.32.0 第32版 (20261640) | 机型」。
      * 分享出去的日志一眼看出是哪一版、什么手机。
      */
     fun logHeaderLine(
@@ -44,7 +44,7 @@ object AppIdentity {
         versionCode: Int = BuildConfig.VERSION_CODE,
     ): String = "$NAME $versionName 第${edition}版 ($versionCode) | $deviceLabel"
 
-    /** 关于页第二行：「第31版·版本1.31.0 (20261639)」。 */
+    /** 关于页第二行：「第32版·版本1.32.0 (20261640)」。 */
     fun aboutVersionLine(
         versionName: String = BuildConfig.VERSION_NAME,
         edition: Int = BuildConfig.SR_EDITION,

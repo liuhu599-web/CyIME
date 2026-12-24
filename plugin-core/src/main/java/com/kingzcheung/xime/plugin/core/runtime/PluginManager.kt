@@ -83,8 +83,11 @@ object PluginManager {
     private val _loadedPluginsFlow = MutableStateFlow<Map<String, LoadedPluginInfo>>(emptyMap())
     private val _pluginInstancesFlow = MutableStateFlow<Map<String, IPluginEntryClass>>(emptyMap())
 
+    // 第32版首开分级：initialize 推迟到首帧后，未初始化时查状态不能抛。
+    // 常驻一份流，initialize 时同步更新，awaitInitialization 首帧前调用也能等到。
+    private val _initStateFlow = MutableStateFlow(InitState.NOT_INITIALIZED)
     val initStateFlow: StateFlow<InitState>
-        get() = requireContext().initState
+        get() = _initStateFlow
 
     val loadedPluginsFlow: StateFlow<Map<String, LoadedPluginInfo>>
         get() = _loadedPluginsFlow
@@ -95,6 +98,8 @@ object PluginManager {
     val isInitialized: Boolean
         get() = frameworkContext?.initState?.value == InitState.INITIALIZED
 
+    // 强依赖入口（导入/卸载插件等用户动作才走）：initialize 在首帧画完后同步执行，
+    // 用户能点到这些入口之前必然已初始化；首帧前没人该调它，调了仍抛错暴露问题。
     val installerManager: com.kingzcheung.xime.plugin.core.runtime.installer.InstallerManager
         get() = requireContext().installerManager
 
@@ -120,9 +125,11 @@ object PluginManager {
         frameworkContext = PluginFrameworkContext(context)
         
         requireContext().initState.value = InitState.INITIALIZING
+        _initStateFlow.value = InitState.INITIALIZING
 
         requireContext().initializeLifecycleManager()
         requireContext().initState.value = InitState.INITIALIZED
+        _initStateFlow.value = InitState.INITIALIZED
         Log.d(TAG, "Framework initialized")
 
         managerScope.launch {
@@ -150,12 +157,15 @@ object PluginManager {
     }
 
     suspend fun launchPlugin(pluginId: String): Boolean {
+        // 首帧前 initialize 还没跑（第32版）：插件本就停用，直接报没启动不崩。
+        if (frameworkContext == null) return false
         val result = requireContext().lifecycleManager.launchPlugin(pluginId)
         updateFlows()
         return result
     }
 
     suspend fun unloadPlugin(pluginId: String) {
+        if (frameworkContext == null) return
         requireContext().lifecycleManager.unloadPlugin(pluginId)
         updateFlows()
     }
@@ -165,10 +175,11 @@ object PluginManager {
      * 没在运行的不动，等启用时再加载。
      */
     suspend fun reloadIfRunning(pluginId: String) {
-        if (requireContext().loadedPlugins.containsKey(pluginId)) launchPlugin(pluginId)
+        if (frameworkContext?.loadedPlugins?.containsKey(pluginId) == true) launchPlugin(pluginId)
     }
 
     suspend fun loadEnabledPlugins(): Int {
+        if (frameworkContext == null) return 0
         Log.d(TAG, "loadEnabledPlugins called")
         val result = requireContext().lifecycleManager.loadEnabledPlugins()
         updateFlows()
@@ -180,20 +191,23 @@ object PluginManager {
     fun openForSettings(pluginId: String): IPluginEntryClass? =
         runCatching { requireContext().lifecycleManager.openForSettings(pluginId) }.getOrNull()
 
+    // 以下查询在首帧组合/工具栏刷新里就会被调用，而 initialize 第32版起推迟到
+    // 首帧后：未初始化一律返回空，不抛 IllegalStateException（以前靠 Application
+    // 同步初始化兜底，多处调用方没判 isInitialized）。
     fun getPluginInstance(pluginId: String): IPluginEntryClass? {
-        return requireContext().pluginInstances[pluginId]
+        return frameworkContext?.pluginInstances?.get(pluginId)
     }
 
     fun getPluginInfo(pluginId: String): LoadedPluginInfo? {
-        return requireContext().loadedPlugins[pluginId]
+        return frameworkContext?.loadedPlugins?.get(pluginId)
     }
 
     fun getAllPluginInstances(): Map<String, IPluginEntryClass> {
-        return requireContext().pluginInstances.toMap()
+        return frameworkContext?.pluginInstances?.toMap() ?: emptyMap()
     }
 
     fun getAllInstallPlugins(): List<PluginInfo> {
-        return requireContext().xmlManager.getAllPlugins()
+        return frameworkContext?.xmlManager?.getAllPlugins() ?: emptyList()
     }
 
     /**
@@ -215,7 +229,8 @@ object PluginManager {
 
     /** 判断插件是否兼容当前主应用版本（宿主侧读取自身版本）。 */
     fun isPluginHostCompatible(plugin: PluginInfo): Boolean {
-        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(requireContext().application)
+        val context = frameworkContext ?: return false
+        val hostVersion = com.kingzcheung.xime.plugin.core.util.VersionUtil.getHostVersionName(context.application)
         return com.kingzcheung.xime.plugin.core.util.VersionUtil.isHostSupported(
             hostVersion ?: "", plugin.minHostVersion, plugin.maxHostVersion
         )
@@ -266,7 +281,7 @@ object PluginManager {
 
     suspend fun installPluginsFromAssetsForDebug(assetsDir: String = "plugins"): Int {
         Log.d(TAG, "installPluginsFromAssetsForDebug: $assetsDir")
-        val context = requireContext().application
+        val context = frameworkContext?.application ?: return 0
         var installedCount = 0
 
         try {

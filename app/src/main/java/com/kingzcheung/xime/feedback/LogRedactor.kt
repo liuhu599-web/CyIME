@@ -8,6 +8,11 @@ package com.kingzcheung.xime.feedback
  *   引号里的内容换成「〔N〕」，再做 [contact]。
  * - 警告、错误（W/E）公开版一直在写、日志查看器能分享，只做 [contact]。
  * - [contact]：9 位以上连着的数字（电话、卡号、身份证）、邮箱、网址。
+ * - 白名单（第三十二版）：应用名「离线输入法」、「第N版」、「版本x.y.z」不脱敏；
+ *   日志头第一行（FileLogger 写的那行「离线输入法 1.32.0 第32版 (20261640) | 机型 | 厂商：…」）
+ *   整段保留，中文机型、厂商、系统编译号不被吃掉（仍过 [contact]，长数字/邮箱/网址照脱）。
+ *   白名单只护这几样：用户打的字照常脱敏，引号里的候选文字哪怕正好是应用名也照脱，
+ *   伪造的日志头（不在 FileLogger 行里）后面的文字照常脱敏。
  *
  * 接收端（feedback_report.py）按同样的规则再过一遍。规则改了两边一起改，测试用同一组例子。
  */
@@ -17,19 +22,48 @@ object LogRedactor {
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+""")
     private val URL = Regex("""(?i)\b(https?://|www\.)[^\s'"]+""")
     private val MARK = Regex("""[0-9]{1,5}(字|位数)?|网址|邮箱""")
+    /** 日志头第一行：应用名 版本号 第几版 (版本代码) | 机型…，到行尾都是设备信息。 */
+    private val LOG_HEADER = Regex("""离线输入法 \d+\.\d+\.\d+ 第\d+版 \(\d+\) \| [^\n]*""")
+    /** 随处白名单：应用名、第几版、版本号。 */
+    private val WHITELIST = Regex("""离线输入法|第\d+版|版本 ?\d+\.\d+\.\d+""")
 
     /** 按级别处理一行日志的正文（不含时间、标签）。 */
     fun line(level: Char, message: String): String =
         if (level == 'W' || level == 'E' || level == 'F') contact(message) else verbose(message)
 
     fun verbose(message: String): String {
-        val noText = foreignText(message)
+        val (shielded, kept) = shieldWhitelist(message)
+        val noText = foreignText(shielded)
         val noQuotes = QUOTED.replace(noText) { m ->
             val inner = m.groupValues[1].ifEmpty { m.groupValues[2] }
             val q = if (m.value.startsWith("'")) "'" else "\""
             if (inner.startsWith("〔") && inner.endsWith("〕")) m.value else "$q〔${inner.codePointCount(0, inner.length)}〕$q"
         }
-        return contact(noQuotes)
+        var out = contact(noQuotes)
+        // 占位符在引号里会被整段换掉（候选文字照脱），恢复时找不到就跳过。
+        kept.forEachIndexed { index, text -> out = out.replace("\u0001$index\u0002", text) }
+        return out
+    }
+
+    /**
+     * 把白名单片段换成控制字符占位符，脱敏完再换回来。日志头整段只认行首或
+     * FileLogger 标签后面的那一行（文件头就是这么写的），别处出现的同形文字
+     * 只护应用名/第几版/版本号，后面跟的用户文字照常脱敏。
+     */
+    private fun shieldWhitelist(message: String): Pair<String, List<String>> {
+        val kept = ArrayList<String>()
+        fun shield(text: String): String {
+            kept.add(text)
+            return "\u0001${kept.lastIndex}\u0002"
+        }
+        val header = LOG_HEADER.find(message)
+        val headerOk = header != null &&
+            message.substring(0, header.range.first).let { it.isEmpty() || it.contains("FileLogger:") }
+        val afterHeader = if (headerOk) {
+            // 整段设备信息保留，但长数字/邮箱/网址仍脱（系统编译号里混进号码也不能带出去）。
+            message.substring(0, header!!.range.first) + shield(contact(header.value))
+        } else message
+        return WHITELIST.replace(afterHeader) { shield(it.value) } to kept
     }
 
     fun contact(message: String): String {

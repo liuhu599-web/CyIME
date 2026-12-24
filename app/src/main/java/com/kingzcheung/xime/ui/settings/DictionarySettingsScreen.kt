@@ -38,7 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import com.kingzcheung.xime.ui.i18n.Text
@@ -70,10 +70,23 @@ import com.kingzcheung.xime.viewmodel.MAX_PHRASE_PLACE
 import com.kingzcheung.xime.viewmodel.phrasePlace
 
 /**
- * 词库：我的短语（打编码出固定短语）、导入词库（下载/导入、开关、删除）、删掉的候选（旧版本藏起来的词）、
- * 查词（一个词在内置词库、导入词库、我的短语里有没有，编码是什么）。四个标签同一种排法：顶部一个输入框，
- * 下面一行一条，连成和其他设置页一样的卡片（SettingsGroupRow），不放说明段落。短语对所有键盘通用。
+ * 词库五个标签（第三十二版顺序）：我的短语（打编码出固定短语）、语音自学习（自学习词库与
+ * 打字候选学习的选词记忆，见 [SelfLearnLexiconContent]）、导入词库（下载/导入、开关、删除）、
+ * 删掉的候选（旧版本藏起来的词）、查词（一个词在内置词库、导入词库、我的短语里有没有，编码是什么）。
+ * 标签行可横滚、保全名不截断，选中标签自动滚入可见处；深链 dictionary?tab=… 落对应标签
+ * （见 [dictionaryTabIndex]）。错词反馈一行在标签行下方常驻，不随标签切换消失。短语对所有键盘通用。
  */
+internal val DictionaryTabTitles = listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词")
+
+/** 路由 tab 参数 → 标签下标；认不出的（旧深链、空）落第一个「我的短语」，不落错标签。 */
+internal fun dictionaryTabIndex(tab: String?): Int = when (tab) {
+    SettingsRoutes.DictionaryTabPhrases, "my_phrases", "0" -> 0
+    SettingsRoutes.DictionaryTabSelfLearn, "voice_self_learn", "selflearn", "1" -> 1
+    SettingsRoutes.DictionaryTabImport, "cell_dictionaries", "2" -> 2
+    SettingsRoutes.DictionaryTabSuppressed, "deleted", "3" -> 3
+    SettingsRoutes.DictionaryTabLookup, "4" -> 4
+    else -> 0
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DictionarySettingsContent(
@@ -81,8 +94,14 @@ fun DictionarySettingsContent(
     @Suppress("UNUSED_PARAMETER") onCellDictionaries: () -> Unit = {},
     onContribute: () -> Unit = {},
     onTypoReport: () -> Unit = {},
+    initialTab: Int = 0,
 ) {
-    var selectedDictTab by remember { mutableIntStateOf(0) }
+    var selectedDictTab by remember { mutableIntStateOf(initialTab.coerceIn(DictionaryTabTitles.indices)) }
+    // 深链/内部跳转带 tab 参数进来时落对标签；用户自己切标签不被 initialTab 拉回去
+    // （initialTab 不变时这个 effect 不重跑）。
+    LaunchedEffect(initialTab) {
+        selectedDictTab = initialTab.coerceIn(DictionaryTabTitles.indices)
+    }
     val customPhraseVM: CustomPhraseViewModel = viewModel(key = "dict_custom_phrase")
     val customPhraseState by customPhraseVM.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { customPhraseVM.loadShared() }
@@ -116,15 +135,18 @@ fun DictionarySettingsContent(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            PrimaryTabRow(selectedTabIndex = selectedDictTab, containerColor = MaterialTheme.colorScheme.surface) {
-                listOf("我的短语", "导入词库", "删掉的候选", "查词").forEachIndexed { index, title ->
-                    // 四个标签平分一行，窄屏一格不到 90dp：文字标签自带左右各 16dp 留白，「删掉的候选」放不下
-                    // 被截成「删掉的候」（#352）。自己排内容，左右只留 4dp。
-                    Tab(selected = selectedDictTab == index, onClick = { selectedDictTab = index }) {
-                        Box(Modifier.height(48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            Text(title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
+            // 五个标签平分一行放不下全名（「删掉的候选」曾被截成「删掉的候」#352）：
+            // 可横滚标签行保全名，选中标签自动滚入可见处；Tab 语义（选中状态）由 Material Tab 给，
+            // 读屏摸到念全名加已选中/未选中。
+            PrimaryScrollableTabRow(selectedTabIndex = selectedDictTab,
+                containerColor = MaterialTheme.colorScheme.surface, edgePadding = 16.dp) {
+                DictionaryTabTitles.forEachIndexed { index, title ->
+                    Tab(selected = selectedDictTab == index, onClick = { selectedDictTab = index },
+                        modifier = Modifier.testTag("dictionary-tab-$index"),
+                        text = {
+                            Text(title, maxLines = 1, softWrap = false,
+                                style = MaterialTheme.typography.titleSmall)
+                        })
                 }
             }
             // 第三十一版删设置搜索框后，「错词反馈」补进词库页一行（标签页上方常驻），不靠搜索找。
@@ -138,9 +160,10 @@ fun DictionarySettingsContent(
                 )
             }
             when (selectedDictTab) {
-                1 -> CellDictionarySettingsContent(onBack = onBack, embedded = true)
-                2 -> T9SuppressionPanel()
-                3 -> DictionaryLookupPanel()
+                1 -> SelfLearnLexiconContent()
+                2 -> CellDictionarySettingsContent(onBack = onBack, embedded = true)
+                3 -> T9SuppressionPanel()
+                4 -> DictionaryLookupPanel()
                 else -> CustomPhraseTabContent(viewModel = customPhraseVM, uiState = customPhraseState)
             }
         }

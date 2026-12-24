@@ -112,6 +112,69 @@ class SettingsJumpIndexTest {
         assertTrue(screen.contains("onTypoReport = { navController.navigate(SettingsRoutes.TypoReport) }"))
     }
 
+    /** 第三十二版词库五标签：顺序、tab 参数落点、选词记忆/自学习词库搬到智能 › 词库 › 语音自学习。 */
+    @Test fun dictionaryTabsAndSelfLearnMovedUnderDictionary() {
+        assertEquals(listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词"), DictionaryTabTitles)
+        assertEquals(0, dictionaryTabIndex(SettingsRoutes.DictionaryTabPhrases))
+        assertEquals(1, dictionaryTabIndex(SettingsRoutes.DictionaryTabSelfLearn))
+        assertEquals(2, dictionaryTabIndex(SettingsRoutes.DictionaryTabImport))
+        assertEquals(3, dictionaryTabIndex(SettingsRoutes.DictionaryTabSuppressed))
+        assertEquals(4, dictionaryTabIndex(SettingsRoutes.DictionaryTabLookup))
+        assertEquals(0, dictionaryTabIndex(null))
+        assertEquals(0, dictionaryTabIndex("no_such_tab"))
+        // 五标签条目各落对标签，不再共用无参数词库路由落第一个标签。
+        entry("我的短语").let {
+            assertEquals("智能 › 词库 › 我的短语", it.path)
+            assertEquals("dictionary?tab=phrases", it.target)
+        }
+        entry("导入词库").let {
+            assertEquals("智能 › 词库 › 导入词库", it.path)
+            assertEquals("dictionary?tab=import", it.target)
+        }
+        entry("删掉的候选").let {
+            assertEquals("智能 › 词库 › 删掉的候选", it.path)
+            assertEquals("dictionary?tab=suppressed", it.target)
+        }
+        entry("查词").let {
+            assertEquals("智能 › 词库 › 查词", it.path)
+            assertEquals("dictionary?tab=lookup", it.target)
+        }
+        for (title in listOf("语音自学习", "自学习词库", "选词记忆")) entry(title).let {
+            assertEquals(title, "智能 › 词库 › 语音自学习", it.path)
+            assertEquals(title, "dictionary?tab=self_learn", it.target)
+        }
+        assertEquals("选词记忆", entry("选词记忆").anchor)
+        assertEquals("自学习词库导出导入", entry("自学习词库").anchor)
+        // 指路文案按新路径认得到对应标签。
+        assertEquals("dictionary?tab=self_learn", settingsJumpEntry("智能 › 词库 › 语音自学习")?.target)
+        assertEquals("dictionary?tab=lookup", settingsJumpEntry("词库 › 查词")?.target)
+        assertEquals("dictionary?tab=suppressed", settingsJumpEntry("词库 › 删掉的候选")?.target)
+        assertEquals("dictionary?tab=phrases", settingsJumpEntry("词库 › 我的短语")?.target)
+        // 按键与手势只剩读屏打字/空格时长/停留/连删：选词记忆与自学习词库入口不在那一页。
+        assertFalse(entry("按键与手势").keywords.contains("选词记忆"))
+        val gestures = source("InputExperienceSettings.kt")
+        assertFalse(gestures.contains("settingsSearchAnchor(\"选词记忆\""))
+        assertFalse(gestures.contains("自学习词库导出导入"))
+        for (kept in listOf("读屏打字模式", "空格长按语音时长", "工具栏停留时间", "删除键连删速度")) {
+            assertTrue(kept, gestures.contains(kept))
+        }
+        // 词库页可横滚标签行保全名，错词反馈常驻；自学习组件状态行/四字规则/删除沉底都在。
+        val dictionary = source("DictionarySettingsScreen.kt")
+        assertTrue(dictionary.contains("ScrollableTabRow"))
+        assertTrue(dictionary.contains("title = \"错词反馈\""))
+        val selfLearn = source("SelfLearnLexiconContent.kt")
+        for (kept in listOf("热词 ", "纠错对 ", "候选记录 ", "只学四个字以上的完整词和纠错对",
+            "打字候选学习", "只管打字候选排位", "导入时替换旧词库", "导出自学习词库",
+            "导入自学习词库", "编辑现有词库", "新建学习词库", "删除自学习词库")) {
+            assertTrue(kept, selfLearn.contains(kept))
+        }
+        // 已在词库页同一标签时指路只高亮不压栈，换标签才导航。
+        assertTrue(settingsPageMatches("dictionary?tab={tab}", { "self_learn" }, "dictionary?tab=self_learn"))
+        assertFalse(settingsPageMatches("dictionary?tab={tab}", { "self_learn" }, "dictionary?tab=lookup"))
+        // 删除沉底：语音组里删除按钮排在新建之后、是整组最后一个。
+        assertTrue(selfLearn.indexOf("删除自学习词库") > selfLearn.indexOf("新建学习词库"))
+    }
+
     /** 中文输出、拼音纠错、模糊音在「中文输入」页，英文输入单独一页；跳转表里去那一页、路径写对。 */
     @Test fun chineseAndEnglishInputItemsOpenTheirOwnPages() {
         val chinese = listOf("繁体输出", "生僻字", "日文汉字", "韩文汉字", "粤语字", "时间日期候选", "打符号名出符号", "化学式", "希腊字母",

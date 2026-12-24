@@ -37,7 +37,7 @@
     <string name="item_key_effect_summary">按鍵音效和震動回饋</string>
     <string name="section_smart">智慧</string>
     <string name="item_dictionary_title">詞庫</string>
-    <string name="item_dictionary_summary">我的短語、匯入的詞庫、刪掉的候選、查詞</string>
+    <string name="item_dictionary_summary">我的短語、語音自學習、匯入詞庫、刪掉的候選、查詞</string>
     <string name="item_prediction_title">智慧聯想</string>
     <string name="item_prediction_summary">中文聯想、英文補全和下一詞建議</string>
     <string name="item_speech_title">語音轉文字</string>

@@ -180,10 +180,10 @@ class SettingsStylePreviewTest {
     }
 
     /**
-     * 11-03「显示键盘…两边不能站满 应该做成浮动按钮」：按钮浮在列表上，列表铺到按钮两侧和下面；
-     * 滚到底时最后一项整个在按钮上方。
+     * 第三十二版删悬浮按钮：设置页没有「显示键盘」按钮/语义标签，列表末尾不再留 72dp 空白，
+     * 滚到底最后一项完整可见、贴近列表底边。
      */
-    @Test fun showKeyboardFloatsOverTheListAndTheLastSettingClearsIt() {
+    @Test fun noShowKeyboardButtonAndNo72dpBlankAtListEnd() {
         val app = rule.activity.application
         Settings.Secure.putString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD,
             app.packageName + "/com.kingzcheung.xime.service.XimeInputMethodService")
@@ -195,18 +195,19 @@ class SettingsStylePreviewTest {
                 LayoutDisplaySettingsContent(onBack = {}, initialPage = "gestures")
             }
         }
-        rule.onNodeWithText("显示键盘").assertIsDisplayed()
+        rule.onNodeWithText("显示键盘").assertDoesNotExist()
+        rule.onNodeWithTag("show-keyboard-button").assertDoesNotExist()
         val list = rule.onNode(hasScrollToIndexAction())
-        val button = rule.onNodeWithTag("show-keyboard-button").fetchSemanticsNode().boundsInRoot
         val listBounds = list.fetchSemanticsNode().boundsInRoot
-        // 列表一直铺到按钮下面，按钮两侧不是单独一栏。
-        assertTrue("列表底边 ${listBounds.bottom}，按钮底边 ${button.bottom}", listBounds.bottom > button.bottom)
-        assertTrue(button.width < listBounds.width * 0.6f)
-        save("gestures-floating-button")
+        save("gestures-no-floating-button")
         repeat(30) { list.performTouchInput { swipeUp() } }
         rule.waitForIdle()
         val last = rule.onNodeWithTag("settings-search-anchor:按键技巧入口").fetchSemanticsNode().boundsInRoot
-        assertTrue("最后一项底边 ${last.bottom}，按钮上沿 ${button.top}", last.bottom <= button.top)
+        assertTrue("最后一项底边 ${last.bottom}，列表底边 ${listBounds.bottom}", last.bottom <= listBounds.bottom)
+        // mdpi 下 1dp=1px：末项与列表底边之间没有旧按钮留下的 72dp 空白。
+        assertTrue("末项下方空白 ${listBounds.bottom - last.bottom}px，不该有 72dp",
+            listBounds.bottom - last.bottom < 72f)
+        rule.onNodeWithText("显示键盘").assertDoesNotExist()
         save("gestures-end")
     }
 
@@ -255,7 +256,8 @@ class SettingsStylePreviewTest {
             assertFalse("entering the page must not pop up the keyboard", editor.isFocused)
             assertNull(KeyboardPanelLaunch.take())
         }
-        rule.onNodeWithText("显示键盘").assertIsDisplayed()
+        rule.onNodeWithText("显示键盘").assertDoesNotExist()
+        rule.onNodeWithTag("show-keyboard-button").assertDoesNotExist()
         rule.runOnIdle { KeyboardPanelLaunch.previewVisible = true }
         rule.onNodeWithText("收起键盘").assertIsDisplayed()
         save("size-open")
@@ -270,10 +272,11 @@ class SettingsStylePreviewTest {
             KeyboardPanelLaunch.previewVisible = false
             editing = false
         }
-        rule.onNodeWithText("显示键盘").assertIsDisplayed()
+        rule.onNodeWithText("显示键盘").assertDoesNotExist()
         save("size-closed")
-        // 「显示键盘」直接打开试打框：焦点在真实输入框上，键盘能打字；只读预览连接让出焦点。
-        rule.onNodeWithText("显示键盘").performClick()
+        // 试打覆盖层本体保留、无显式按钮入口：点只读预览键盘登记 typingRequested 后打开，
+        // 焦点在真实输入框上，键盘能打字；只读预览连接让出焦点。
+        rule.runOnIdle { KeyboardPanelLaunch.typingRequested = true }
         rule.onNodeWithTag("typing-trial").assertExists()
         rule.runOnIdle {
             val field = root.descendants.filterIsInstance<android.widget.EditText>().single { it.tag == "typing-trial-field" }

@@ -229,6 +229,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
+    /** 第32版首开诊断：服务构造开始时刻（uptime 基准），FirstShowTiming 记 serviceCtorAgeMs。 */
+    private val serviceConstructedAtMs = SystemClock.uptimeMillis()
+
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
 
@@ -496,8 +499,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var imeWindowShown = false
     /**
      * 第三十版首次显示耗时诊断：装包后第一次打开键盘主线程曾卡约 1 秒（2026-12-24 日志
-     * 无响应 1001ms，卡在首次 Compose 绘制）。只记本进程第一次的各阶段毫秒数、不记内容，
-     * 真机日志对 FirstShowTiming 一行就能看出卡在建视图、弹出准备还是首帧组合绘制。
+     * 无响应 1001ms，卡在首次 Compose 绘制）。只记本服务实例第一次的各阶段毫秒数、
+     * 不记内容，真机日志对 FirstShowTiming 两行就能看出卡在进程拉起、Application
+     * 同步初始化、服务构造、建视图、弹出准备、首帧组合绘制还是 Rime 部署。
+     * 第32版：首帧画完同时放行 FirstFrameGate（键盘门+app 门），后台初始化
+     * （解释表/剪贴板/联想/语音/Rime 部署等）从这一刻才启动，不与首帧抢 CPU。
      */
     private var firstShowCreateViewMs = -1L
     private var firstShowStartViewMs = -1L
@@ -505,31 +511,76 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // onCreateInputView 开始到首帧绘制完成（此前组合绘制是盲区）。
     private var firstShowServiceCreateMs = -1L
     private var firstShowCreateViewAtMs = -1L
+    private var firstShowFrameHookedView: View? = null
     private var firstShowFrameLogged = false
+    // 第32版补：首帧画完时刻、Rime 遮罩撤下（可用）时刻，均为距进程启动毫秒数。
+    private var firstShowFrameAgeMs = -1L
+    private var firstShowRimeReadyAgeMs = -1L
+    private var firstShowRimeReadyLogged = false
 
-    /** 首帧真正画出来时记一行阶段耗时（本进程只记一次）。 */
+    private fun firstShowMarks(): FirstShowTiming.Marks {
+        val processStart = android.os.Process.getStartUptimeMillis()
+        val now = SystemClock.uptimeMillis()
+        return FirstShowTiming.Marks(
+            procToAppMs = com.kingzcheung.xime.XimeApplication.procToAppMs,
+            appInitMs = com.kingzcheung.xime.XimeApplication.unlockedInitMs,
+            serviceCtorAgeMs = FirstShowTiming.ageMs(processStart, serviceConstructedAtMs),
+            serviceCreateMs = firstShowServiceCreateMs,
+            createViewMs = firstShowCreateViewMs,
+            startViewMs = firstShowStartViewMs,
+            setContentToFrameMs = if (firstShowCreateViewAtMs >= 0 && firstShowFrameAgeMs >= 0) {
+                (processStart + firstShowFrameAgeMs) - firstShowCreateViewAtMs
+            } else {
+                -1L
+            },
+            frameAgeMs = firstShowFrameAgeMs,
+            rimeReadyAgeMs = firstShowRimeReadyAgeMs,
+            processAgeMs = FirstShowTiming.ageMs(processStart, now),
+        )
+    }
+
+    /**
+     * 挂首帧钩子（幂等）：onCreateInputView 建好 ComposeView 后和 onStartInputView
+     * 各调一次，谁先到谁挂。以前只在 onStartInputView 挂且 composeViewRef 为空就
+     * 永久错过；现在建视图后就挂，装包首开样本必记、门必放行。
+     * OnDraw 在绘制遍历开始时回调，再 post 一下等主线程画完这一帧才放行+记日志，
+     * 后台活不与首帧绘制抢主线程。
+     */
     private fun noteFirstShowFrame() {
         if (firstShowFrameLogged) return
         val view = composeViewRef ?: return
+        // 视图在首帧前被重建（配置变化等）：新视图补挂钩子，旧视图的钩子靠
+        // firstShowFrameLogged + 门幂等兜底，不会重复放行/记日志。
+        if (firstShowFrameHookedView === view) return
+        firstShowFrameHookedView = view
         view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
                 if (firstShowFrameLogged) return
                 firstShowFrameLogged = true
                 view.post {
                     runCatching { view.viewTreeObserver.removeOnDrawListener(this) }
+                    firstShowFrameAgeMs = FirstShowTiming.ageMs(
+                        android.os.Process.getStartUptimeMillis(), SystemClock.uptimeMillis())
+                    // 先放行后台初始化（它们自己 launch 到 IO 或做便宜的同步登记），
+                    // 再记首帧行；放行本身不做重活，不拖这一帧之后的输入。
+                    FirstFrameGate.releaseKeyboardFrame()
+                    FileLogger.i(TAG, FirstShowTiming.frameLine(firstShowMarks()))
                 }
-                FileLogger.i(
-                    TAG,
-                    "FirstShowTiming appInitMs=${com.kingzcheung.xime.XimeApplication.unlockedInitMs}" +
-                        " serviceCreateMs=$firstShowServiceCreateMs" +
-                        " createViewMs=$firstShowCreateViewMs" +
-                        " startViewMs=$firstShowStartViewMs" +
-                        " setContentToFrameMs=" +
-                        (if (firstShowCreateViewAtMs >= 0) SystemClock.uptimeMillis() - firstShowCreateViewAtMs else -1L) +
-                        " processAgeMs=${SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()}",
-                )
             }
         })
+    }
+
+    /**
+     * Rime 部署遮罩撤下、键盘真正可用时记一行（本服务实例只记第一次）。
+     * 遮罩通常首帧后才撤，首帧行里 rimeReadyAgeMs 多半是 -1，所以单独一行；
+     * 常驻引擎先于首帧就绪时这行先记（frameAgeMs=-1），首帧行里带就绪时刻。
+     */
+    private fun noteRimeReady() {
+        if (firstShowRimeReadyLogged) return
+        firstShowRimeReadyLogged = true
+        firstShowRimeReadyAgeMs = FirstShowTiming.ageMs(
+            android.os.Process.getStartUptimeMillis(), SystemClock.uptimeMillis())
+        FileLogger.i(TAG, FirstShowTiming.rimeReadyLine(firstShowMarks()))
     }
     /**
      * 键盘开着按电源键熄屏，系统不走 onWindowHidden，键盘一直算「显示」（平板 12-14 实测）。剪贴板同步找电脑、
@@ -1988,8 +2039,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         }
         if (BuildConfig.DEV_TOOLS) EnterProbe.service = java.lang.ref.WeakReference(this)
-        com.kingzcheung.xime.stats.TypingStats.init(this)
-        com.kingzcheung.xime.report.TypoReports.init(this)
+        // 第32版首开分级：打字统计/打错记录绑键盘首帧门。两者 init 只是读 prefs +
+        // 后台读盘，未初始化时记录入口全部判空跳过（recording()/tracking()），
+        // 首帧前没有按键可记，晚一帧初始化不丢数据、不崩。
+        FirstFrameGate.keyboard.runAfterFirstFrame {
+            runCatching { com.kingzcheung.xime.stats.TypingStats.init(this) }
+            runCatching { com.kingzcheung.xime.report.TypoReports.init(this) }
+        }
         com.kingzcheung.xime.ui.keyboard.HandwritingGlassRegion.reporter = handwritingGlassRegionReporter
         com.kingzcheung.xime.ui.keyboard.CursorLineMetrics.requester = cursorLineRequester
         com.kingzcheung.xime.ui.keyboard.ImeHighRefresh.apply = highRefreshVote
@@ -2069,27 +2125,29 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         initRimeEngine()
         
         firstShowServiceCreateMs = SystemClock.uptimeMillis() - serviceInitT0
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                // 第31版后台错峰：解释表/剪贴板/联想/语音初始化推迟到首帧画完后，
-                // 不与第一次 Compose 组合绘制抢 CPU；剪贴板首次使用有 ensure 兜底，
-                // 语音按住在服务创建后 600ms 内发生的概率极低（首帧本身约 1 秒）。
-                kotlinx.coroutines.delay(600L)
-                // 解释表后台预载，不等第一次摸候选在主线程解析（第三十版首开卡顿）。
-                com.kingzcheung.xime.ui.keyboard.CharExplain.preload(this@XimeInputMethodService)
-                initClipboardManager()
-                initAssociationEngine()
-                initSpeechRecognition()
+        // 第32版首开分级：解释表/剪贴板/联想/语音初始化绑键盘首帧门，替代第31版
+        // 固定 delay(600ms)——慢机首帧没画完 600ms 就开抢、快机白等。首帧画完后
+        // 在单个 IO 协程里顺序初始化（限并发，不四路同时抢 CPU）；剪贴板/语音的
+        // 首次使用都在首帧之后，初始化紧跟首帧启动，窗口比固定延迟更小。
+        FirstFrameGate.keyboard.runAfterFirstFrame {
+            serviceScope.launch(Dispatchers.IO) {
+                try {
+                    // 解释表后台预载，不等第一次摸候选在主线程解析（第三十版首开卡顿）。
+                    com.kingzcheung.xime.ui.keyboard.CharExplain.preload(this@XimeInputMethodService)
+                    initClipboardManager()
+                    initAssociationEngine()
+                    initSpeechRecognition()
 
-                withContext(Dispatchers.Main) {
-                    FileLogger.i(TAG, "Service initialization completed")
+                    withContext(Dispatchers.Main) {
+                        FileLogger.i(TAG, "Service initialization completed")
+                    }
+                } catch (e: Exception) {
+                    FileLogger.e(TAG, "Initialization failed: ${e.message}")
                 }
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "Initialization failed: ${e.message}")
             }
         }
     }
-    
+
     private fun initSpeechRecognition() {
         voiceRecognitionHandler.initialize()
         serviceScope.launch {
@@ -2171,6 +2229,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     else serviceScope.launch(Dispatchers.Main) { recoverStrandedOverlay("engine restarted outside preparation") }
                 }
 
+                // 第32版首开分级：键盘配置（loadConfig，上面已立即在 IO 线程解析，
+                // 首帧布局要用）不等门；Rime 部署（原生编译，最抢 CPU）等键盘首帧
+                // 画完再启动，键盘先出、遮罩在，部署随后跑。与 Application 预部署
+                // 由 preparationMutex 串行限并发；不降线程优先级——首帧后部署就是
+                // 用户等可用时刻的关键路径，降优先级只会拖长遮罩时间。
+                // 门已放行（常驻进程/设置页改语言触发的重新部署）时立即继续。
+                // job 在等门期间保持 active，recoverStrandedOverlay 不会误判没人在准备。
+                FirstFrameGate.keyboard.awaitFirstFrame()
                 if (!quiet) notifyDeploymentStatus(true, "正在准备词库，首次使用需要稍候...")
                 RimeConfigHelper.prepareAutomatically(this@XimeInputMethodService) { notifyDeploymentStatus(true, it) }
                 check(rimeEngine.ensureSession(180_000L)) { "输入会话未就绪" }
@@ -2281,6 +2347,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     engineRecovery.onSuccess()
                     inputReadiness.completeStartup()
                     uiState.value = uiState.value.copy(isDeploying = false, deploymentMessage = "", engineUnavailable = false)
+                    // 第32版首开诊断：遮罩撤下、键盘真正可用的时刻（FirstShowTiming 就绪行）。
+                    noteRimeReady()
                     // 部署期间点了还没编译好的方案：现在换上（用户 11-23）。
                     schemaController.resumePendingSwitch()
                     // Focus may have changed while native initialization was suspended.
@@ -2319,8 +2387,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // in librime, the IO coroutine would block forever. This watchdog ensures the
         // user gets an explicit error; keyboard dismissal remains available.
         // 首次编译最多等 120s + ensureSession 60s + 10s 缓冲
+        // 第32版：部署等键盘首帧门期间不算卡住（键盘还没弹出时没人在等），
+        // 看门狗等门放行后再开始计时。
         val attempt = rimeInitializationJob
         serviceScope.launch(Dispatchers.Main) {
+            FirstFrameGate.keyboard.awaitFirstFrame()
             delay(190_000L)
             if (rimeInitializationJob === attempt && attempt?.isActive == true && uiState.value.isDeploying) {
                 FileLogger.w(TAG, "initRimeEngine: Watchdog triggered - native init appears stuck, basic keyboard meanwhile")
@@ -4334,6 +4405,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             firstShowCreateViewMs = SystemClock.uptimeMillis() - firstShowT0
             firstShowCreateViewAtMs = firstShowT0
         }
+        // 第32版：ComposeView 建好就挂首帧钩子（放行后台初始化门+记 FirstShowTiming），
+        // 不等 onStartInputView——那边 composeViewRef 为空时以前会永久错过首帧。
+        noteFirstShowFrame()
         return keyboardContainer
     }
 

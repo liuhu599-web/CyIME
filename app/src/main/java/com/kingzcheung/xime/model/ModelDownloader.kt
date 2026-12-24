@@ -34,6 +34,9 @@ internal fun modelDownloadRequest(url: String): Request.Builder {
 /** 网断了、连不上、等不到数据：已下的部分还留着，下次接着续。 */
 internal const val NETWORK_FAILURE_TEXT = "连不上下载服务器，请检查网络后点重试"
 
+/** 下载完了但安装被拦下（期间删了模型等）：细状态里带这个原因，ModelManager 据此播报失败。 */
+internal const val INSTALL_DECLINED_TEXT = "下载完了但没有装上，可能下载期间删过这个模型"
+
 /** 把下载/安装失败换成用户看得懂、知道下一步做什么的一句话。 */
 internal fun modelFailureText(error: Throwable): String {
     val chain = generateSequence(error) { it.cause }.take(8).toList()
@@ -110,24 +113,61 @@ object ModelDownloader {
         onProgress: (ModelDownloadState) -> Unit,
         version: ModelVersion? = null,
         install: (File, File) -> Boolean = { staging, destination -> installDownloadedModel(staging, destination); true },
+        /** 第三十二版细状态（阶段/来源/字节百分比）；旧 [onProgress] 照常发，其他模块不用改。 */
+        source: ModelDownloadSource = ModelDownloadSource.BACKGROUND,
+        onDetail: (ModelDownloadProgress) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
+        // 细状态统一从这里发：节流（百分比变化或 500ms）后同时喂旧回调和细回调，
+        // 两边看到的百分比永远一致。终局/阶段变化不受节流挡。
+        val throttle = ModelDownloadProgressThrottle()
+        fun emit(phase: ModelDownloadPhase, downloaded: Long, total: Long, message: String? = null) {
+            val percent = modelDownloadPercent(downloaded, total)
+            if (!throttle.shouldEmit(phase, percent, System.currentTimeMillis())) return
+            onDetail(ModelDownloadProgress(modelInfo.id, phase, percent, downloaded, total, source,
+                message, System.currentTimeMillis()))
+            when (phase) {
+                ModelDownloadPhase.COMPLETE -> onProgress(ModelDownloadState.Complete)
+                ModelDownloadPhase.FAILED -> onProgress(ModelDownloadState.Error(message ?: "下载失败"))
+                else -> onProgress(ModelDownloadState.Downloading(
+                    (percent ?: 0) / 100f, downloaded, total))
+            }
+        }
+        fun fail(message: String) = emit(ModelDownloadPhase.FAILED, 0L, -1L, message)
+
         // 第二十六版联网总开关：关着不下载，提示先打开联网开关。
         if (!com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context)) {
-            onProgress(ModelDownloadState.Error("联网开关关着，先打开联网开关再下载模型"))
+            fail("联网开关关着，先打开联网开关再下载模型")
             return@withContext
         }
         FileLogger.i(TAG, "Starting download: ${modelInfo.id}")
 
         val target = version ?: modelInfo.resolvedVersion()
         if (target == null) {
-            onProgress(ModelDownloadState.Error("模型没有可用版本"))
+            fail("模型没有可用版本")
             return@withContext
         }
         // 第二十七版：目录外模型（手写/日语/翻译/Qwen3/声纹/拍照等）即使有人直传对象也不下载；
         // 明文 http、无 sha256 的来源一律拒绝（以前空哈希在 verifyModelDigest 里直接放行）。
         ModelCatalogPolicy.downloadRejection(modelInfo, target)?.let { reason ->
-            onProgress(ModelDownloadState.Error(reason))
+            fail(reason)
             return@withContext
+        }
+        // 总字节：文件清单大小齐全才算得准；归档包大小目录里没有，下的时候按服务器总长算。
+        // 归档包是压缩大小、文件清单是解压后大小，不能混算百分比，归档只认服务器总长。
+        val knownTotal = if (target.archiveUrl != null) -1L else
+            target.files.takeIf { it.isNotEmpty() && it.all { f -> f.sizeBytes > 0 } }
+                ?.sumOf { it.sizeBytes } ?: -1L
+        // 断点保留的字节：进度从这里起步不回退（前面几个文件要重下时，
+        // 按字节算的原始进度会先低于断点百分比，取较大者，界面不倒退）。
+        val resumeFloor = partialDownloadBytes(context, modelInfo, target).first
+            .let { if (knownTotal > 0) it.coerceAtMost(knownTotal) else it }
+        var lastDownloaded = resumeFloor
+        var lastTotal = knownTotal
+        fun emitPhase(phase: ModelDownloadPhase, downloaded: Long = lastDownloaded, total: Long = lastTotal) {
+            val shown = maxOf(downloaded, resumeFloor)
+            lastDownloaded = shown
+            if (total > 0) lastTotal = total
+            emit(phase, shown, lastTotal)
         }
 
         val storageDir = getStorageDir(context, modelInfo)
@@ -137,25 +177,38 @@ object ModelDownloader {
         val staging = File(ModelStorage.getModelsRoot(context), ".download-${modelInfo.id}-${UUID.randomUUID()}").apply { mkdirs() }
 
         try {
+            emitPhase(ModelDownloadPhase.DOWNLOADING, resumeFloor, knownTotal)
             if (target.archiveUrl != null) {
                 downloadAndExtractArchive(context, DownloadMirrors.candidates(context, target.archiveUrl, target.archiveMirrors),
-                    staging, onProgress, target.sha256)
+                    staging, target.sha256,
+                    onBytes = { downloaded, total -> emitPhase(ModelDownloadPhase.DOWNLOADING, downloaded, total) },
+                    onPhase = { phase -> emitPhase(phase) })
+                // 归档路径解压时已报安装中，最终校验并入安装阶段，按钮不来回跳校验/安装。
+                emitPhase(ModelDownloadPhase.INSTALLING)
+                validateDownloadedModel(staging, target)
             } else {
-                downloadFiles(context, target.files, staging, onProgress)
+                downloadFiles(context, target.files, staging,
+                    onBytes = { downloaded, total -> emitPhase(ModelDownloadPhase.DOWNLOADING, downloaded, total) },
+                    onPhase = { phase -> emitPhase(phase) })
+                emitPhase(ModelDownloadPhase.VERIFYING)
+                validateDownloadedModel(staging, target)
+                emitPhase(ModelDownloadPhase.INSTALLING)
             }
-            validateDownloadedModel(staging, target)
             currentCoroutineContext().ensureActive()
             if (!install(staging, storageDir)) {
+                // 安装被拦下（下载期间删了模型、后台准备已不需要等）：以前只发 Idle 静默结束，
+                // 用户看不出下没下成。现在照常发 Idle 给旧回调，细状态由 ModelManager
+                // 按来源决定念不念失败（手动下载必念，后台不需要的不打扰）。
                 onProgress(ModelDownloadState.Idle)
                 return@withContext
             }
             FileLogger.i(TAG, "Download complete: ${modelInfo.id}")
-            onProgress(ModelDownloadState.Complete)
+            emit(ModelDownloadPhase.COMPLETE, if (lastTotal > 0) lastTotal else lastDownloaded, lastTotal)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "Download failed: ${modelInfo.id}: ${e.message}", e)
-            onProgress(ModelDownloadState.Error(modelFailureText(e)))
+            fail(modelFailureText(e))
         } finally {
             staging.deleteRecursively()
         }
@@ -170,9 +223,15 @@ object ModelDownloader {
         context: Context,
         files: List<ModelFile>,
         targetDir: File,
-        onProgress: (ModelDownloadState) -> Unit
+        /** (已下总字节, 总字节或 -1)：按字节加权，不再按文件个数平均——大文件下到一半不再假装快好了。 */
+        onBytes: (Long, Long) -> Unit,
+        onPhase: (ModelDownloadPhase) -> Unit,
     ) {
         val totalFiles = files.size
+        // 每个文件大小都给了才有可信总字节；缺一个就只报已下字节，不编百分比。
+        val totalBytes = files.takeIf { it.isNotEmpty() && it.all { f -> f.sizeBytes > 0 } }
+            ?.sumOf { it.sizeBytes } ?: -1L
+        var completedBytes = 0L
 
         files.forEachIndexed { index, file ->
             FileLogger.i(TAG, "Downloading ${file.name} (${index + 1}/$totalFiles)")
@@ -193,11 +252,14 @@ object ModelDownloader {
                 val partial = PartialDownloads.partialFile(modelsRoot, file.sha256, url)
                 var written = 0L
                 try {
-                    written = downloadSingleFile(url, partial, file.sizeBytes, skipIfSlow = pending.isNotEmpty()) { fileProgress ->
-                        val overall = (index.toFloat() + fileProgress) / totalFiles
-                        onProgress(ModelDownloadState.Downloading(overall, 0, -1))
+                    written = downloadSingleFile(url, partial, file.sizeBytes, skipIfSlow = pending.isNotEmpty()) { fileDownloaded, _ ->
+                        onBytes(completedBytes + fileDownloaded, totalBytes)
                     }
                     // 换线路的前提是内容一致：每条线路下载完都按目录哈希校验。
+                    // 校验大文件要等一会儿，按钮原地变「校验中」，不让用户以为卡死了。
+                    // 断点已下完的文件 resumeInto 不发进度，校验前先把百分比补到这个文件末尾。
+                    onBytes(completedBytes + partial.length(), totalBytes)
+                    onPhase(ModelDownloadPhase.VERIFYING)
                     try {
                         verifyModelDigest(partial, file.sha256)
                     } catch (e: IOException) {
@@ -205,6 +267,8 @@ object ModelDownloader {
                         throw e
                     }
                     PartialDownloads.promote(partial, target)
+                    completedBytes += if (file.sizeBytes > 0) file.sizeBytes else target.length()
+                    onBytes(completedBytes, totalBytes)
                     lastError = null
                     break
                 } catch (e: CancellationException) {
@@ -236,7 +300,8 @@ object ModelDownloader {
         partial: File,
         expectedSize: Long,
         skipIfSlow: Boolean = false,
-        onProgress: (Float) -> Unit = {}
+        /** (这个文件已下字节含断点续上的, 这个文件总字节或 -1)。 */
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): Long {
         val coroutine = currentCoroutineContext()
         var guard: SlowRouteGuard? = null
@@ -245,7 +310,7 @@ object ModelDownloader {
             written = resumeInto(partial, expectedSize, open = { offset -> open(url, offset) },
                 onBytes = { downloaded, total, newBytes ->
                     written = newBytes
-                    if (total > 0) onProgress(downloaded.toFloat() / total.toFloat())
+                    onProgress(downloaded, total)
                     // 慢不慢只看这一次请求自己下了多少，续上的旧字节不算。
                     val g = guard ?: SlowRouteGuard(skipIfSlow, total, System.currentTimeMillis()).also { guard = it }
                     if (g.isSlow(newBytes, System.currentTimeMillis())) {
@@ -277,7 +342,7 @@ object ModelDownloader {
     private suspend fun downloadArchive(
         url: String,
         partial: File,
-        onProgress: (ModelDownloadState) -> Unit
+        onBytes: (Long, Long) -> Unit
     ): Long {
         val coroutine = currentCoroutineContext()
         var written = 0L
@@ -285,7 +350,7 @@ object ModelDownloader {
             written = resumeInto(partial, 0L, open = { offset -> open(url, offset) },
                 onBytes = { downloaded, total, newBytes ->
                     written = newBytes
-                    if (total > 0) onProgress(ModelDownloadState.Downloading(downloaded.toFloat() / total, downloaded, total))
+                    onBytes(downloaded, total)
                 },
                 checkCancelled = { coroutine.ensureActive() })
         } catch (e: CancellationException) {
@@ -301,8 +366,9 @@ object ModelDownloader {
         context: Context,
         archiveUrls: List<String>,
         targetDir: File,
-        onProgress: (ModelDownloadState) -> Unit,
         sha256: String = "",
+        onBytes: (Long, Long) -> Unit,
+        onPhase: (ModelDownloadPhase) -> Unit,
     ) {
         if (archiveUrls.isEmpty()) throw IOException("缺少下载地址")
         val modelsRoot = ModelStorage.getModelsRoot(context)
@@ -317,13 +383,15 @@ object ModelDownloader {
             // 有 sha256 时各线路共用一份 .part；没有时按线路分开，不把别处的内容拼进来。
             val partial = PartialDownloads.partialFile(modelsRoot, sha256, archiveUrl)
             try {
-                downloadArchive(archiveUrl, partial, onProgress)
+                downloadArchive(archiveUrl, partial, onBytes)
+                onPhase(ModelDownloadPhase.VERIFYING)
                 try {
                     verifyModelDigest(partial, sha256)
                 } catch (e: IOException) {
                     partial.delete()
                     throw e
                 }
+                onPhase(ModelDownloadPhase.INSTALLING)
                 extractTarBz2(partial, targetDir)
                 partial.delete()
                 return
@@ -377,6 +445,33 @@ object ModelDownloader {
                 }
             }
         }
+    }
+
+    /**
+     * 断点文件里保留的字节和总字节（进程重启后显示「已下百分之几、继续下载」用）。
+     * 多文件模型只有下到一半的那个文件留着 .part，下完的文件在暂存目录里、失败就清掉了，
+     * 所以这里是「还留着多少」，不是「上次下到哪」。归档包总大小目录里没有，总字节给 -1，
+     * 界面只念已下字节数。每个文件在几条线路下的 .part 取最大的那份（有 sha256 时共用一份）。
+     */
+    fun partialDownloadBytes(context: Context, modelInfo: ModelInfo, version: ModelVersion? = null): Pair<Long, Long> {
+        val target = version ?: modelInfo.resolvedVersion() ?: return 0L to -1L
+        val modelsRoot = ModelStorage.getModelsRoot(context)
+        fun partialOf(sha256: String, urls: List<String>): Long =
+            urls.maxOfOrNull { url ->
+                PartialDownloads.partialFile(modelsRoot, sha256, url)
+                    .takeIf { it.isFile }?.length() ?: 0L
+            } ?: 0L
+        if (target.archiveUrl != null) {
+            return partialOf(target.sha256, listOf(target.archiveUrl) + target.archiveMirrors) to -1L
+        }
+        var partial = 0L
+        for (file in target.files) {
+            val bytes = partialOf(file.sha256, listOf(file.downloadUrl) + file.mirrors)
+            partial += if (file.sizeBytes > 0) bytes.coerceAtMost(file.sizeBytes) else bytes
+        }
+        val total = target.files.takeIf { it.isNotEmpty() && it.all { f -> f.sizeBytes > 0 } }
+            ?.sumOf { it.sizeBytes } ?: -1L
+        return partial to total
     }
 
     suspend fun getDownloadSize(modelInfo: ModelInfo, version: ModelVersion? = null): Long {

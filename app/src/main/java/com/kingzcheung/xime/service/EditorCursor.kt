@@ -29,6 +29,8 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         const val BOUNDARY_VERIFY_WINDOW = 8_192
         const val BOUNDARY_CHUNK_START = 8_192
         const val BOUNDARY_CHUNK_MAX = 4_194_304
+        /** 编辑面板上下键补读逻辑行时单侧最多探这么多字；再长就按读不到整行处理，不猜。 */
+        const val VERTICAL_PROBE_MAX = 1_048_576
     }
     private var connection: InputConnection? = null
     private var anchor: Int? = null
@@ -135,12 +137,6 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
 
     /** 选择模式的锚点与活动端；不在选择模式或还没记下时为 null。 */
     fun selectionAnchorActive(): Pair<Int?, Int?> = anchor to active
-
-    /** 活动端在锚点左边、等宿主回报新位置再接回锚点的扩选还没接回。 */
-    fun hasPendingAnchor(): Boolean = pendingAnchor != null
-
-    /** 等接回锚点时活动端折叠到的位置；不在等待时为 null。复探靠它判断宿主到底动没动。 */
-    fun pendingAnchorFromOffset(): Int? = if (pendingAnchor != null) pendingFrom else null
 
     /**
      * 编辑面板「开头/结尾」：跳整个编辑框的首尾（不是段首段尾）。
@@ -655,8 +651,9 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         return moved
     }
     /**
-     * 编辑面板的上下键按宿主排版的视觉行移动：多行输入框交给宿主处理方向键，
-     * 单行或不明类型的输入框仍只在文本内移动。文首按上、文末按下不发送，避免焦点跳出输入框。
+     * 空格上下滑等手势的上下移动：外部多行框仍按宿主排版的视觉行走，单行框只在文本内移动。
+     * 编辑面板上下键不走这里，见 [moveEditPanelVertical]（第三十二版改同步逻辑行）。
+     * 文首按上、文末按下不发送，避免焦点跳出输入框。
      */
     fun moveLine(ic: InputConnection, direction: Int, selecting: Boolean = false, multiLine: Boolean = false,
         lines: VisualLines? = null): Boolean {
@@ -664,6 +661,388 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         if (lines != null || !multiLine) return moveVertical(ic, direction, selecting, lines)
         val key = if (direction < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
         return sendHostMove(ic, key, selecting, guardEdge = true)
+    }
+
+    /** 编辑面板上下键读到的文字窗口；[tailComplete] 表示窗口末尾确认就是文末。 */
+    private data class VerticalTextWindow(
+        val text: String,
+        val startOffset: Int,
+        val tailComplete: Boolean,
+    )
+
+    /**
+     * 编辑面板上下键（第三十二版）：外部框放弃 DPAD 复探补偿，同步按逻辑行（实际换行分行）
+     * 算目标列并 setSelection，选择模式带锚点（活动端在锚点左边也一样，选区按小、大顺序设）；
+     * 内部框（[lines] 非 null）按它自己的视觉行。非选择模式已有选区时先折叠到方向对应一端，
+     * 与左右键一致，不直接跨行。文首按上、文末按下原地不动、不发 DPAD，结果带落点整行文本
+     * 供播报（空行是空串，读不到整行是 null）。
+     *
+     * 只有读不到文字（或读到的片段不够算逻辑行、补探也补不齐）或 setSelection 被拒时，
+     * 才发一次 DPAD 后备（真实时间戳，选择模式带 Shift）；内部框不发 DPAD（会被系统丢掉），
+     * 直接报失败。片段窗口不够时先用光标前后文分块补读到相邻逻辑行边界，补不齐不猜目标。
+     */
+    fun moveEditPanelVertical(
+        ic: InputConnection,
+        direction: Int,
+        selecting: Boolean = false,
+        lines: VisualLines? = null,
+    ): VerticalMoveResult {
+        if (direction == 0) {
+            val reported = reportedSelection()
+            return VerticalMoveResult(reported, reported, false, VerticalRoute.FAILED, false, null, null, null)
+        }
+        bind(ic)
+        if (!selecting) resetSelection()
+        val dir = direction.compareTo(0)
+        val extracted = snapshot(ic)
+            ?: return unreadableVerticalResult(ic, dir, selecting, allowDpadFallback = lines == null)
+        val startAbs = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
+        val endAbs = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+        val before = startAbs to endAbs
+        if (selecting) syncSelection(extracted)
+        val anchorAbs = when {
+            selecting -> anchor!!
+            startAbs != endAbs -> if (dir < 0) startAbs else endAbs
+            else -> startAbs
+        }
+        val activeAbs = if (selecting) active!! else anchorAbs
+        val collapseOnly = !selecting && startAbs != endAbs
+        val visualTarget = if (collapseOnly) null else lines?.verticalTarget(activeAbs, dir)
+        var window = VerticalTextWindow(
+            text = extracted.text.toString(),
+            startOffset = extracted.startOffset,
+            tailComplete = extracted.partialEndOffset < 0 && extracted.startOffset == 0,
+        )
+        if (!collapseOnly && visualTarget == null && !verticalWindowSufficient(window, activeAbs, dir)) {
+            window = expandVerticalWindow(ic, window, dir, startAbs, endAbs, activeAbs)
+                ?: return verticalFallbackResult(
+                    ic, dir, selecting, before,
+                    allowDpadFallback = lines == null, lineText = null,
+                    atDocumentStart = false, atDocumentEnd = false,
+                )
+        }
+        val target = when {
+            collapseOnly -> activeAbs
+            visualTarget != null -> visualTarget
+            else -> window.startOffset +
+                verticalTextTarget(window.text, activeAbs - window.startOffset, dir)
+        }
+        val route = if (visualTarget != null || (collapseOnly && lines != null)) {
+            VerticalRoute.VISUAL
+        } else {
+            VerticalRoute.LOGICAL
+        }
+        if (target == activeAbs && !collapseOnly) {
+            val atStart = target == 0
+            val atEnd = probeDocumentEnd(ic, window, target, endAbs)
+            val edge = (dir < 0 && atStart) || (dir > 0 && atEnd == true)
+            return VerticalMoveResult(
+                before, before, changed = false,
+                route = if (edge) VerticalRoute.EDGE else VerticalRoute.FAILED,
+                accepted = false,
+                lineText = landingLineText(ic, window, target, selecting, anchorAbs, endAbs),
+                atDocumentStart = atStart, atDocumentEnd = atEnd,
+            )
+        }
+        if (!setSelection(ic, target, selecting)) {
+            val atStart = target == 0
+            val atEnd = probeDocumentEnd(ic, window, target, endAbs)
+            // 折叠选区的目标正好在文首/文末时不发 DPAD，免得焦点跳出输入框。
+            if (collapseOnly && ((dir < 0 && atStart) || (dir > 0 && atEnd == true))) {
+                return VerticalMoveResult(
+                    before, before, changed = false, route = VerticalRoute.EDGE, accepted = false,
+                    lineText = landingLineText(ic, window, target, selecting, anchorAbs, endAbs),
+                    atDocumentStart = atStart, atDocumentEnd = atEnd,
+                )
+            }
+            return verticalFallbackResult(
+                ic, dir, selecting, before,
+                allowDpadFallback = lines == null, lineText = null,
+                atDocumentStart = atStart, atDocumentEnd = atEnd,
+            )
+        }
+        val after = if (selecting) {
+            minOf(anchorAbs, target) to maxOf(anchorAbs, target)
+        } else {
+            target to target
+        }
+        return VerticalMoveResult(
+            before, after, changed = before != after, route = route, accepted = true,
+            lineText = landingLineText(ic, window, target, selecting, anchorAbs, after.second),
+            atDocumentStart = target == 0,
+            atDocumentEnd = probeDocumentEnd(ic, window, target, after.second),
+        )
+    }
+
+    /**
+     * 当前落点整行（长按松手时 DPAD 后备/终端路线补念整行用）：读不到返回 null，
+     * 整行边界确认不了时 lineText 为 null，调用方按上一行/下一行念，不静默。
+     */
+    fun currentVerticalLine(
+        ic: InputConnection,
+        direction: Int,
+        selecting: Boolean = false,
+    ): VerticalLineSnapshot? {
+        bind(ic)
+        val extracted = snapshot(ic) ?: return null
+        val startAbs = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
+        val endAbs = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+        if (selecting) syncSelection(extracted)
+        val anchorAbs = if (selecting) anchor!! else if (direction < 0) startAbs else endAbs
+        val activeAbs = if (selecting) active!! else anchorAbs
+        val window = VerticalTextWindow(
+            text = extracted.text.toString(),
+            startOffset = extracted.startOffset,
+            tailComplete = extracted.partialEndOffset < 0 && extracted.startOffset == 0,
+        )
+        return VerticalLineSnapshot(
+            lineText = landingLineText(ic, window, activeAbs, selecting, anchorAbs, endAbs),
+            atDocumentStart = activeAbs == 0,
+            atDocumentEnd = probeDocumentEnd(ic, window, activeAbs, endAbs),
+        )
+    }
+
+    /** 窗口里的文字够不够算这一步逻辑行：当前行与相邻行的边界都要确认，不能把片段边缘当行首行尾。 */
+    private fun verticalWindowSufficient(window: VerticalTextWindow, activeAbs: Int, direction: Int): Boolean {
+        val local = activeAbs - window.startOffset
+        if (local !in 0..window.text.length) return false
+        return if (direction < 0) {
+            val currentStart = paragraphBoundary(window.text, local, false)
+            if (currentStart == 0) {
+                window.startOffset == 0
+            } else {
+                var previousEnd = currentStart - 1
+                if (previousEnd > 0 && window.text[previousEnd] == '\n' &&
+                    window.text[previousEnd - 1] == '\r'
+                ) previousEnd--
+                val previousStart = paragraphBoundary(window.text, previousEnd, false)
+                previousStart > 0 || window.startOffset == 0
+            }
+        } else {
+            val currentEnd = paragraphBoundary(window.text, local, true)
+            if (currentEnd == window.text.length) {
+                window.tailComplete
+            } else {
+                var nextStart = currentEnd + 1
+                if (window.text[currentEnd] == '\r' && nextStart < window.text.length &&
+                    window.text[nextStart] == '\n'
+                ) nextStart++
+                val nextEnd = paragraphBoundary(window.text, nextStart, true)
+                nextEnd < window.text.length || window.tailComplete
+            }
+        }
+    }
+
+    /**
+     * 片段窗口不够算逻辑行时，用光标前后文分块补读：向上补到当前行之前两个换行（或文首），
+     * 向下补到当前行之后两个换行（或文末），另一侧补到一个换行确认当前行边界。
+     * 补不齐（宿主截断、选中文字读不到、行太长）返回 null，调用方走一次 DPAD 后备，不猜目标。
+     */
+    private fun expandVerticalWindow(
+        ic: InputConnection,
+        window: VerticalTextWindow,
+        direction: Int,
+        selectionStartAbs: Int,
+        selectionEndAbs: Int,
+        activeAbs: Int,
+    ): VerticalTextWindow? {
+        val selected = if (selectionStartAbs == selectionEndAbs) {
+            ""
+        } else {
+            runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+                ?.takeIf { it.length == selectionEndAbs - selectionStartAbs }
+                ?: return null
+        }
+        val snapshotBefore = if (selectionStartAbs in window.startOffset..window.startOffset + window.text.length) {
+            window.text.substring(0, selectionStartAbs - window.startOffset)
+        } else null
+        val snapshotAfter = if (selectionEndAbs in window.startOffset..window.startOffset + window.text.length) {
+            window.text.substring(selectionEndAbs - window.startOffset)
+        } else null
+        val beforeProbe = probeBeforeSeparators(ic, if (direction < 0) 2 else 1)
+        val before = beforeProbe?.first ?: snapshotBefore ?: return null
+        if (before.length > selectionStartAbs) return null
+        // 探针说读到了文首、长度却对不上选区绝对位置：宿主把请求静默截短了，不当文首。
+        if (beforeProbe?.second == true && before.length != selectionStartAbs &&
+            countParagraphSeparators(before) < if (direction < 0) 2 else 1
+        ) return null
+        val afterProbe = if (direction > 0) probeAfterSeparators(ic, 2) else null
+        val afterFromSnapshot = afterProbe == null
+        val after = afterProbe?.first ?: snapshotAfter ?: return null
+        val expanded = VerticalTextWindow(
+            text = before + selected + after,
+            startOffset = selectionStartAbs - before.length,
+            tailComplete = afterProbe?.second == true || (afterFromSnapshot && window.tailComplete),
+        )
+        return expanded.takeIf { verticalWindowSufficient(it, activeAbs, direction) }
+    }
+
+    /** 分块探选区之前的文字，直到攒够 [minSeparators] 个换行或读到文首；返回文字与是否读到文首。 */
+    private fun probeBeforeSeparators(ic: InputConnection, minSeparators: Int): Pair<String, Boolean>? {
+        var size = 2_048
+        while (true) {
+            val text = runCatching { ic.getTextBeforeCursor(size + 1, 0)?.toString() }.getOrNull()
+                ?: return null
+            val reachedStart = text.length <= size
+            if (reachedStart || countParagraphSeparators(text) >= minSeparators ||
+                size >= VERTICAL_PROBE_MAX
+            ) return text to reachedStart
+            size = minOf(size * 4, VERTICAL_PROBE_MAX)
+        }
+    }
+
+    /** 分块探选区之后的文字，直到攒够 [minSeparators] 个换行或读到文末；返回文字与是否读到文末。 */
+    private fun probeAfterSeparators(ic: InputConnection, minSeparators: Int): Pair<String, Boolean>? {
+        var size = 2_048
+        while (true) {
+            val text = runCatching { ic.getTextAfterCursor(size + 1, 0)?.toString() }.getOrNull()
+                ?: return null
+            val reachedEnd = text.length <= size
+            if (reachedEnd || countParagraphSeparators(text) >= minSeparators ||
+                size >= VERTICAL_PROBE_MAX
+            ) return text to reachedEnd
+            size = minOf(size * 4, VERTICAL_PROBE_MAX)
+        }
+    }
+
+    private fun countParagraphSeparators(text: String): Int {
+        var count = 0
+        var index = 0
+        while (index < text.length) {
+            if (isParagraphSeparator(text[index])) {
+                count++
+                if (text[index] == '\r' && index + 1 < text.length && text[index + 1] == '\n') index++
+            }
+            index++
+        }
+        return count
+    }
+
+    /** 落点整行文本：窗口内边界确认得了直接取；确认不了再绕选区补探，仍确认不了返回 null 不念半行冒充整行。 */
+    private fun landingLineText(
+        ic: InputConnection,
+        window: VerticalTextWindow,
+        targetAbs: Int,
+        selecting: Boolean,
+        anchorAbs: Int,
+        selectionEndAbs: Int,
+    ): String? {
+        val local = targetAbs - window.startOffset
+        if (local in 0..window.text.length) {
+            val lineStart = paragraphBoundary(window.text, local, false)
+            val lineEnd = paragraphBoundary(window.text, local, true)
+            val startKnown = lineStart > 0 || window.startOffset == 0
+            val endKnown = lineEnd < window.text.length || window.tailComplete ||
+                probeDocumentEnd(ic, window, targetAbs, selectionEndAbs) == true
+            if (startKnown && endKnown) return window.text.substring(lineStart, lineEnd)
+        }
+        return probeWholeLineAroundSelection(ic, selecting, anchorAbs, targetAbs)
+    }
+
+    /** 绕当前选区拼活动端所在整行：选区前文 + 选中文字（按活动端方向取舍）+ 选区后文，两端边界都确认才返回。 */
+    private fun probeWholeLineAroundSelection(
+        ic: InputConnection,
+        selecting: Boolean,
+        anchorAbs: Int,
+        targetAbs: Int,
+    ): String? {
+        val selectionStart = if (selecting) minOf(anchorAbs, targetAbs) else targetAbs
+        val selectionEnd = if (selecting) maxOf(anchorAbs, targetAbs) else targetAbs
+        val selected = if (selectionStart == selectionEnd) {
+            ""
+        } else {
+            runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+                ?.takeIf { it.length == selectionEnd - selectionStart }
+                ?: return null
+        }
+        val (beforeSelection, reachedStart) = probeBeforeSeparators(ic, 1) ?: return null
+        if (beforeSelection.length > selectionStart) return null
+        val beforeActive = beforeSelection +
+            if (!selecting || targetAbs >= anchorAbs) selected else ""
+        val (afterSelection, reachedEnd) = probeAfterSeparators(ic, 1) ?: return null
+        val afterActive = (if (selecting && targetAbs < anchorAbs) selected else "") + afterSelection
+        val startKnown = beforeActive.any(::isParagraphSeparator) ||
+            (reachedStart && beforeSelection.length == selectionStart)
+        val endKnown = afterActive.any(::isParagraphSeparator) || reachedEnd
+        if (!startKnown || !endKnown) return null
+        val lineStart = paragraphBoundary(beforeActive, beforeActive.length, false)
+        val lineEnd = paragraphBoundary(afterActive, 0, true)
+        return beforeActive.substring(lineStart) + afterActive.substring(0, lineEnd)
+    }
+
+    /** 目标是不是文末：窗口内还有字就不是；正好在窗口末尾且就是选区末端时问宿主后面还有没有字。 */
+    private fun probeDocumentEnd(
+        ic: InputConnection,
+        window: VerticalTextWindow,
+        targetAbs: Int,
+        selectionEndAbs: Int,
+    ): Boolean? {
+        val windowEnd = window.startOffset + window.text.length
+        if (targetAbs < windowEnd) return false
+        if (targetAbs > windowEnd) return null
+        if (selectionEndAbs != targetAbs) return false
+        val adjacent = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()
+        if (adjacent != null) return adjacent.isEmpty()
+        return if (window.tailComplete) true else null
+    }
+
+    /** 读不到任何文字：确认在文首/文末就不发 DPAD；其余发一次 DPAD 后备，播报按上一行/下一行不静默。 */
+    private fun unreadableVerticalResult(
+        ic: InputConnection,
+        direction: Int,
+        selecting: Boolean,
+        allowDpadFallback: Boolean,
+    ): VerticalMoveResult {
+        val before = reportedSelection()
+        val adjacent = runCatching {
+            if (direction < 0) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
+        }.getOrNull()
+        val knownSelection = before != null && before.first != before.second
+        // 选择模式选区一端贴边不等于活动端到头：活动端确认在文首/文末才拦，
+        // 活动端还在中间时照常发一次 Shift+DPAD 后备扩选/缩选。
+        val activeAtEdge = selecting && when {
+            direction < 0 -> active == 0
+            else -> active != null && before != null && active == before.second &&
+                adjacent != null && adjacent.isEmpty()
+        }
+        if (adjacent != null && adjacent.isEmpty() && (!(selecting && knownSelection) || activeAtEdge)) {
+            return VerticalMoveResult(
+                before, before, changed = false, route = VerticalRoute.EDGE, accepted = false,
+                lineText = null,
+                atDocumentStart = direction < 0, atDocumentEnd = direction > 0,
+            )
+        }
+        return verticalFallbackResult(
+            ic, direction, selecting, before, allowDpadFallback,
+            lineText = null, atDocumentStart = false, atDocumentEnd = false,
+        )
+    }
+
+    /** 一次 DPAD 后备（真实时间戳见 [sendKeyPair]）；内部框不发，直接失败。落点未知，changed 记 null。 */
+    private fun verticalFallbackResult(
+        ic: InputConnection,
+        direction: Int,
+        selecting: Boolean,
+        before: Pair<Int, Int>?,
+        allowDpadFallback: Boolean,
+        lineText: String?,
+        atDocumentStart: Boolean?,
+        atDocumentEnd: Boolean?,
+    ): VerticalMoveResult {
+        if (!allowDpadFallback) {
+            return VerticalMoveResult(
+                before, before, changed = false, route = VerticalRoute.FAILED, accepted = false,
+                lineText = lineText,
+                atDocumentStart = atDocumentStart, atDocumentEnd = atDocumentEnd,
+            )
+        }
+        val key = if (direction < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+        val accepted = sendKeyPair(ic, key, selecting)
+        return VerticalMoveResult(
+            before, after = null, changed = if (accepted) null else false,
+            route = VerticalRoute.DPAD_FALLBACK, accepted = accepted, lineText = null,
+            atDocumentStart = atDocumentStart, atDocumentEnd = atDocumentEnd,
+        )
     }
 
     /** 行首/行尾按视觉行，由宿主处理 Home/End；选择时保持锚点。 */
@@ -730,72 +1109,9 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
     }
 
     /**
-     * 编辑面板上下键复探确认宿主吞了第一次 DPAD 后，只补发同一方向键一次（第三十一版）。
-     * 不重走 [sendHostMove] 的折叠/锚点逻辑：第一次已处理过（选择活动端在锚点左边已折叠、
-     * 等宿主回报接回锚点），重发时锚点还没接回就不带 Shift，与首发一致；
-     * 其余选择模式照旧带 Shift。文首/文末仍不发，避免焦点跳出输入框。
-     */
-    fun resendVerticalHostKey(ic: InputConnection, direction: Int, selecting: Boolean): Boolean {
-        if (direction == 0) return false
-        bind(ic)
-        val backwards = direction < 0
-        val extracted = snapshot(ic)
-        if (extracted != null) {
-            val start = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
-            val end = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
-            val position = if (selecting) active ?: end else if (backwards) start else end
-            if (atDocumentEdge(ic, position, start, end, backwards)) return false
-        } else {
-            val adjacent = runCatching {
-                if (backwards) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
-            }.getOrNull()
-            if (adjacent.isNullOrEmpty()) return false
-        }
-        val key = if (backwards) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-        return sendKeyPair(ic, key, selecting && pendingAnchor == null)
-    }
-
-    /**
-     * DPAD 首发加重发都被宿主吞掉后的最后兜底：按逻辑行（实际换行分行）setSelection 一步。
-     * 选择模式带锚点：活动端在锚点左边、选区已折叠等回报时，先把锚点接回来再算目标，
-     * 不能走 [moveVertical] 的 syncSelection——折叠选区会把锚点误认成折叠位置、选区就丢了。
-     * 读不到文字或活动端不在读到的窗口内时不动，宁可没移动也不乱设选区。
-     */
-    fun fallbackVerticalLogical(ic: InputConnection, direction: Int, selecting: Boolean): Boolean {
-        if (direction == 0) return false
-        bind(ic)
-        if (!selecting) {
-            resetSelection()
-            return moveVertical(ic, direction, selecting = false, lines = null)
-        }
-        val extracted = snapshot(ic) ?: return false
-        val pending = pendingAnchor
-        if (pending != null) {
-            anchor = pending
-            pendingAnchor = null
-            if (extracted.selectionStart != extracted.selectionEnd) {
-                syncSelection(extracted)
-            } else {
-                active = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
-            }
-        } else {
-            syncSelection(extracted)
-        }
-        if (anchor == null) return false
-        val activeNow = active ?: return false
-        val windowEnd = extracted.startOffset + extracted.text.length
-        if (activeNow !in extracted.startOffset..windowEnd) return false
-        val target = extracted.startOffset +
-            verticalTextTarget(extracted.text, activeNow - extracted.startOffset, direction.compareTo(0))
-        if (target == activeNow) return false
-        // setSelection 内部按锚点/活动端小大顺序设置，锚点保持不变。
-        return setSelection(ic, target, selecting = true)
-    }
-
-    /**
      * 选择时先按住 Shift：EditText 只看 Shift 键本身设置的状态，不看方向键事件的 meta。
-     * 时间戳用真实 uptime（第三十一版）：0 时间戳的事件有的宿主直接丢，
-     * 这正是第一次 DPAD 被吞、上下键没反应的嫌疑之一；与开头/结尾兜底键同一口径。
+     * 时间戳用真实 uptime：0 时间戳的事件有的宿主直接丢；
+     * 编辑面板上下键的一次 DPAD 后备与开头/结尾兜底键同一口径。
      */
     private fun sendKeyPair(ic: InputConnection, key: Int, selecting: Boolean): Boolean {
         val now = SystemClock.uptimeMillis()
@@ -937,125 +1253,115 @@ internal fun documentBoundaryAnnouncement(
     else -> "开头，${spokenCharName(edgeChar)}"
 }
 
-/** 落点逻辑行的行首判定：[firstChar] 为 "" 是空行、null 是探不到；[atFirstLine] null 是探不到。 */
-internal data class LineStartProbe(val firstChar: String?, val atFirstLine: Boolean?)
+/** 编辑面板上下键一步实际走了哪条路，只进诊断日志的 route 字段。 */
+internal enum class VerticalRoute(val logName: String) {
+    /** 外部框同步逻辑行 setSelection。 */
+    LOGICAL("logical"),
+    /** 内部框按自己的排版视觉行 setSelection。 */
+    VISUAL("visual"),
+    /** 读不到文字或 setSelection 被拒时的一次 DPAD 后备。 */
+    DPAD_FALLBACK("dpad_fallback"),
+    /** 终端照旧发 DPAD（控制器终端分支）。 */
+    TERMINAL_DPAD("terminal_dpad"),
+    /** 已在文首/文末，原地不动且不发 DPAD。 */
+    EDGE("edge"),
+    /** 没移动也没发键（内部框被拒、目标原地等）。 */
+    FAILED("failed"),
+}
 
 /**
- * 由活动端前后的文字算落点逻辑行（按实际换行分行，软折行算同一段、念段落首字）的第一个字。
- * [beforeActive] 是活动端之前的文字（可能只是尾部一段），[reachedDocumentStart] 表示这段已到文首；
- * [afterActive] 是活动端之后的文字（至少第一个字，空串表示文末，null 表示探不到）。
+ * 编辑面板上下键一步的同步结果：播报与一行 vertical 日志都只看它，不再延迟复探。
+ * [before]/[after] 是选区绝对偏移（小、大顺序），读不到为 null；[changed] 确认动了 true、
+ * 确认没动 false、DPAD 后备等宿主异步处理时 null。[lineText] 是落点整行全部文本
+ * （空行是空串），读不到整行或落点未知为 null。
  */
-internal fun lineStartProbe(
-    beforeActive: String?,
-    reachedDocumentStart: Boolean,
-    afterActive: String?,
-): LineStartProbe {
-    if (beforeActive == null) return LineStartProbe(null, null)
-    val separator = beforeActive.indexOfLast(::isParagraphSeparator)
-    val atFirstLine: Boolean?
-    val lineContentBeforeCursor: String
-    if (separator >= 0) {
-        atFirstLine = false
-        lineContentBeforeCursor = beforeActive.substring(separator + 1)
-    } else if (reachedDocumentStart) {
-        atFirstLine = true
-        lineContentBeforeCursor = beforeActive
-    } else {
-        // 段落首字在探到的范围之外，探不到就不猜。
-        return LineStartProbe(null, null)
-    }
-    if (lineContentBeforeCursor.isNotEmpty()) {
-        return LineStartProbe(firstCodePointOf(lineContentBeforeCursor), atFirstLine)
-    }
-    // 光标正在行首：第一个字看活动端之后；后面是换行或文末就是空行。
-    val firstChar = when {
-        afterActive == null -> null
-        afterActive.isEmpty() -> ""
-        isParagraphSeparator(afterActive[0]) -> ""
-        else -> firstCodePointOf(afterActive)
-    }
-    return LineStartProbe(firstChar, atFirstLine)
-}
-
-/** 落点是不是最后一逻辑行：活动端之后有换行就不是；探到文末且无换行就是；探不到为 null。 */
-internal fun atLastLineProbe(afterActive: String?, reachedDocumentEnd: Boolean): Boolean? = when {
-    afterActive == null -> null
-    afterActive.any(::isParagraphSeparator) -> false
-    reachedDocumentEnd -> true
-    else -> null
-}
-
-/** 行首字念法：空行念空行，空格念空格，其余照 [spokenCharName]；探不到返回 null。 */
-internal fun spokenLineFirstChar(firstChar: String?): String? = when (firstChar) {
-    null -> null
-    "", "\n", "\r" -> "空行"
-    else -> spokenCharName(firstChar)
-}
-
-/** 上下移动播报的判定输入，全部由控制器复探后填好；null 一律表示探不到。 */
-internal data class VerticalAnnounceInput(
-    /** -1 向上，1 向下。 */
-    val direction: Int,
-    val selecting: Boolean,
-    val secret: Boolean,
-    /** 选区（或光标）确认动了 true、确认没动 false、探不到 null。 */
-    val selectionChanged: Boolean?,
-    /** 移动动作本身被接受（方向键发出去了 / setSelection 返回成功）。 */
-    val moveAccepted: Boolean,
-    /** 落点逻辑行第一个字（"" 空行）；探不到或密码框为 null。 */
-    val lineFirstChar: String?,
-    val atFirstLine: Boolean?,
-    val atLastLine: Boolean?,
-    /** 选择模式选区长度变化时的现成文案（如「某，已选中」）；长度没变或探不到为 null。 */
-    val selectionChangeText: String? = null,
+internal data class VerticalMoveResult(
+    val before: Pair<Int, Int>?,
+    val after: Pair<Int, Int>?,
+    val changed: Boolean?,
+    val route: VerticalRoute,
+    /** setSelection 成功或 DPAD 发出去了。 */
+    val accepted: Boolean,
+    val lineText: String?,
+    /** 落点活动端在文首（偏移 0）；探不到为 null。 */
+    val atDocumentStart: Boolean?,
+    /** 落点活动端在文末；探不到为 null。 */
+    val atDocumentEnd: Boolean?,
 )
 
+/** 当前落点整行快照（长按松手补念用）；[lineText] 口径同 [VerticalMoveResult.lineText]。 */
+internal data class VerticalLineSnapshot(
+    val lineText: String?,
+    val atDocumentStart: Boolean?,
+    val atDocumentEnd: Boolean?,
+)
+
+/** 整行念法：空行念空行，纯空白行逐个念空格/制表符（不然播报会被当空白吞掉），其余照全文。 */
+internal fun spokenWholeLine(lineText: String?): String? = when {
+    lineText == null -> null
+    lineText.isEmpty() -> "空行"
+    lineText.isBlank() -> lineText.map { char ->
+        when (char) {
+            ' ' -> "空格"
+            '\t' -> "制表符"
+            '　' -> "全角空格"
+            '\u00A0' -> "不换行空格"
+            else -> if (char.isWhitespace()) "空白" else char.toString()
+        }
+    }.joinToString("，")
+    else -> lineText
+}
+
 /**
- * 上下移动播报文案（用户口径：只念落点那行第一个字，任何情况不静默）：
- * 动了念行首字（空格念空格、空行念空行），探不到行首字或密码框念上一行/下一行；
- * 确认没动且在第一/最后一逻辑行念「第一行，X/最后一行，X」，
- * 确认还有行却没动念未能向上/向下移动；探不到时按意图念，不静默。
- * 选择模式长度变化优先念变化段，长度未变同样按上面规则念。
+ * 编辑面板上下移动播报文案（第三十二版，任何情况不静默）：
+ * 落点整行全部文本照念，空行念空行；落点在文首/文末带「文首，/文末，」，
+ * 已在文首/文末没动念「已到文首，整行/已到文末，整行」；
+ * 读不到整行或密码框念上一行/下一行（文首文末仍念明），确认没动又不在边上念未能移动。
+ * [lineText] 可由控制器用内部框视觉行文本覆盖结果里的逻辑行文本。
  */
-internal fun verticalMoveAnnouncement(input: VerticalAnnounceInput): String {
-    val up = input.direction < 0
-    input.selectionChangeText?.let { return it }
-    val lineFirst = if (input.secret) null else spokenLineFirstChar(input.lineFirstChar)
-    val edgeLine = if (up) input.atFirstLine else input.atLastLine
-    fun edgeText(): String {
-        val name = if (up) "第一行" else "最后一行"
-        return if (lineFirst == null) name else "$name，$lineFirst"
+internal fun verticalMoveAnnouncement(
+    direction: Int,
+    secret: Boolean,
+    result: VerticalMoveResult,
+    lineText: String? = result.lineText,
+): String {
+    val up = direction < 0
+    val line = if (secret) null else spokenWholeLine(lineText)
+    val edge = when {
+        up && result.atDocumentStart == true ->
+            if (result.changed == false) "已到文首" else "文首"
+        !up && result.atDocumentEnd == true ->
+            if (result.changed == false) "已到文末" else "文末"
+        else -> null
     }
-    return when (input.selectionChanged) {
-        true -> lineFirst ?: if (up) "上一行" else "下一行"
-        false -> when (edgeLine) {
-            true -> edgeText()
-            false -> if (up) "未能向上移动" else "未能向下移动"
-            // 没动、是不是边行又探不到：按意图念第一/最后一行，不静默、也不误报失败。
-            null -> edgeText()
-        }
-        null -> when {
-            lineFirst != null -> lineFirst
-            input.moveAccepted -> if (up) "上一行" else "下一行"
-            edgeLine == false -> if (up) "未能向上移动" else "未能向下移动"
-            else -> edgeText()
-        }
+    if (result.changed == false && edge == null) {
+        val failure = if (up) "未能向上移动" else "未能向下移动"
+        return if (line == null) failure else "$failure，$line"
+    }
+    if (line != null) return if (edge == null) line else "$edge，$line"
+    if (edge != null) return edge
+    return if (result.accepted || result.changed == true) {
+        if (up) "上一行" else "下一行"
+    } else {
+        if (up) "未能向上移动" else "未能向下移动"
     }
 }
 
-/** 编辑面板上下键的触发来源，只进诊断日志（不记文字内容），用来分清抬手、长按首发与连发。 */
+/** 编辑面板上下键的触发来源，只进诊断日志（不记文字内容），用来分清抬手、长按首发、连发与松手。 */
 internal enum class VerticalMoveSource(val logName: String) {
     /** 读屏摸键抬手（含无障碍语义点击确认）。 */
     LIFT("lift"),
-    /** 读屏长按满首发阈值走的第一行。 */
+    /** 读屏长按满 600ms 首发走的第一行。 */
     LONG_FIRST("long_first"),
     /** 长按首发之后的连发，次数见 [VerticalEditAction.repeatCount]。 */
     REPEAT("repeat"),
+    /** 长按松手：不移动，只念最终落点整行，repeatCount 是最后一步的序号。 */
+    LONG_END("long_end"),
     /** 没带来源的旧调用（非读屏点按、测试、其他入口）。 */
     UNKNOWN("unknown"),
 }
 
-/** 解析后的编辑面板上下动作：[repeatCount] 是首发之后第几次连发（首发/抬手为 0）。 */
+/** 解析后的编辑面板上下动作：[repeatCount] 是连发序号（首发/抬手为 0，松手为最后一步序号）。 */
 internal data class VerticalEditAction(
     val baseAction: String,
     val direction: Int,
@@ -1066,9 +1372,9 @@ internal data class VerticalEditAction(
 
 /**
  * 编辑面板上下键动作串：基础动作后可带来源后缀（`arrow_up@lift`、`select_arrow_down@long_first`、
- * `arrow_down@repeat:2`），由读屏抬手/长按路径写入，控制器解析后剥掉再走原有分发
- * （终端等只认基础动作的路径不受影响）。不是上下动作返回 null；后缀写坏时按来源不明处理、
- * 动作照常执行，不因日志标记丢一次移动。
+ * `arrow_down@repeat:2`、`arrow_down@long_end:2`），由读屏抬手/长按路径写入，控制器解析后剥掉
+ * 再走原有分发（终端等只认基础动作的路径不受影响；long_end 控制器单独处理、不发键）。
+ * 不是上下动作返回 null；后缀写坏时按来源不明处理、动作照常执行，不因日志标记丢一次移动。
  */
 internal fun parseVerticalAction(action: String): VerticalEditAction? {
     val base = action.substringBefore('@')
@@ -1086,6 +1392,12 @@ internal fun parseVerticalAction(action: String): VerticalEditAction? {
             if (count != null && count in 1..10_000) VerticalMoveSource.REPEAT to count
             else VerticalMoveSource.UNKNOWN to 0
         }
+        suffix == "long_end" -> VerticalMoveSource.LONG_END to 0
+        suffix.startsWith("long_end:") -> {
+            val count = suffix.removePrefix("long_end:").toIntOrNull()
+            if (count != null && count in 0..10_000) VerticalMoveSource.LONG_END to count
+            else VerticalMoveSource.UNKNOWN to 0
+        }
         else -> VerticalMoveSource.UNKNOWN to 0
     }
     return VerticalEditAction(
@@ -1095,53 +1407,4 @@ internal fun parseVerticalAction(action: String): VerticalEditAction? {
         source = source,
         repeatCount = repeatCount,
     )
-}
-
-/** 上下键复探没动时的补偿决定：先补发一次 DPAD，再没动退回逻辑行 setSelection，之后不再补。 */
-internal enum class VerticalCompensation { NONE, RESEND_DPAD, LOGICAL_FALLBACK }
-
-/** 补偿判定输入，全部由控制器复探后填好；null 一律表示探不到，探不到就不补，免得重复走一行。 */
-internal data class VerticalCompensationInput(
-    /** 这一步走的是宿主 DPAD 路径（外部多行框）；内部框/单行框自己 setSelection，不补发方向键。 */
-    val hostDpad: Boolean,
-    /** 选区确认动了 true、确认没动 false、探不到 null。 */
-    val selectionChanged: Boolean?,
-    /**
-     * 选择活动端在锚点左边、选区已折叠等宿主回报且折叠位置没变：选区偏移看着变了
-     * （折叠），其实活动端一步没走，按没动算。
-     */
-    val pendingAnchorUnmoved: Boolean = false,
-    /** 活动端确认在文首（向上）/文末（向下）true、确认不在 false、探不到 null。 */
-    val atDocumentEdge: Boolean?,
-    /** 复探时还是发起移动的同一个输入会话/输入框。 */
-    val sameSession: Boolean,
-    /** 代次仍是最新：期间没有新的上下动作（长按连发每一步都换代次，旧步不许再补行）。 */
-    val generationCurrent: Boolean,
-    /** 已补偿到第几段：0 还没补、1 已补发 DPAD、2 已逻辑行兜底。 */
-    val stage: Int,
-    /** 非选择模式按下时已有选区：这一步只折叠选区、没发 DPAD，不按吞键补偿。 */
-    val collapseOnly: Boolean = false,
-    /**
-     * 这次复探等满了延迟（不是选区回报触发的提前复探）：提前复探时宿主可能还在
-     * 处理第一次 DPAD（选择折叠的回报就会提前触发），这时补发会和首发一起落地多走一行。
-     */
-    val fullDelayReprobe: Boolean = true,
-)
-
-/**
- * 第三十一版上下键补偿决策（根因：宿主吞第一次 DPAD、旧复探只播报不重试）：
- * 复探确认选区没变、确认不在文首/文末、同一会话、代次最新时，
- * 第一段补发一次 DPAD，第二段退回逻辑行 setSelection；任何一项确认不了都不补，
- * 宁可这一步没走（播报会念未能移动），也不能在宿主其实已处理时多走一行。
- */
-internal fun verticalCompensation(input: VerticalCompensationInput): VerticalCompensation {
-    if (!input.hostDpad || input.collapseOnly) return VerticalCompensation.NONE
-    if (!input.sameSession || !input.generationCurrent) return VerticalCompensation.NONE
-    if (!input.fullDelayReprobe) return VerticalCompensation.NONE
-    if (input.stage >= 2) return VerticalCompensation.NONE
-    val unmoved = input.pendingAnchorUnmoved || input.selectionChanged == false
-    if (!unmoved) return VerticalCompensation.NONE
-    if (input.atDocumentEdge != false) return VerticalCompensation.NONE
-    return if (input.stage == 0) VerticalCompensation.RESEND_DPAD
-    else VerticalCompensation.LOGICAL_FALLBACK
 }

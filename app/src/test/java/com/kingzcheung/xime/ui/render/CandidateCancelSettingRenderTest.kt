@@ -76,7 +76,7 @@ class CandidateCancelSettingRenderTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(tagged)
         val setting = rule.onNode(tagged)
         setting.assertIsOn()
-        // 滚到的那一行可能正在页底，中间压着悬浮的「显示键盘」按钮：点右边的开关。
+        // 滚到的那一行可能正在页底：点右边的开关。
         setting.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 24.dp.toPx(), height / 2f)) }
         setting.assertIsOff()
         assertFalse(SettingsPreferences.shouldShowCandidateCancelButton(context))

@@ -8,7 +8,15 @@ import com.kingzcheung.xime.model.DownloadMirrors
 import com.kingzcheung.xime.model.DownloadRegion
 import com.kingzcheung.xime.model.ModelCategory
 import com.kingzcheung.xime.model.ModelImporter
+import com.kingzcheung.xime.model.ModelDownloadCompletion
+import com.kingzcheung.xime.model.ModelDownloadPhase
+import com.kingzcheung.xime.model.ModelDownloadProgress
+import com.kingzcheung.xime.model.ModelDownloadSource
 import com.kingzcheung.xime.model.ModelDownloadState
+import com.kingzcheung.xime.model.modelDownloadResumePercent
+import com.kingzcheung.xime.model.modelDownloadSentenceBlockedReason
+import com.kingzcheung.xime.model.modelDownloadSpeechCompletion
+import com.kingzcheung.xime.model.modelDownloadTapProgressText
 import com.kingzcheung.xime.model.ModelInfo
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.model.ModelVersion
@@ -36,7 +44,16 @@ data class ModelItemState(
     val installedVersion: String? = null,
     /** 输入法目录里和这个候选模型同名、认不出版本的文件（挡着下载的这一版装不上）。 */
     val unknownFiles: List<String> = emptyList(),
+    /** 细下载状态（阶段/来源/百分比）；完成的不留，行上按已下载显示。 */
+    val progress: ModelDownloadProgress? = null,
+    /** 断点文件已下的百分比（进程重启后显示已下百分之几、继续下载）；没有断点为 null。 */
+    val resumePercent: Int? = null,
+    /** 断点保留字节（总大小不知道时念已下多少）。 */
+    val resumeBytes: Long = 0L,
 ) {
+    /** 正在排队/下载/校验/安装（按钮原地变进度，点按只朗读）。 */
+    val isDownloading: Boolean get() = progress?.phase?.isActive == true
+
     /** 是否已有更新：已下载且本地版本 != 索引默认版本。 */
     val hasUpdate: Boolean
         get() {
@@ -64,8 +81,10 @@ data class ModelManagementUiState(
     val detectedChina: Boolean = false,
     /** 已停用的旧模型（白名单外已装文件）：模型管理单独一组，只列名称大小 + 删除。 */
     val legacyModels: List<ModelManagementPlan.LegacyModelItem> = emptyList(),
-    /** 操作结果播报（模型管理页 live region 朗读，不只 Toast）；与 toastMessage 同步设置。 */
+    /** 操作结果播报（选用/删除/导入等）：页面 announceForAccessibility 念，不走列表顶部 live region。 */
     val announcement: String? = null,
+    /** 播报序号：同一句连说两遍也靠序号区分，页面念完清掉不重复念。 */
+    val announcementSeq: Long = 0L,
     /** 现在识别在用的语音模型 id（手动组合或自动安排），行状态念「当前选用」。 */
     val currentSpeechIds: Set<String> = emptySet(),
     /** 语音页手动组合单选的当前值；null = 自动。 */
@@ -92,8 +111,27 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     val uiState: StateFlow<ModelManagementUiState> = _uiState.asStateFlow()
 
     init {
+        // 进程重启后落盘的完成/失败播报先读回来，页面前台时补播一次。
+        ModelManager.loadDownloadAnnouncements(context)
         viewModelScope.launch {
             ModelManager.modelsFlow.drop(1).collectLatest { loadModels() }
+        }
+        viewModelScope.launch {
+            var previousPhases = emptyMap<String, ModelDownloadPhase>()
+            ModelManager.downloadProgress.collect { progresses ->
+                _uiState.update { current ->
+                    current.copy(models = current.models.map { item ->
+                        val progress = progresses[item.model.id]
+                            ?.takeUnless { it.phase == ModelDownloadPhase.COMPLETE }
+                        if (progress == item.progress) item else item.copy(progress = progress)
+                    })
+                }
+                // 失败后断点还在：刷一次行状态，按钮变重试下载并写已下百分比。
+                val failedNow = progresses.filterValues { it.phase == ModelDownloadPhase.FAILED }.keys
+                    .filter { previousPhases[it] != ModelDownloadPhase.FAILED }
+                previousPhases = progresses.mapValues { it.value.phase }
+                if (failedNow.isNotEmpty()) loadModels()
+            }
         }
         viewModelScope.launch {
             var completed = emptySet<String>()
@@ -137,6 +175,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     ModelManager.getModelSizeOnDisk(context, model.id)
                 }, storedVersion?.files?.sumOf { it.sizeBytes } ?: 0L)
             } else 0L
+            // 没下完时查断点：进程被杀/下载失败后回来，行上写已下百分之几、按钮变继续下载。
+            val (partialBytes, partialTotal) = if (downloaded) 0L to -1L
+                else withContext(Dispatchers.IO) { ModelManager.partialDownloadInfo(context, model) }
             ModelItemState(
                 model = model,
                 isDownloaded = downloaded,
@@ -149,6 +190,10 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 } ?: storedVersion?.version ?: versions[model.id] else null,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,
+                progress = ModelManager.downloadProgress.value[model.id]
+                    ?.takeUnless { it.phase == ModelDownloadPhase.COMPLETE },
+                resumePercent = modelDownloadResumePercent(partialBytes, partialTotal),
+                resumeBytes = partialBytes,
             )
         }
         val extra = withContext(Dispatchers.IO) {
@@ -167,9 +212,20 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             manualSpeechChoice = extra.first.third, activeSentenceTier = extra.second) }
     }
 
-    /** 操作结果：模型管理页用 live region 朗读 announcement，其它旧页照旧弹 toastMessage。 */
+    /** 操作结果：模型管理页 announceForAccessibility 念 announcement，其它旧页照旧弹 toastMessage。 */
     private fun announce(message: String) {
-        _uiState.update { it.copy(announcement = message, toastMessage = message) }
+        _uiState.update {
+            it.copy(announcement = message, toastMessage = message,
+                announcementSeq = it.announcementSeq + 1)
+        }
+    }
+
+    /**
+     * 只弹 Toast 不进页面播报：下载完成/失败由 ModelManager 的持久事件念
+     * （离开回来补播、带序号清），这里再 announce 会在模型页念两遍。
+     */
+    private fun toastOnly(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
     }
 
     fun clearAnnouncement() {
@@ -262,6 +318,23 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
     fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false) {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
         if (index < 0) return
+        val self = _uiState.value.models[index]
+        // 已经在下：不重复启动，念当前进度（按钮点按也是这个口径）。
+        self.progress?.takeIf { it.phase.isActive }?.let { active ->
+            announce(modelDownloadTapProgressText(self.model.name, active))
+            return
+        }
+        // 整句模型一次只能下一档：别的档在下时入口本已置灰，这里再挡一道并念明原因。
+        if (modelId in ModelManagementPlan.sentenceModelIds) {
+            val blocking = _uiState.value.models.firstOrNull {
+                it.model.id in ModelManagementPlan.sentenceModelIds &&
+                    it.model.id != modelId && it.isDownloading
+            }
+            if (blocking != null) {
+                announce(modelDownloadSentenceBlockedReason(blocking.model.name, blocking.progress!!))
+                return
+            }
+        }
         val unknown = _uiState.value.models[index].unknownFiles
         if (!replaceUnknown && unknown.isNotEmpty()) {
             _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
@@ -271,7 +344,11 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
 
         viewModelScope.launch {
             updateModelState(index) {
-                it.copy(downloadState = ModelDownloadState.Downloading(0f, 0, -1))
+                it.copy(downloadState = ModelDownloadState.Downloading(
+                        (it.resumePercent ?: 0) / 100f, it.resumeBytes, -1),
+                    progress = ModelDownloadProgress(modelId, ModelDownloadPhase.QUEUED,
+                        it.resumePercent, it.resumeBytes, -1L, ModelDownloadSource.MANUAL,
+                        updatedAtMs = System.currentTimeMillis()))
             }
 
             var downloadError: String? = null
@@ -290,7 +367,21 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     }
                     else -> {}
                 }
-            }, selectedVersion, replaceUnknown = replaceUnknown)
+            }, selectedVersion, replaceUnknown = replaceUnknown,
+                source = ModelDownloadSource.MANUAL,
+                completion = {
+                    // 完成播报区分已自动选用/点选用：按完成这一刻的选用状态算。
+                    val state = _uiState.value
+                    val downloadedAfter = state.models.filter { it.isDownloaded }
+                        .map { it.model.id }.toSet() + modelId
+                    when {
+                        modelId in ModelManagementPlan.sentenceModelIds ->
+                            ModelDownloadCompletion.AUTO_SELECTED
+                        modelId in ModelManagementPlan.speechModelIds ->
+                            modelDownloadSpeechCompletion(modelId, state.manualSpeechChoice, downloadedAfter)
+                        else -> ModelDownloadCompletion.GENERIC
+                    }
+                })
 
             if (downloadError != null) {
                 // 失败原因留在按钮和详情页上，再弹一句：以前这里改回空闲，按钮回到「获取」，看不出发生了什么。
@@ -298,10 +389,16 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     ModelManager.unknownRuntimeFiles(context, _uiState.value.models[index].model)
                 }
                 updateModelState(index) { it.copy(unknownFiles = unknownNow) }
-                announce("下载「${_uiState.value.models[index].model.name}」失败：$downloadError")
+                // 失败播报走 ModelManager 持久事件（原因加重试，离开回来补播），这里只弹 Toast。
+                toastOnly("下载「${_uiState.value.models[index].model.name}」失败：$downloadError")
+                loadModels()
             } else {
                 val downloaded = withContext(Dispatchers.IO) {
-                    ModelManager.isModelDownloaded(context, modelId)
+                    ModelManager.isModelDownloaded(context, modelId) ||
+                        // 整句非当前档只存下载副本也算下好了（以前这里判没下完又不提示，静默失败）。
+                        ModelManager.getModel(modelId)?.let {
+                            ModelManager.storedVersionOf(context, it) != null
+                        } == true
                 }
                 val size = if (downloaded) {
                     withContext(Dispatchers.IO) {
@@ -337,7 +434,13 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                             "「$name」已安装，重新启动输入法后生效"
                         else -> "「$name」下载完成"
                     }
-                    announce(message)
+                    // 完成强提示走 ModelManager 持久事件（区分自动选用/点选用、提醒关联网），
+                    // 这里只弹 Toast 给商店等旧页，模型页不念第二遍。
+                    toastOnly(message)
+                    loadModels()
+                } else {
+                    // 没报错也没下成：失败原因已由 ModelManager 落持久播报，
+                    // 这里刷行状态让按钮回到重试/继续下载，不静默。
                     loadModels()
                 }
             }
@@ -456,7 +559,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val message = try { block().message() } catch (e: Exception) { "导入失败：${e.message}" }
             loadModels()
-            _uiState.update { it.copy(isImporting = false, announcement = message, toastMessage = message) }
+            _uiState.update { it.copy(isImporting = false, announcement = message, toastMessage = message,
+                announcementSeq = it.announcementSeq + 1) }
         }
     }
 

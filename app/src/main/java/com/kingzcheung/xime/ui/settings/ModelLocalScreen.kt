@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -46,16 +47,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,17 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingzcheung.xime.model.DownloadRegion
+import com.kingzcheung.xime.model.ModelDownloadPhase
 import com.kingzcheung.xime.model.ModelDownloadState
+import com.kingzcheung.xime.model.modelDownloadPhaseButtonText
+import com.kingzcheung.xime.model.modelDownloadProgressButtonDescription
+import com.kingzcheung.xime.model.modelDownloadRowDescription
+import com.kingzcheung.xime.model.modelDownloadSentenceBlockedReason
+import com.kingzcheung.xime.model.modelDownloadStartButtonDescription
+import com.kingzcheung.xime.model.modelDownloadStartButtonText
+import com.kingzcheung.xime.model.modelDownloadStatusText
+import com.kingzcheung.xime.model.modelDownloadTapProgressText
+import com.kingzcheung.xime.model.modelDownloadFormatBytes
 import com.kingzcheung.xime.model.ModelManagementPlan
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.SpeechPlanner
@@ -72,6 +83,7 @@ import com.kingzcheung.xime.viewmodel.ModelItemState
 import com.kingzcheung.xime.viewmodel.PendingReplace
 import com.kingzcheung.xime.viewmodel.ModelManagementViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -102,7 +114,9 @@ internal fun ModelManagementEntryRow(onClick: () -> Unit) {
 /**
  * 模型管理全量页（第二十八版）：语音模型 Paraformer/SenseVoice/X-ASR、整句三档全列，
  * 每行名称用途、大小、状态（当前选用/已下载/未下载/下载中百分比）+ 文字大按钮下载/选用/删除；
- * 白名单外已装旧模型单独「已停用的旧模型」组只给删除。结果用 live region 朗读，不只 Toast。
+ * 白名单外已装旧模型单独「已停用的旧模型」组只给删除。第三十二版：下载按钮原地变
+ * 下载中百分之几/校验中/安装中不丢焦点，行语义合并名称大小状态，播报走
+ * ModelManager 持久事件 + announceForAccessibility，不靠列表顶部 live region。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,13 +131,59 @@ fun ModelLocalContent(
     var pendingLegacyDelete by remember { mutableStateOf<ModelManagementPlan.LegacyModelItem?>(null) }
     var pendingUnknownDelete by remember { mutableStateOf<ModelItemState?>(null) }
     var pendingDownload by remember { mutableStateOf<ModelItemState?>(null) }
-    var autoUpdate by remember { mutableStateOf(com.kingzcheung.xime.model.ModelAutoUpdater.isEnabled(context)) }
+    // 自动更新开关显示偏好本身：联网关着时偏好照样开着，副标题写明现在不更新。
+    var autoUpdate by remember {
+        mutableStateOf(com.kingzcheung.xime.model.ModelAutoUpdater.isPreferenceEnabled(context))
+    }
     // 联网总开关（第三十一版从语音转文本页搬到本页顶部）：同一偏好、同一门控，只搬 UI，默认关。
     var networkEnabled by remember { mutableStateOf(SettingsPreferences.isNetworkEnabled(context)) }
     val settingsView = LocalView.current
+    var resumed by remember { mutableStateOf(false) }
+    // 进页这一刻的播报序号水位：之前攒的不落盘播报（旧进度/校验）过期丢弃，
+    // 落盘的完成/失败补播一次；进页之后的新播报照常念。
+    val entryWatermark = rememberSaveable {
+        com.kingzcheung.xime.model.ModelManager.downloadAnnouncements.value
+            .maxOfOrNull { it.seq } ?: 0L
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        resumed = true
         networkEnabled = SettingsPreferences.isNetworkEnabled(context)
+        autoUpdate = com.kingzcheung.xime.model.ModelAutoUpdater.isPreferenceEnabled(context)
+        com.kingzcheung.xime.model.ModelManager
+            .dropEphemeralDownloadAnnouncements(context, entryWatermark)
         viewModel.refreshDownloadedState()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        resumed = false
+        // 离开/退后台：进度类播报过期丢弃，回来只补播完成/失败，不补念旧进度。
+        com.kingzcheung.xime.model.ModelManager.dropEphemeralDownloadAnnouncements(context)
+    }
+    // 下载播报消费：只在页面前台逐条念，念完按序号清除，同一条不念两遍。
+    // 多条排队时按字数留出念完的时间再念下一条，免得后一条把前一条冲掉。
+    LaunchedEffect(resumed) {
+        if (!resumed) return@LaunchedEffect
+        com.kingzcheung.xime.model.ModelManager.downloadAnnouncements.collect { events ->
+            val pending = events.sortedBy { it.seq }
+                .filter { it.persistent || it.seq > entryWatermark }
+            pending.forEachIndexed { index, event ->
+                settingsView.announceForAccessibility(event.text)
+                com.kingzcheung.xime.model.ModelManager
+                    .ackDownloadAnnouncement(context, event.seq)
+                if (index < pending.lastIndex) {
+                    delay((event.text.length * 180L).coerceIn(900L, 6_000L))
+                }
+            }
+        }
+    }
+    // 选用/删除/导入等操作结果同样走 announceForAccessibility，靠序号防重复念。
+    var lastAnnouncedSeq by rememberSaveable { mutableStateOf(uiState.announcementSeq) }
+    LaunchedEffect(resumed, uiState.announcementSeq) {
+        val message = uiState.announcement
+        if (resumed && message != null && uiState.announcementSeq > lastAnnouncedSeq) {
+            lastAnnouncedSeq = uiState.announcementSeq
+            settingsView.announceForAccessibility(message)
+            viewModel.clearAnnouncement()
+        }
     }
 
     // 下载联网门控前置：开关关着先提示并给「打开联网开关并下载」，不让用户点了没反应或只看到失败。
@@ -230,16 +290,8 @@ fun ModelLocalContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            uiState.announcement?.let { message ->
-                item(key = "announcement") {
-                    // 操作结果朗读播报（live region），明眼人也看得见同一句。
-                    Text(message, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                            .semantics { liveRegion = LiveRegionMode.Assertive }
-                            .testTag("model-announcement"))
-                }
-            }
+            // 播报不占列表顶部：以前 live region 在这里，念不念得出来全看它在不在屏上，
+            // 还把列表顶下去一截。状态在各行按钮和行文字里，播报走持久事件队列。
             item(key = "network-switch") {
                 SettingsSection(title = "联网") {
                     SettingsToggleItem(
@@ -326,11 +378,15 @@ fun ModelLocalContent(
                     SettingsToggleItem(
                         icon = Icons.TwoTone.Update,
                         title = "自动更新模型",
-                        subtitle = "有新版本时连着 Wi-Fi 自动更新；本页上方联网开关关着时不联网",
+                        subtitle = com.kingzcheung.xime.model.ModelAutoUpdater
+                            .subtitle(autoUpdate, networkEnabled),
                         checked = autoUpdate,
                         onCheckedChange = { enabled ->
                             autoUpdate = enabled
                             com.kingzcheung.xime.model.ModelAutoUpdater.setEnabled(context, enabled)
+                            settingsView.announceForAccessibility(
+                                com.kingzcheung.xime.model.ModelAutoUpdater
+                                    .toggleAnnouncement(enabled, networkEnabled))
                         },
                     )
                 }
@@ -383,18 +439,34 @@ private fun modelSizeText(item: ModelItemState): String = when {
     else -> modelFormatSize(item.model.resolvedVersion()?.files?.sumOf { it.sizeBytes } ?: 0L)
 }
 
-/** 状态文字：当前选用 / 已下载 / 未下载 / 下载中百分比。 */
-private fun modelStatusText(item: ModelItemState, current: Boolean): String =
-    when (val state = item.downloadState) {
-        is ModelDownloadState.Downloading -> "下载中 ${(state.progress.coerceIn(0f, 1f) * 100).toInt()}%"
-        else -> when {
-            item.isDownloaded && current -> "当前选用"
-            item.isDownloaded -> "已下载"
-            else -> "未下载"
-        }
+/**
+ * 状态文字：排队/下载中百分比/校验中/安装中/下载失败原因优先，
+ * 其次当前选用 / 已下载 / 未下载（有断点写已下百分比，进程重启回来也看得见）。
+ */
+private fun modelStatusText(item: ModelItemState, current: Boolean): String {
+    item.progress?.let { return modelDownloadStatusText(it) }
+    (item.downloadState as? ModelDownloadState.Downloading)?.let {
+        return "下载中 ${(it.progress.coerceIn(0f, 1f) * 100).toInt()}%"
     }
+    return when {
+        item.isDownloaded && current -> "当前选用"
+        item.isDownloaded -> "已下载"
+        item.resumePercent != null -> "未下载，已下${item.resumePercent}%，可继续下载"
+        item.resumeBytes > 0 -> "未下载，已下 ${modelDownloadFormatBytes(item.resumeBytes)}，可继续下载"
+        else -> "未下载"
+    }
+}
 
-/** 一行模型：名称、用途、大小·状态，下面一排文字大按钮（不用纯图标，读屏和明眼人都看得懂）。 */
+/** 下载失败过（细状态或旧状态任一说失败）：按钮写重试下载。 */
+private fun modelDownloadFailed(item: ModelItemState): Boolean =
+    item.progress?.phase == ModelDownloadPhase.FAILED ||
+        item.downloadState is ModelDownloadState.Error
+
+/**
+ * 一行模型：名称、用途、大小·状态合并成一个读屏节点一次念完（按钮另算，不混进来），
+ * 下载中下面一条视觉进度条（语义清掉，百分比已在合并描述和按钮描述里，不重复念），
+ * 再下面一排文字大按钮。下载按钮原地变进度不换节点，读屏焦点不丢。
+ */
 @Composable
 private fun ModelManageRow(
     item: ModelItemState,
@@ -402,29 +474,60 @@ private fun ModelManageRow(
     extraDetail: String? = null,
     buttons: @Composable () -> Unit,
 ) {
-    val downloading = item.downloadState is ModelDownloadState.Downloading
-    val error = (item.downloadState as? ModelDownloadState.Error)?.message
+    val progress = item.progress
+    val error = progress?.takeIf { it.phase == ModelDownloadPhase.FAILED }?.message
+        ?: (item.downloadState as? ModelDownloadState.Error)?.message
+    val status = modelStatusText(item, current)
+    val purpose = ModelManagementPlan.purposeOf(item.model.id, item.model.description)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("model-row:${item.model.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(item.model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        Text(ModelManagementPlan.purposeOf(item.model.id, item.model.description),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("${modelSizeText(item)} · ${modelStatusText(item, current)}" +
-            (item.installedVersion?.let { " · 版本 $it" } ?: ""),
-            style = MaterialTheme.typography.bodyMedium,
-            // 下载进度实时播报百分比，不用反复摸回来确认。
-            modifier = if (downloading) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
-        if (error != null && !item.isDownloaded) {
-            Text("下载失败：$error", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        }
-        extraDetail?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
+        Column(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                contentDescription = modelDownloadRowDescription(
+                    item.model.name, purpose, modelSizeText(item), status,
+                    listOfNotNull(
+                        item.installedVersion?.let { "版本 $it" },
+                        error?.takeIf { !item.isDownloaded }?.let { "下载失败：$it" },
+                        extraDetail,
+                    ).joinToString("，").takeIf { it.isNotBlank() },
+                )
+            },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(item.model.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(purpose, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${modelSizeText(item)} · $status" +
+                (item.installedVersion?.let { " · 版本 $it" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium)
+            if (error != null && !item.isDownloaded) {
+                Text("下载失败：$error", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
+            extraDetail?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (progress != null && progress.phase.isActive) {
+            val percent = progress.percent
+            if (percent != null) {
+                LinearProgressIndicator(
+                    progress = { percent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                        .clearAndSetSemantics { }
+                        .testTag("model-progress:${item.model.id}"),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                        .clearAndSetSemantics { }
+                        .testTag("model-progress:${item.model.id}"),
+                )
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -465,16 +568,30 @@ private fun SpeechModelRow(
 ) {
     val current = item.model.id in uiState.currentSpeechIds
     val choice = ModelManagementPlan.speechChoiceFor(item.model.id, downloadedIds)
-    val downloading = item.downloadState is ModelDownloadState.Downloading
+    val view = LocalView.current
+    val activeProgress = item.progress?.takeIf { it.phase.isActive }
     ModelManageRow(item, current,
         extraDetail = if (item.isDownloaded && choice == null)
             "选用它要先下载 Paraformer 和 SenseVoice，它跟在后面整句定稿。" else null) {
         when {
-            downloading -> Text("正在下载，下完自动生效", style = MaterialTheme.typography.bodyMedium)
-            !item.isDownloaded -> ModelActionButton(
-                text = if (item.downloadState is ModelDownloadState.Error) "重试下载" else "下载",
-                description = "下载「${item.model.name}」，大小 ${modelSizeText(item)}",
-                tag = "model-download:${item.model.id}", primary = true, onClick = onDownload)
+            // 下载和进行中是同一个按钮调用点，只换文字/描述/点击动作：
+            // 节点不重建，读屏焦点留在原地，文字原地变下载中百分之几/校验中/安装中。
+            activeProgress != null || !item.isDownloaded -> ModelActionButton(
+                text = activeProgress?.let { modelDownloadPhaseButtonText(it) }
+                    ?: modelDownloadStartButtonText(
+                        modelDownloadFailed(item), item.resumePercent, item.resumeBytes),
+                description = activeProgress?.let {
+                    modelDownloadProgressButtonDescription(item.model.name, modelSizeText(item), it)
+                } ?: modelDownloadStartButtonDescription(
+                    item.model.name, modelSizeText(item), modelDownloadFailed(item),
+                    item.resumePercent, item.resumeBytes),
+                tag = "model-download:${item.model.id}", primary = true,
+                onClick = {
+                    // 进行中点按只朗读进度，不重复触发下载。
+                    if (activeProgress != null) view.announceForAccessibility(
+                        modelDownloadTapProgressText(item.model.name, activeProgress))
+                    else onDownload()
+                })
             else -> {
                 if (choice != uiState.manualSpeechChoice) {
                     val label = when {
@@ -508,27 +625,74 @@ private fun SentenceModelRow(
 ) {
     val active = uiState.activeSentenceTier == item.model.id
     val otherDownloaded = sentenceItems.any { it.model.id != item.model.id && it.isDownloaded }
-    val downloading = item.downloadState is ModelDownloadState.Downloading
+    // 整句一次只能下一档：别的档在下时，这档下载入口置灰并写明原因。
+    val blocking = sentenceItems.firstOrNull { it.model.id != item.model.id && it.isDownloading }
+    val blockedReason = blocking?.let {
+        modelDownloadSentenceBlockedReason(it.model.name, it.progress!!)
+    }
     // 最后一档保留：轻量版只有这一档时不给删，写明原因，同行给下载别的档的入口（下好自动替换）。
     val lastTierKept = active && !otherDownloaded &&
         com.kingzcheung.xime.model.SentenceModelGuarantee.required()
-    ModelManageRow(item, active,
-        extraDetail = if (lastTierKept)
+    val view = LocalView.current
+    val activeProgress = item.progress?.takeIf { it.phase.isActive }
+    val extraDetail = listOfNotNull(
+        if (lastTierKept)
             "这是手机上唯一的整句模型，删了长句打不准，所以保留。要换档就下载别的档，下好自动替换它。"
-        else null) {
+        else null,
+        // 本档没下载又被别的档挡住时，原因写在行里，明眼人和读屏都看得见。
+        if (!item.isDownloaded && !item.isDownloading) blockedReason else null,
+    ).joinToString("").takeIf { it.isNotBlank() }
+    ModelManageRow(item, active, extraDetail = extraDetail) {
         when {
-            downloading -> Text("正在下载，下好自动替换正在用的整句档", style = MaterialTheme.typography.bodyMedium)
-            !item.isDownloaded -> ModelActionButton(
-                text = if (item.downloadState is ModelDownloadState.Error) "重试下载" else "下载",
-                description = "下载「${item.model.name}」，大小 ${modelSizeText(item)}，下好自动替换正在用的整句档",
-                tag = "model-download:${item.model.id}", primary = true, onClick = { onDownload(item) })
+            // 同语音行：下载/进行中同一个按钮调用点原地变文字，焦点不丢；
+            // 别的档在下时置灰，原因在描述和行文字里都写明。
+            activeProgress != null || !item.isDownloaded -> ModelActionButton(
+                text = activeProgress?.let { modelDownloadPhaseButtonText(it) }
+                    ?: modelDownloadStartButtonText(
+                        modelDownloadFailed(item), item.resumePercent, item.resumeBytes),
+                description = activeProgress?.let {
+                    modelDownloadProgressButtonDescription(item.model.name, modelSizeText(item), it)
+                } ?: modelDownloadStartButtonDescription(
+                    item.model.name, modelSizeText(item), modelDownloadFailed(item),
+                    item.resumePercent, item.resumeBytes,
+                    extra = blockedReason ?: "下好自动替换正在用的整句档"),
+                tag = "model-download:${item.model.id}", primary = true,
+                enabled = activeProgress != null || blocking == null,
+                onClick = {
+                    if (activeProgress != null) view.announceForAccessibility(
+                        modelDownloadTapProgressText(item.model.name, activeProgress))
+                    else onDownload(item)
+                })
             lastTierKept -> {
+                // 快捷按钮和各档自己那行同步状态：那档在下就原地变进度，
+                // 另一档在下就置灰写明原因，不出现点了没反应或重复下载。
                 sentenceItems.filter { !it.isDownloaded && it.model.id != item.model.id }.forEach { other ->
+                    val otherBlocking = sentenceItems.firstOrNull {
+                        it.model.id != other.model.id && it.isDownloading
+                    }
+                    val otherProgress = other.progress?.takeIf { it.phase.isActive }
+                    // 快捷按钮和那档自己那行同一个状态、同一个按钮调用点原地变：
+                    // 那档在下显示进度点按朗读，另一档在下置灰写明原因。
                     ModelActionButton(
-                        text = "下载${ModelManagementPlan.sentenceTierShortName(other.model.id)}",
-                        description = "下载「${other.model.name}」，大小 ${modelSizeText(other)}，下好自动替换这一档",
+                        text = otherProgress?.let { modelDownloadPhaseButtonText(it) }
+                            ?: modelDownloadStartButtonText(
+                                modelDownloadFailed(other), other.resumePercent, other.resumeBytes,
+                                shortName = ModelManagementPlan.sentenceTierShortName(other.model.id)),
+                        description = otherProgress?.let {
+                            modelDownloadProgressButtonDescription(other.model.name, modelSizeText(other), it)
+                        } ?: modelDownloadStartButtonDescription(
+                            other.model.name, modelSizeText(other), modelDownloadFailed(other),
+                            other.resumePercent, other.resumeBytes,
+                            extra = otherBlocking?.let {
+                                modelDownloadSentenceBlockedReason(it.model.name, it.progress!!)
+                            } ?: "下好自动替换这一档"),
                         tag = "model-download:${other.model.id}", primary = true,
-                        onClick = { onDownload(other) })
+                        enabled = otherProgress != null || otherBlocking == null,
+                        onClick = {
+                            if (otherProgress != null) view.announceForAccessibility(
+                                modelDownloadTapProgressText(other.model.name, otherProgress))
+                            else onDownload(other)
+                        })
                 }
             }
             else -> {

@@ -65,7 +65,7 @@ class CornerVisibilitySettingsTest {
         }
         // 12-07：上方、下方两个开关合成「键上显示的角标」四选一。
         rule.onNodeWithTag("corner-hints:down").performScrollTo().assertIsSelected()
-        // 页底浮着「显示键盘」按钮，performScrollTo 只把行滚到刚露出、正在按钮底下，按坐标点会点到按钮：一律走语义点击。
+        // performScrollTo 只把行滚到刚露出，按坐标点不稳：一律走语义点击。
         rule.onNodeWithTag("corner-hints:up").performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithTag("corner-hints:up").assertIsSelected()
         rule.onNodeWithTag("corner-hints:down").assertIsNotSelected()

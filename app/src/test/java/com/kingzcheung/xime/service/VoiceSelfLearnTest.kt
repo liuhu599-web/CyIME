@@ -171,6 +171,56 @@ class VoiceSelfLearnTest {
         assertEquals(-1, VoiceSelfLearn.learnCursor(rawCursor = -1, compositionCaret = 0))
     }
 
+    @Test fun fragmentGuardFiveExamples() {
+        // 第三十二版五例（按删短段靠上下文扩张还原）：纠错对与热词分开判。
+        // 1) 你的上下→里的上下：删「你」选「里」靠右上下文扩张，替换对在原句里对得上，学对；
+        //    扩张出的「里的上下」是截断碎片，不作热词。
+        val p1 = VoiceSelfLearn.expandedPairFor("你", "里", "", "的上下", "你的上下")
+        assertEquals("你的上下" to "里的上下", p1)
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("里", p1))
+        // 2) 离职模型→模型模型：删「离职」选「模型」，右上下文正是「模型」，相邻重复、
+        //    差异段与上下文对不齐，整轮不学对、不学热词。左上下文重复同样拦。
+        assertNull(VoiceSelfLearn.expandedPairFor("离职", "模型", "", "模型", "离职模型"))
+        assertNull(VoiceSelfLearn.expandedPairFor("离职", "模型", "模型", "", "模型离职"))
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("模型", null))
+        // 换一种切分拼出模型模型（删「离职模」选「模型模」+右「型」）同样不学。
+        assertNull(VoiceSelfLearn.expandedPairFor("离职模", "模型模", "", "型", "离职模型"))
+        assertTrue(VoiceSelfLearn.isExactDouble("模型模型"))
+        assertFalse(VoiceSelfLearn.isExactDouble("妈妈"))
+        assertFalse(VoiceSelfLearn.isExactDouble("长按触发"))
+        // 3) 上品分居→上品分句：删「居」选「句」靠左上下文扩张，学对；「上品分句」不作热词。
+        val p3 = VoiceSelfLearn.expandedPairFor("居", "句", "上品分", "", "上品分居")
+        assertEquals("上品分居" to "上品分句", p3)
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("句", p3))
+        // 4) 探输入法→坦输入法：删「探」选「坦」靠右上下文扩张，学对（天探输入法里换完正好
+        //    是天坦输入法）；「坦输入法」截断碎片不作热词。整段选上完整词才学热词。
+        val p4 = VoiceSelfLearn.expandedPairFor("探", "坦", "", "输入法", "探输入法")
+        assertEquals("探输入法" to "坦输入法", p4)
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("坦", p4))
+        assertEquals(listOf("天坦输入法"),
+            VoiceSelfLearn.hotwordsFor("天坦输入法", "天探输入法" to "天坦输入法"))
+        // 5) 剪贴板栗→剪贴板里：删「栗」选「里」靠左上下文扩张，学对；「剪贴板里」不作热词。
+        val p5 = VoiceSelfLearn.expandedPairFor("栗", "里", "剪贴板", "", "剪贴板栗")
+        assertEquals("剪贴板栗" to "剪贴板里", p5)
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("里", p5))
+    }
+
+    @Test fun fragmentGuardDoesNotKillGoodCorrections() {
+        // 日志打给你→日志发给你：扩张对照常学（热词只认整段选上的词，单字「发」不入热词）。
+        val pair = VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "日志打给你")
+        assertEquals("日志打给你" to "日志发给你", pair)
+        assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("发", pair))
+        // 长按触发：整段删选四字完整词，对与热词都学，不被相邻重复守卫误杀。
+        assertEquals("长按触法" to "长按触发",
+            VoiceSelfLearn.pairFor("长按触法", "长按触发", "长按触法"))
+        assertEquals(listOf("长按触发"),
+            VoiceSelfLearn.hotwordsFor("长按触发", "长按触法" to "长按触发"))
+        // 删 3 选 4 的完整正词照常作热词，扩张正边（去推拿店里）不作热词。
+        val expanded = VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "我想去", "", "我想去推拉店")
+        assertEquals("去推拉店" to "去推拿店里", expanded)
+        assertEquals(listOf("推拿店里"), VoiceSelfLearn.hotwordsFor("推拿店里", expanded))
+    }
+
     @Test fun pruneHotwordWhenPairRemoved() {
         // 删对联动：正词无其他对支撑一并删；有其他对支撑保留；无关热词保留。
         val words = listOf("天坦读屏", "日志发给你", "推拿店里")
