@@ -227,7 +227,8 @@ fun MenuItemButton(
     if (inlineEditor?.active == true && item.toolbarItem != null && (item.hidden || item.id != QuickActionLayout.PINNED)) {
         val label = if (item.hidden) "添加${item.label}" else "隐藏${item.label}"
         Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp).size(40.dp)
-            .clickable(enabled = inlineEditor.dragging == null, onClickLabel = label) {
+            // 第三十版：标签只留 contentDescription 一份，onClickLabel 同名会让读屏念两遍。
+            .clickable(enabled = inlineEditor.dragging == null) {
                 inlineEditor.toggleVisibility(item.id)
             }.semantics { contentDescription = label }.testTag("quick-action-visibility:${item.id}"),
             contentAlignment = Alignment.Center) {

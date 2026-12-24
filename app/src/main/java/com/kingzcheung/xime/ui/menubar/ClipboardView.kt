@@ -43,8 +43,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -278,16 +279,20 @@ internal fun LongPressMenuOverlay(
                             .then(entry.tag?.let { Modifier.testTag(it) } ?: Modifier)
                             .background(if (index == focusedIndex) cardText.copy(alpha = .12f) else Color.Transparent)
                             // 整行一个无障碍节点：摸到念菜单名（如删除），双击执行；不和条目双击粘贴冲突。
+                            // 只留 contentDescription 一份：不设同名 onClickLabel、子 Text 清语义，
+                            // 否则合并后读屏把菜单名念两遍（带 onClickLabel 是三遍）。
                             .semantics(mergeDescendants = true) { contentDescription = entry.label }
-                            .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = entry.label) { onDismiss(); entry.onClick() }
+                            .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button) {
+                                onDismiss(); entry.onClick()
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             entry.icon?.let {
                                 Icon(it, null, tint = tint, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(12.dp))
                             }
-                            Text(entry.label, color = tint, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.label, modifier = Modifier.clearAndSetSemantics { }, color = tint,
+                                fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

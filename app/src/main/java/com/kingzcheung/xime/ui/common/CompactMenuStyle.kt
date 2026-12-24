@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
@@ -52,6 +53,7 @@ internal fun CompactMenuRow(
     val interaction = if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
     // 整行一个无障碍节点：摸到念菜单名，双击同一节点执行（删除等操作靠这个，子文本不抢焦点）。
+    // 只留 contentDescription 一份：子 Text 清语义，否则合并后读屏把菜单名念两遍。
     Row(modifier.fillMaxWidth().heightIn(min = CompactMenuStyle.MinRowHeight)
         .semantics(mergeDescendants = true) {
             contentDescription = if (supportingText.isNullOrBlank()) label else "$label，$supportingText"
@@ -61,9 +63,11 @@ internal fun CompactMenuRow(
         horizontalArrangement = Arrangement.spacedBy(CompactMenuStyle.ItemGap)) {
         if (icon != null) Icon(icon, null, Modifier.size(CompactMenuStyle.IconSize), tint = foreground)
         Column(Modifier.weight(1f)) {
-            Text(label, color = foreground, fontSize = CompactMenuStyle.FontSize, lineHeight = CompactMenuStyle.LineHeight)
+            Text(label, modifier = Modifier.clearAndSetSemantics { }, color = foreground,
+                fontSize = CompactMenuStyle.FontSize, lineHeight = CompactMenuStyle.LineHeight)
             supportingText?.let {
-                Text(it, color = foreground.copy(alpha = foreground.alpha * .72f), fontSize = 12.sp, lineHeight = 16.sp)
+                Text(it, modifier = Modifier.clearAndSetSemantics { },
+                    color = foreground.copy(alpha = foreground.alpha * .72f), fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
         if (selected != null) {

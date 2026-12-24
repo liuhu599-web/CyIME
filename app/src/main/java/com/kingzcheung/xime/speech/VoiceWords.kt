@@ -112,7 +112,9 @@ internal object VoiceWords {
         val lm = File(filesDir, "rime/t9_ngram.lm")
         val key = (listOf(userFile, correctionsFile, lm) + cellFiles).joinToString("|") { "${it.name}:${it.isFile}:${it.length()}:${it.lastModified()}" }
         cached?.let { if (it.first == key) return@runCatching it.second }
-        val corrections = if (correctionsFile.isFile) correctionsFile.readLines(Charsets.UTF_8) else emptyList()
+        // 第三十版四字门槛：自学习存量短词隔离，不作热词（用户自己的词与细胞词库不受影响）。
+        val corrections = if (correctionsFile.isFile)
+            correctionsFile.readLines(Charsets.UTF_8).filter { it.trim().length >= 4 } else emptyList()
         val user = if (userFile.isFile) userFile.readLines(Charsets.UTF_8).map { it.substringBefore('\t') } else emptyList()
         // 细胞词库各自按权重排好后轮流取，一本大词库（如方舟 5000 多条）不会把别的挤掉。
         val perDict = cellFiles.map { f -> f.useLines(Charsets.UTF_8) { cellWords(it) } }

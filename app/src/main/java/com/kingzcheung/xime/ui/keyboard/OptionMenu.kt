@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -179,8 +180,9 @@ internal fun OptionMenuCard(
                 ) {
                     if (isSelected) Icon(Icons.Default.Check, contentDescription = null, tint = colors.text,
                         modifier = Modifier.align(Alignment.CenterStart).size(CompactMenuStyle.IconSize))
+                    // 只留行上 contentDescription（「选择X」）一份，子 Text 清语义防念两遍。
                     Text(shown[index], maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 20.dp),
+                        modifier = Modifier.clearAndSetSemantics { }.padding(horizontal = 20.dp),
                         fontSize = CompactMenuStyle.FontSize, lineHeight = CompactMenuStyle.LineHeight,
                         textAlign = TextAlign.Center, color = colors.text)
                 }

@@ -113,6 +113,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     internal fun performIdleEnter(connection: android.view.inputmethod.InputConnection? = service.currentInputConnection,
         ctrl: Boolean = false, shift: Boolean = false) {
         val ic = connection ?: return
+        // 回车/发送后编辑位置变了：语音纠错待学习失效，不跟下一句串（第三十版）。
+        VoiceSelfLearn.invalidatePending()
         val info = service.currentInputEditorInfo
         val options = info?.imeOptions ?: 0
         val type = info?.inputType ?: 0
@@ -3569,22 +3571,45 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         auxCode.consumeDelete { result -> if (result != null) sendTransformedResult(result) }
 
     /** Each tap keeps its FIFO position; a hold allows only one outstanding repeat. */
-    /** 语音改字自学习：学到词只记日志不朗读（第十四版用户定，朗读没必要）。 */
+    /** 输入框标识（包名+字段+类型）：语音纠错删字与选词必须同一框（第三十版）。 */
+    private fun voiceLearnEditorKey(): String =
+        service.currentInputEditorInfo?.let { "${it.packageName}|${it.fieldId}|${it.inputType}" }
+            ?: "session:${service.uiState.value.inputSessionId}"
+
+    /** 光标绝对位置（读不到 -1）：只在有待学习删字时读，平时选词不增加开销。 */
+    private fun voiceLearnCursor(): Int = runCatching {
+        service.currentInputConnection
+            ?.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+            ?.selectionStart ?: -1
+    }.getOrDefault(-1)
+
+    /** 语音改字自学习：学到词只记日志不朗读（第十四版用户定，朗读没必要）。
+     *  带上输入框标识与光标位置做绑定校验，换框/光标跳走不误学（第三十版）。 */
     private fun learnVoiceCorrection(word: String) {
-        VoiceSelfLearn.learnFromCandidate(service, word)
+        if (!VoiceSelfLearn.hasPendingDeletion()) return
+        VoiceSelfLearn.learnFromCandidate(service, word, voiceLearnEditorKey(), voiceLearnCursor())
     }
 
     internal fun handleDeleteKey() {
         // 删已上屏文字（不在拼音组合中）是改错字信号，记给自学习，并记下删掉的字推断错词。
         // 第十八版：候选/联想还在时这一下删除只清候选、不删编辑框，不能记成删了错字，
         // 否则删掉文字记录被光标前一字污染，错词→正词对不上、自学习永远不生效。
-        if (service.candidateState.value.let { !it.isComposing && it.inputText.isEmpty() &&
+        if (VoiceSelfLearn.shouldCaptureDeletion() &&
+            service.candidateState.value.let { !it.isComposing && it.inputText.isEmpty() &&
                 it.associationCandidates.isEmpty() &&
                 (it.candidates.isEmpty() || it.isShowingRecentClipboard) }) {
             val ic = service.currentInputConnection
-            val before2 = if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false))
-                runCatching { ic.getTextBeforeCursor(2, 0)?.toString() }.getOrNull().orEmpty() else ""
-            VoiceSelfLearn.noteDeletion(before2.takeLast(1), before2.dropLast(1))
+            if (ic != null && runCatching { ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(false)) {
+                // 第三十版：删字同时记左右上下文（各读一段、VoiceSelfLearn 取贴着删字处的
+                // 连续汉字作扩张锚点）、输入框标识与光标位置，选词时绑定校验。
+                val before = runCatching { ic.getTextBeforeCursor(16, 0)?.toString() }
+                    .getOrNull().orEmpty()
+                val after = runCatching { ic.getTextAfterCursor(16, 0)?.toString() }
+                    .getOrNull().orEmpty()
+                if (before.isNotEmpty()) VoiceSelfLearn.noteDeletion(
+                    before.takeLast(1), before.dropLast(1), after,
+                    voiceLearnEditorKey(), voiceLearnCursor())
+            }
         }
         forgetUndo.dismiss()
         // Keep this physical action at its original position, including D-D-A and D-A-D.

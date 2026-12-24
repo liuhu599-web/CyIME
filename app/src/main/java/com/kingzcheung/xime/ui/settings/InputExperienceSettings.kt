@@ -283,16 +283,23 @@ internal fun InputExperienceSettings(
                 // 删除自学习词库、新建空词库重新学习。没词库时不显示删除（没可删对象）。
                 var lexiconReplace by remember { mutableStateOf(true) }
                 var lexiconConfirmDelete by remember { mutableStateOf(false) }
+                // 第三十版四字门槛：存量不足四字的对与词隔离（不应用、不作热词、不导出），
+                // 数量单独记，置顶提示并可一键删除；总条数含隔离项，免得只剩隔离项时没删除入口。
+                var lexiconIsolated by remember { mutableStateOf(
+                    com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context)) }
                 var lexiconCount by remember { mutableStateOf(
                     com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
                     com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
+                    com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context) +
                     com.kingzcheung.xime.service.CandidateLearning.counts(context).size) }
                 val lexiconView = LocalView.current
                 var lexiconEditText by remember { mutableStateOf<String?>(null) }
                 fun announceLexicon(msg: String) { lexiconStatus = msg; lexiconView.announceForAccessibility(msg) }
                 fun refreshLexiconCount() {
+                    lexiconIsolated = com.kingzcheung.xime.service.VoiceSelfLearn.isolatedCount(context)
                     lexiconCount = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context).size +
                         com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context).size +
+                        lexiconIsolated +
                         com.kingzcheung.xime.service.CandidateLearning.counts(context).size
                 }
                 val lexiconExport = rememberLauncherForActivityResult(
@@ -344,6 +351,17 @@ internal fun InputExperienceSettings(
                     Text("语音改错学到的词都在这里，一行一个词的文本文件，可以导出给别人，别人导入同样能用。$lexiconStatus",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (lexiconIsolated > 0) {
+                        Text("有 $lexiconIsolated 条旧记录不足四个字，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = {
+                            val removed = com.kingzcheung.xime.service.VoiceSelfLearn.deleteIsolated(context)
+                            refreshLexiconCount()
+                            announceLexicon("已删除 $removed 条隔离的旧记录")
+                        }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                            Text("删除隔离的旧记录（$lexiconIsolated 条）") }
+                    }
                     Row(Modifier.fillMaxWidth().toggleable(value = lexiconReplace, role = Role.Switch) {
                         lexiconReplace = it
                     }, verticalAlignment = Alignment.CenterVertically) {
@@ -414,6 +432,22 @@ internal fun InputExperienceSettings(
                             text = {
                                 LazyColumn(Modifier.fillMaxWidth().height(420.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (lexiconIsolated > 0) item {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("有 $lexiconIsolated 条旧记录不足四个字，已隔离不再使用，也不会导出。",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Button(onClick = {
+                                                val removed = com.kingzcheung.xime.service.VoiceSelfLearn
+                                                    .deleteIsolated(context)
+                                                // 删隔离对可能联动删无支撑热词，编辑列表同步刷新。
+                                                editWords = com.kingzcheung.xime.service.VoiceSelfLearn
+                                                    .corrections(context)
+                                                refreshLexiconCount()
+                                                announceLexicon("已删除 $removed 条隔离的旧记录")
+                                            }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                                                Text("删除隔离的旧记录（$lexiconIsolated 条）") }
+                                        }
+                                    }
                                     item { Text("语音纠错：错词→正词（${editPairs.size} 对）",
                                         style = MaterialTheme.typography.titleSmall) }
                                     if (editPairs.isEmpty()) item { Text("没有错词正词对",
@@ -462,11 +496,18 @@ internal fun InputExperienceSettings(
                             },
                             confirmButton = {
                                 Button(onClick = {
-                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, editWords, editPairs)
+                                    // 删对联动：被删对的正词热词无其他对支撑时一并删；
+                                    // 隔离项不在编辑列表里，保存时保留等一键删除，不悄悄清。
+                                    val removedPairs = com.kingzcheung.xime.service.VoiceSelfLearn
+                                        .pairs(context).filter { it !in editPairs }
+                                    val keptWords = com.kingzcheung.xime.service.VoiceSelfLearn
+                                        .pruneUnsupportedHotwords(editWords, editPairs, removedPairs)
+                                    com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(
+                                        context, keptWords, editPairs, preserveIsolated = true)
                                     com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, editCand)
                                     lexiconEditText = null
                                     refreshLexiconCount()
-                                    announceLexicon("词库已保存，共 ${editWords.size} 个词、${editPairs.size} 对错词正词、${editCand.size} 条候选记录")
+                                    announceLexicon("词库已保存，共 ${keptWords.size} 个词、${editPairs.size} 对错词正词、${editCand.size} 条候选记录")
                                 }) { Text("保存词库") }
                             },
                             dismissButton = {

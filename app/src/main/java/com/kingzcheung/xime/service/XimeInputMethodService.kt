@@ -495,6 +495,35 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** Between onWindowShown and onWindowHidden; the stall watchdog runs only then. */
     private var imeWindowShown = false
     /**
+     * 第三十版首次显示耗时诊断：装包后第一次打开键盘主线程曾卡约 1 秒（2026-12-24 日志
+     * 无响应 1001ms，卡在首次 Compose 绘制）。只记本进程第一次的各阶段毫秒数、不记内容，
+     * 真机日志对 FirstShowTiming 一行就能看出卡在建视图、弹出准备还是首帧组合绘制。
+     */
+    private var firstShowCreateViewMs = -1L
+    private var firstShowStartViewMs = -1L
+    private var firstShowFrameLogged = false
+
+    /** 首帧真正画出来时记一行阶段耗时（本进程只记一次）。 */
+    private fun noteFirstShowFrame() {
+        if (firstShowFrameLogged) return
+        val view = composeViewRef ?: return
+        view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (firstShowFrameLogged) return
+                firstShowFrameLogged = true
+                view.post {
+                    runCatching { view.viewTreeObserver.removeOnDrawListener(this) }
+                }
+                FileLogger.i(
+                    TAG,
+                    "FirstShowTiming createViewMs=$firstShowCreateViewMs" +
+                        " startViewMs=$firstShowStartViewMs" +
+                        " processAgeMs=${SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()}",
+                )
+            }
+        })
+    }
+    /**
      * 键盘开着按电源键熄屏，系统不走 onWindowHidden，键盘一直算「显示」（平板 12-14 实测）。剪贴板同步找电脑、
      * 连不上时重试和寻找附近电脑、相册新截图监听都只看「键盘显示」，熄屏后会接着跑。熄屏时按收起处理，亮屏
      * 且键盘还开着时按弹出处理（亮屏后的第一次报到本来就会拉一次最新）。手机 12-14 装前 CyIME 的 CPU 耗电有
@@ -2032,6 +2061,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         
         serviceScope.launch(Dispatchers.IO) {
             try {
+                // 解释表后台预载，不等第一次摸候选在主线程解析（第三十版首开卡顿）。
+                com.kingzcheung.xime.ui.keyboard.CharExplain.preload(this@XimeInputMethodService)
                 initClipboardManager()
                 initAssociationEngine()
                 initSpeechRecognition()
@@ -3089,6 +3120,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onCreateInputView(): View {
+        val firstShowT0 = SystemClock.uptimeMillis()
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onCreateInputView", recreateView = false)) {
             applyDirectBootWindowBarColors()
             return DirectBootPasswordView(
@@ -4284,6 +4316,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
         applyWindowBackground()
 
+        if (firstShowCreateViewMs < 0) {
+            firstShowCreateViewMs = SystemClock.uptimeMillis() - firstShowT0
+        }
         return keyboardContainer
     }
 
@@ -5941,6 +5976,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        val firstShowT0 = SystemClock.uptimeMillis()
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onStartInputView", prepareBeforeShow = true)) {
             super.onStartInputView(info, restarting)
             directBootInputView?.onShown(info)
@@ -6013,11 +6049,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         requestHardwareCursorUpdates()
         openPendingOcrPanel()
         openPendingKeyboardPanel()
-        // 释义词典与辅助码注释表随设置后台按需加载/释放；选拼音时不占内存。
-        com.kingzcheung.xime.gloss.CandidateGlossary.prepare(this)
-        com.kingzcheung.xime.rime.AuxCodeComments.prepare(this)
-        // 通讯录插件：启用且授权时后台读入（只在内存），关了就丢掉。
-        com.kingzcheung.xime.contacts.ContactSuggestions.sync(this)
+        // 第三十版：释义词典/辅助码/通讯录都不是键盘首帧必需，推迟到首帧画完再准备，
+        // 不和第一次 Compose 组合绘制抢主线程（装包后首开曾卡约 1 秒）。行为不变，只是晚一帧。
+        android.view.Choreographer.getInstance().postFrameCallback {
+            mainHandler.post {
+                // 释义词典与辅助码注释表随设置后台按需加载/释放；选拼音时不占内存。
+                com.kingzcheung.xime.gloss.CandidateGlossary.prepare(this)
+                com.kingzcheung.xime.rime.AuxCodeComments.prepare(this)
+                // 通讯录插件：启用且授权时后台读入（只在内存），关了就丢掉。
+                com.kingzcheung.xime.contacts.ContactSuggestions.sync(this)
+            }
+        }
+        if (firstShowStartViewMs < 0) {
+            firstShowStartViewMs = SystemClock.uptimeMillis() - firstShowT0
+            noteFirstShowFrame()
+        }
     }
 
     /** 手写上次是全屏就直接全屏打开（11-05）；首次和上次半屏都照旧半屏。 */

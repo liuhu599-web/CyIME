@@ -1130,13 +1130,15 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
     Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(6.dp))
         .background(if (isSelected) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else Color.Transparent)
         // 摸到念标签名，当前选中念「已选中」；双击走同一节点的可点动作切换（天坦读屏无障碍动作）。
+        // 只留 contentDescription 一份：不设含标签名的 onClickLabel、子 Text 清语义，防念两遍。
         .semantics(mergeDescendants = true) {
             contentDescription = if (isSelected) "$label，已选中" else label
             selected = isSelected
         }
-        .clickable(role = Role.Tab, onClickLabel = "切换到$label") { feedback?.invoke(); onClick() }
+        .clickable(role = Role.Tab) { feedback?.invoke(); onClick() }
         .padding(horizontal = 6.dp, vertical = PanelCategoryVerticalPadding), contentAlignment = Alignment.Center) {
-        Text(label, color = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        Text(label, modifier = Modifier.clearAndSetSemantics { },
+            color = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
             fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1)
     }
@@ -1259,13 +1261,15 @@ private fun CompactClipboardAction(icon: ImageVector, description: String, onCli
     val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .38f)
     val feedback = LocalClipboardFeedback.current
     Row(modifier.heightIn(min = PanelCategoryHeight).widthIn(min = 28.dp).clip(RoundedCornerShape(6.dp))
-        .semantics(mergeDescendants = true) { contentDescription = label ?: description }
-        .testTag(tag).clickable(enabled = enabled, role = Role.Button, onClickLabel = description) { feedback?.invoke(); onClick() }
+        // 只留 contentDescription 一份（用完整的 description，如「删除所选」而非可见短字「删除」）：
+        // 图标不带描述、不设同名 onClickLabel、子 Text 清语义，否则合并后同一动作念两三遍。
+        .semantics(mergeDescendants = true) { contentDescription = description }
+        .testTag(tag).clickable(enabled = enabled, role = Role.Button) { feedback?.invoke(); onClick() }
         .padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, description, Modifier.size(16.dp), tint = color)
+        Icon(icon, null, Modifier.size(16.dp), tint = color)
         if (label != null) Text(label, color = color, fontSize = 12.sp, lineHeight = 18.sp,
-            maxLines = 1, modifier = Modifier.padding(start = 2.dp))
+            maxLines = 1, modifier = Modifier.clearAndSetSemantics { }.padding(start = 2.dp))
     }
 }
 
@@ -1274,11 +1278,14 @@ private fun CompactClipboardAction(icon: ImageVector, description: String, onCli
 private fun ClipboardSectionSelectAll(label: String, all: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.fillMaxWidth().heightIn(min = 32.dp).clip(RoundedCornerShape(6.dp))
+        // 只留 contentDescription 一份：不设「全选/取消全选」onClickLabel、子 Text 清语义，防念两遍；
+        // 是否已全选由 selected 状态念出。
         .semantics(mergeDescendants = true) { contentDescription = label; selected = all }
-        .clickable(role = Role.Checkbox, onClickLabel = if (all) "取消全选" else "全选", onClick = onClick)
+        .clickable(role = Role.Checkbox, onClick = onClick)
         .testTag(tag).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (all) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null, Modifier.size(18.dp), tint = color)
-        Text(label, color = color, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Text(label, color = color, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics { }.padding(start = 6.dp))
     }
 }
 

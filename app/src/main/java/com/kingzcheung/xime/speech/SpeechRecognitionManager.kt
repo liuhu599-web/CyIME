@@ -114,6 +114,17 @@ class SpeechRecognitionManager(
 
     // 预启动的 AudioRecord：手指按下 150ms 后启动，语音激活时直接交给录音线程
     private var preStartedRecord: AudioRecord? = null
+    // 预启动时显式指定内置麦 setPreferredDevice 的结果（null：没找到内置麦可指定）；交接时带给录音线程记日志
+    private var preStartedPreferredResult: Boolean? = null
+    /**
+     * 最近一次录音实际走的麦（录音线程开始录时写入、结束时再按 routedDevice 校正一次）。
+     * 空结果提示按它生成，不再只看开关。每轮 startRecognition 先清成 UNKNOWN，
+     * 没真正录起来就别拿上一轮的路由冒充这一轮。
+     */
+    @Volatile internal var lastActualMicRoute: MicRouteKind = MicRouteKind.UNKNOWN
+        private set
+    // lastActualMicRoute 属于哪一轮会话；旧线程收尾时不许覆盖新一轮的路由
+    @Volatile private var lastRouteSession = -1
     private val preStartTimeoutRunnable = Runnable { releasePreStart() }
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
@@ -134,6 +145,8 @@ class SpeechRecognitionManager(
             return
         }
         recognitionLanguage = language
+        lastActualMicRoute = MicRouteKind.UNKNOWN
+        lastRouteSession = -1
 
         loadingCancelled = false
         stopAfterLoad = false
@@ -210,11 +223,31 @@ class SpeechRecognitionManager(
 
         // 预启动的 AudioRecord 已运行 ~250ms，直接交给录音线程
         var preStarted: AudioRecord? = null
+        var preStartedPreferred: Boolean? = null
         synchronized(this) {
             preStarted = preStartedRecord
             preStartedRecord = null
+            preStartedPreferred = preStartedPreferredResult
+            preStartedPreferredResult = null
         }
         mainHandler.removeCallbacks(preStartTimeoutRunnable)
+
+        // 预启动开的永远是手机麦（目标是蓝牙时 startPreStart 根本不预启动）。预启动之后
+        // 路由决策变了——开关刚拨开、或耳机刚连上——目标变成蓝牙，就丢弃这支手机麦，
+        // 让录音线程按新路由重建；否则这次会接着用手机麦收音，耳机戴了也白戴。
+        // 例外：模型加载中已松手（stopAfterLoad）时缓冲里存的是整句话，丢了就整句没了，
+        // 这种保留手机麦认完，实际路由如实记手机麦。录音已经开始后耳机再连上也不中途换麦。
+        if (preStarted != null && !stopAfterLoad &&
+            BluetoothMicRoute.targetRoute(bluetoothMicWanted(), bluetoothMic.input() != null) ==
+                MicRouteKind.BLUETOOTH) {
+            FileLogger.diagnostic("AsrDiag",
+                "MicRoute prestart discarded: target changed to bluetooth wanted=true found=true")
+            try { preStarted.stop() } catch (_: Exception) { }
+            try { preStarted.release() } catch (_: Exception) { }
+            audioFocus.release(preStarted)
+            preStarted = null
+            preStartedPreferred = null
+        }
 
         // 加载中已经停止：只把麦克风里存着的音（到松手为止）认完就结束，不再接着录
         val drainBytes = if (stopAfterLoad) {
@@ -234,7 +267,7 @@ class SpeechRecognitionManager(
         // 上一次的最终结果随上面的 sessionId++ 作废（它已显示的字由 VoiceRecognitionHandler 先上屏），
         // 不必再等它的整段重识别：新会话的第一个字、麦克风缓冲都不再被它拖住。
         recordingThread?.abandonFinishing()
-        recordingThread = RecordingThread(currentBackend, preStarted, sessionId, recognitionLanguage, recordingThread, drainBytes)
+        recordingThread = RecordingThread(currentBackend, preStarted, sessionId, recognitionLanguage, recordingThread, drainBytes, preStartedPreferred)
         recordingThread!!.start()
     }
 
@@ -346,14 +379,21 @@ class SpeechRecognitionManager(
     fun startPreStart() {
         releasePreStart()
         if (released || recordingThread != null) return
-        // 要用蓝牙耳机麦克风时不先开手机麦克风：先开的那支会被这次录音接着用。
-        if (bluetoothMicWanted() && bluetoothMic.input() != null) return
+        // 目标是蓝牙耳机麦时不先开手机麦克风：先开的那支会被这次录音接着用。
+        // 开关开着但没连耳机时目标是手机麦，照常预启动（没连自动回退，不用等）。
+        if (BluetoothMicRoute.targetRoute(bluetoothMicWanted(), bluetoothMic.input() != null) ==
+            MicRouteKind.BLUETOOTH) return
         val record = createAudioRecord(PRE_START_BUFFER_SECS) ?: return
+        // 显式指定内置麦：开关关着/没连耳机时确保走手机麦，不被系统残留的通话路由带去耳机。
+        val preferredResult = bluetoothMic.builtinInput()?.let { builtin ->
+            runCatching { record.setPreferredDevice(builtin) }.getOrDefault(false)
+        }
         try {
             record.startRecording()
             preStartedAtNs = System.nanoTime()
             synchronized(this) {
                 preStartedRecord = record
+                preStartedPreferredResult = preferredResult
                 // The toolbar can request voice first, then open this mic while the model loads.
                 if (loadPending && !loadingCancelled && !stopAfterLoad) audioFocus.acquire(record)
             }
@@ -383,6 +423,7 @@ class SpeechRecognitionManager(
         synchronized(this) {
             val record = preStartedRecord
             preStartedRecord = null
+            preStartedPreferredResult = null
             if (record != null) {
                 try { record.stop() } catch (_: Exception) { }
                 try { record.release() } catch (_: Exception) { }
@@ -484,7 +525,7 @@ class SpeechRecognitionManager(
             .append(" aec=").append(android.media.audiofx.AcousticEchoCanceler.isAvailable())
     }
 
-    private fun createAudioRecord(bufferSecs: Float = 2.0f, preferred: android.media.AudioDeviceInfo? = null): AudioRecord? {
+    private fun createAudioRecord(bufferSecs: Float = 2.0f): AudioRecord? {
         audioRecordFactory?.let { return it() }
         val bufferSize = (SAMPLE_RATE * bufferSecs).toInt()
         return try {
@@ -499,7 +540,6 @@ class SpeechRecognitionManager(
                 record.release()
                 null
             } else {
-                preferred?.let { runCatching { record.setPreferredDevice(it) } }
                 record
             }
         } catch (e: Exception) {
@@ -512,12 +552,14 @@ class SpeechRecognitionManager(
 
     private inner class RecordingThread(
         private val currentBackend: AsrBackend,
-        preStarted: AudioRecord? = null,
+        private val preStarted: AudioRecord? = null,
         private val session: Int,
         private val language: InputLanguage,
         private val previousRecording: RecordingThread?,
         /** ≥ 0：模型加载中已停止，只读麦克风里存着的这么多字节就结束；-1：正常录音直到停止。 */
         private val drainBytes: Long = -1L,
+        /** 预启动时指定内置麦的结果（记诊断日志用）；没预启动为 null。 */
+        private val preStartedPreferredResult: Boolean? = null,
     ) : Thread("AsrRecording") {
 
         private val spectrumAnalyzer = SpectrumAnalyzer()
@@ -712,19 +754,70 @@ class SpeechRecognitionManager(
         override fun run() {
             var deliveryStarted = false
             var bluetoothRouted = false
+            // 这次的路由决策（只记诊断日志、不播报）：想要蓝牙吗、找到耳机麦吗、通话声道
+            // 打开了吗、指定设备成功了吗。预启动交接过来的那支永远是手机麦，决策按交接时算。
+            var routeWanted = bluetoothMicWanted()
+            var routeFoundType: Int? = if (routeWanted) bluetoothMic.input()?.type else null
+            var beginResult: Boolean? = null
+            var preferredResult: Boolean? = preStartedPreferredResult
+            var fallbackPreferredResult: Boolean? = null
+            var intendedRoute: MicRouteKind? =
+                if (preStarted != null) MicRouteKind.BUILTIN else null
+            var capturedRecord: AudioRecord? = null
             try {
                 val audioRecord = microphone.acquire {
-                    val headset = if (bluetoothMicWanted()) bluetoothMic.begin() else null
-                    bluetoothRouted = headset != null
-                    createAudioRecord(preferred = headset)
+                    routeWanted = bluetoothMicWanted()
+                    val headset = if (routeWanted) bluetoothMic.input() else null
+                    routeFoundType = headset?.type
+                    // 开着且连着耳机：先开通话声道，再指定耳机麦；通话声道没打开也照样
+                    // 试指定耳机麦并看返回值。关着或没连耳机：显式指定内置麦，确保手机麦。
+                    val preferred = if (headset != null) {
+                        beginResult = bluetoothMic.begin(headset)
+                        bluetoothRouted = beginResult == true
+                        intendedRoute = MicRouteKind.BLUETOOTH
+                        headset
+                    } else {
+                        intendedRoute = MicRouteKind.BUILTIN
+                        bluetoothMic.builtinInput()
+                    }
+                    val record = createAudioRecord()
+                    if (record != null && preferred != null) {
+                        preferredResult = runCatching { record.setPreferredDevice(preferred) }
+                            .getOrDefault(false)
+                        if (headset != null && beginResult != true && preferredResult != true) {
+                            // 路由失败静默回退手机麦：再显式指定内置麦，不朗读、不弹窗。
+                            val builtin = bluetoothMic.builtinInput()
+                            if (builtin != null) {
+                                fallbackPreferredResult =
+                                    runCatching { record.setPreferredDevice(builtin) }
+                                        .getOrDefault(false)
+                                if (fallbackPreferredResult == true) {
+                                    intendedRoute = MicRouteKind.BUILTIN
+                                }
+                            } else {
+                                intendedRoute = null
+                            }
+                        }
+                    }
+                    record
                 }
                     ?: if (stopRequested) return else error("麦克风打不开：请检查 CyIME 的录音权限，或关掉正在用麦克风的应用")
+                capturedRecord = audioRecord
                 if (stopRequested) return
                 // 麦克风启动失败不能悄无声息地结束：报给用户（键盘上会显示）。
                 val started = microphone.start {
                     if (drainBytes < 0 && !stopRequested) audioFocus.acquire(otherAudioOwner)
                 }
                 if (!started) error("麦克风没能开始录音：可能被其他应用占用，或没有录音权限")
+                // 实际走的麦记下来给空结果提示用；录音开始不播报路由（用户定，太吵）。
+                val routedType = runCatching { audioRecord.routedDevice?.type }.getOrNull()
+                lastActualMicRoute = BluetoothMicRoute.actualRoute(routedType, intendedRoute)
+                lastRouteSession = session
+                FileLogger.diagnostic("AsrDiag",
+                    "MicRoute session=$session wanted=$routeWanted found=$routeFoundType " +
+                        "beginResult=$beginResult preferredResult=$preferredResult " +
+                        "fallbackPreferredResult=$fallbackPreferredResult routedType=$routedType " +
+                        "actual=$lastActualMicRoute prestarted=${preStarted != null}")
                 FileLogger.i(TAG, "Microphone ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
                 // 用的是哪个麦、什么格式：手机和平板认得不一样时先比这一行（用户 11-22）。
                 FileLogger.i(TAG, "Microphone route session=$session ${runCatching { describeRoute(audioRecord) }.getOrElse { "unknown" }}")
@@ -806,6 +899,13 @@ class SpeechRecognitionManager(
                 stopRequested = true
                 // 这次收到的电平（只记数字）：说话电平、底噪、低频占比、削顶。
                 levels?.let { FileLogger.i(TAG, "Microphone level session=$session ${it.summary()}") }
+                // 结束时 routedDevice 通常已报准，再校正一次实际路由；只校正自己这一轮的，
+                // 新一轮已经开始时不许旧线程覆盖。校正不出明确结果就保留开始时记的。
+                if (lastRouteSession == session) capturedRecord?.let { record ->
+                    val endRoute = BluetoothMicRoute.actualRoute(
+                        runCatching { record.routedDevice?.type }.getOrNull(), null)
+                    if (endRoute != MicRouteKind.UNKNOWN) lastActualMicRoute = endRoute
+                }
                 microphone.close()
                 if (bluetoothRouted) bluetoothMic.end()
                 audioFocus.release(otherAudioOwner)

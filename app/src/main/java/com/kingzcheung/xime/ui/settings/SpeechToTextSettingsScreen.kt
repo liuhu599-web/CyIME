@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import com.kingzcheung.xime.plugin.core.model.PluginCategory
 import com.kingzcheung.xime.plugin.core.api.AsrPlugin
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 import com.kingzcheung.xime.speech.AsrBackendFactory
+import com.kingzcheung.xime.speech.BluetoothMicRoute
 import com.kingzcheung.xime.settings.SettingsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -159,12 +161,29 @@ fun SpeechToTextSettingsContent(
                         else "关着时按住空格不能说话",
                     checked = sttEnabled, onCheckedChange = { sttEnabled = it; SettingsPreferences.setSttEnabled(context, it) })
                 if (sttEnabled) {
-                    // 蓝牙耳机麦克风保留（用户定）：默认关，用手机麦克风。
-                    // 开着又没戴耳机时收音会落到耳机那条路、识别不到文字，副标题写明。
+                    // 蓝牙耳机麦克风保留（用户定）：默认关，用手机麦克风。开着但没连耳机时
+                    // 自动回退手机麦，不用手动关。每次按住说话不播报用哪支麦（太吵），
+                    // 只在这里拨开关时朗读一次：拨开先探测连没连带通话麦的耳机（A2DP 不算）。
                     var bluetoothMic by remember { mutableStateOf(SettingsPreferences.isSttBluetoothMic(context)) }
+                    var bluetoothMicAnnouncement by remember { mutableStateOf<String?>(null) }
+                    val settingsView = LocalView.current
                     SettingsToggleItem(icon = Icons.TwoTone.RecordVoiceOver, title = "用蓝牙耳机的麦克风",
-                        subtitle = "戴蓝牙耳机说话时打开；没戴耳机请关掉，否则识别不到文字",
-                        checked = bluetoothMic, onCheckedChange = { bluetoothMic = it; SettingsPreferences.setSttBluetoothMic(context, it) })
+                        subtitle = "连着蓝牙耳机时用耳机麦克风；没连时自动用手机麦克风",
+                        checked = bluetoothMic, onCheckedChange = { checked ->
+                            bluetoothMic = checked
+                            SettingsPreferences.setSttBluetoothMic(context, checked)
+                            val announcement = BluetoothMicRoute.toggleAnnouncement(
+                                checked, checked && BluetoothMicRoute.hasHeadsetMic(context))
+                            bluetoothMicAnnouncement = announcement
+                            settingsView.announceForAccessibility(announcement)
+                        })
+                    // 刚朗读的那句也留一行可见文字，读屏摸回来、明眼人看的都是同一句。
+                    bluetoothMicAnnouncement?.let { announcement ->
+                        Text(announcement,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                     // 按住空格时长：和读屏打字设置里同一项（spaceVoiceHoldMs）。
                     var holdMs by remember {
                         mutableStateOf(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(context).spaceVoiceHoldMs)

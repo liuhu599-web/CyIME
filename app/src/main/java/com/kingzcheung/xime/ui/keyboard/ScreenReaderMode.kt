@@ -455,6 +455,20 @@ object CharExplain {
 
     @Volatile private var table: Table? = null
 
+    /**
+     * 第三十版：服务起来后后台预载两张解释表（共约 3.4 万行），别等第一次摸候选时
+     * 在主线程同步解析卡住朗读。预载没跑完就摸候选，[load] 照旧同步加载兜底。
+     */
+    fun preload(context: Context) {
+        if (table != null) return
+        val app = context.applicationContext
+        Thread({ runCatching { load(app) } }, "char-explain-preload").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    @Synchronized
     private fun load(context: Context): Table {
         table?.let { return it }
         // 两张表分开加载：一张读失败另一张照常生效（天坦表失败退回旧表选段，反之单字整条、词组取第一段）。
