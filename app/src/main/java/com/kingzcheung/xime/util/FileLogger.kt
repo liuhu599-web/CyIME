@@ -46,7 +46,9 @@ object FileLogger {
     private var writer: BufferedWriter? = null
     private var running = false
     private val writeLock = Any()
-    
+    private var lastDiagnosticKey: String? = null
+    private var lastDiagnosticAtMs: Long = 0L
+
     // java.time 格式化器线程安全；SimpleDateFormat 在多线程写日志时会写出错乱时间。
     private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
     private val fileDateFormat = DateTimeFormatter.ofPattern("yyyyMMdd")
@@ -171,13 +173,21 @@ object FileLogger {
         if (!verboseLoggingEnabled || !isInitialized) return
         // 第二十六版隐私：排查日志统一脱敏，汉字/长数字/邮箱/网址不落盘，导出不带打字内容。
         val safeMessage = com.kingzcheung.xime.feedback.LogRedactor.verbose(message)
+        // 第33版耗电：不再每行同步写+flush（调用线程被磁盘拖住、唤醒频繁），改入队由 flusher 批量刷盘；
+        // 导出/查看前 getAllLogFiles/getCurrentLogFile 会 flushNow，不漏最后一批。
+        // 连续 1 秒内完全相同的诊断行只记一行，重复状态行不再刷屏。
+        val nowMs = System.currentTimeMillis()
+        val dedupeKey = "$tag:$safeMessage"
+        synchronized(writeLock) {
+            if (dedupeKey == lastDiagnosticKey && nowMs - lastDiagnosticAtMs < 1_000) return
+            lastDiagnosticKey = dedupeKey; lastDiagnosticAtMs = nowMs
+        }
         Log.i(tag, safeMessage)
-        // 直接同步写，不进队列：识别完立刻导出时，后台 flusher 还没写的批次也不能漏掉这一行。
         try {
             val line = "${dateFormat.format(LocalDateTime.now())} [I] $tag: $safeMessage\n"
-            synchronized(writeLock) { writer?.write(line); writer?.flush() }
+            logQueue.offer(line)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to write diagnostic log", e)
+            Log.e(TAG, "Failed to queue diagnostic log", e)
         }
     }
 
@@ -271,9 +281,10 @@ object FileLogger {
         }
     }
     
-    fun getCurrentLogFile(): File? = logFile
+    fun getCurrentLogFile(): File? { flushNow(); return logFile }
     
     fun getAllLogFiles(): List<File> {
+        flushNow()
         return logsDir?.listFiles()
             ?.filter { it.name.startsWith("kime_") && it.name.endsWith(".log") }
             ?.sortedByDescending { it.lastModified() }
@@ -361,6 +372,14 @@ object FileLogger {
                 for (line in batch) {
                     w.write(line)
                 }
+                w.flush()
+            }
+            // 第33版：flusher 可能刚取走一批还没写完，等一小下再排一次，导出不漏尾巴。
+            runCatching { Thread.sleep(50) }
+            val rest = ArrayList<String>()
+            logQueue.drainTo(rest)
+            if (rest.isNotEmpty()) synchronized(writeLock) {
+                for (line in rest) w.write(line)
                 w.flush()
             }
         } catch (e: Exception) {

@@ -11,6 +11,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -102,21 +104,84 @@ fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
 private const val SR_STABLE_PX = 24f
 
 /** 工具栏停留宽容阈值：照天坦滑动最小偏移 15dp（约 48px），按钮内小幅移动不重置计时。 */
-const val SR_TOOLBAR_STABLE_PX = 48f
+const val SR_TOOLBAR_STABLE_PX = 72f // 第33版：48→72px，按钮内漂移容忍约24dp，滑入相邻按钮才重计时
 
 /** 读屏长按首发阈值：所有键统一摸住 600ms 走第一步（第三十二版删掉编辑上下键 400ms 特殊首发）。 */
 internal const val SR_LONG_PRESS_INITIAL_MS = 600L
+
+/**
+ * 编辑方向键到文首/文末停连发（第33版，32版日志 repeat changed=false 连触发9次）：
+ * 服务层确认到边后置位，UI 连发循环下一步先查、停住不再触发不再震；抬手/新摸键清除。
+ */
+object SrRepeatEdgeGate {
+    @Volatile private var stoppedKey: String? = null
+    fun stop(key: String) { stoppedKey = key }
+    fun clear(key: String? = null) { if (key == null || stoppedKey == key) stoppedKey = null }
+    fun isStopped(key: String?): Boolean = key != null && stoppedKey == key
+}
 
 private object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pending: Job? = null
 
+    // 按住空格上滑取消（第33版，开关默认关）：手指从空格上半部滑出后进入候选态，
+    // 之后摸到的键只报全局 y 坐标、不触发自己的动作；y 高过空格顶边一个键高才武装取消，
+    // 抬手（Exit 后 120ms 无新 Enter）武装则取消、未武装则正常结束上屏。
+    // 滑回空格由 screenReaderSpace 调 [clearVoiceCancel] 解除，恢复正常。
+    private var voiceCancelThresholdY = Float.NaN
+    private var voiceCancelArmed = false
+    private var voiceCancelAction: (() -> Unit)? = null
+    private var voiceEndAction: (() -> Unit)? = null
+    private var onVoiceCancelArm: ((Boolean) -> Unit)? = null
+    val voiceCancelActive: Boolean get() = voiceCancelAction != null
+
+    fun beginVoiceCancel(thresholdY: Float, onArm: (Boolean) -> Unit,
+                         onCancel: () -> Unit, onEnd: () -> Unit) {
+        voiceCancelThresholdY = thresholdY
+        voiceCancelArmed = false
+        onVoiceCancelArm = onArm
+        voiceCancelAction = onCancel
+        voiceEndAction = onEnd
+        scheduleVoiceLiftCheck()
+    }
+
+    fun clearVoiceCancel() {
+        val wasArmed = voiceCancelArmed; val arm = onVoiceCancelArm
+        voiceCancelAction = null; voiceEndAction = null; onVoiceCancelArm = null
+        voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN
+        pending?.cancel(); pending = null
+        if (wasArmed) arm?.invoke(false)
+    }
+
+    /** 候选态中手指在某个键上的全局 y：过线武装（强震）、退回空格顶边以下解除武装（轻震），不朗读。 */
+    fun voiceCancelFingerY(globalY: Float, spaceTopY: Float) {
+        if (!voiceCancelActive) return
+        val armed = globalY < voiceCancelThresholdY
+        if (armed && !voiceCancelArmed) { voiceCancelArmed = true; onVoiceCancelArm?.invoke(true) }
+        else if (!armed && voiceCancelArmed && globalY >= spaceTopY) {
+            voiceCancelArmed = false; onVoiceCancelArm?.invoke(false)
+        }
+    }
+
+    private fun scheduleVoiceLiftCheck() {
+        pending?.cancel()
+        pending = scope.launch {
+            delay(120)
+            val cancel = voiceCancelAction; val end = voiceEndAction; val armed = voiceCancelArmed
+            voiceCancelAction = null; voiceEndAction = null; onVoiceCancelArm = null
+            voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN
+            if (armed) cancel?.invoke() else end?.invoke()
+        }
+    }
+
     fun entered() {
+        // 候选态滑入别的键：暂停抬手判定，手指还在屏上；该键动作由 exited 吞掉。
         pending?.cancel()
         pending = null
     }
 
     fun exited(action: () -> Unit) {
+        if (voiceCancelActive) { scheduleVoiceLiftCheck(); return }
         pending?.cancel()
         pending = scope.launch {
             delay(120)
@@ -315,6 +380,8 @@ fun Modifier.screenReaderLift(
     /** 长按删除两段（第十二版）：开始长按时拼音没上屏，只删拼音，删空停下朗读「已清空」，
      * 不继续删编辑框文字；松开再按才删编辑框。开始时没拼音则照旧连删编辑框。 */
     twoStageDelete: Boolean = false,
+    /** 到边停连发的键名（编辑上/下键用 "up"/"down"）；服务层置位后连发循环停住不震。 */
+    repeatGateKey: String? = null,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -325,7 +392,11 @@ fun Modifier.screenReaderLift(
     val currentLongEnd = androidx.compose.runtime.rememberUpdatedState(onLongPressEnd)
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
+    val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     return this
+        .onGloballyPositioned {
+            val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
+        }
         .clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
@@ -343,6 +414,9 @@ fun Modifier.screenReaderLift(
                     when (event.type) {
                         PointerEventType.Enter -> {
                             SrLift.entered()
+                            event.changes.firstOrNull()?.let {
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                            }
                             srVibrate(view, light = true)
                             playSrSound(view.context, SrSound.VIEW_ENTERED)
                             longFired = false
@@ -351,7 +425,7 @@ fun Modifier.screenReaderLift(
                             anchor = event.changes.firstOrNull()?.position
                             val long = currentLong.value
                             val longIndexed = currentLongIndexed.value
-                            if (long != null || longIndexed != null) {
+                            if ((long != null || longIndexed != null) && !SrLift.voiceCancelActive) {
                                 hoverJob?.cancel()
                                 hoverJob = SrLift.scope.launch {
                                     delay(SR_LONG_PRESS_INITIAL_MS)
@@ -367,6 +441,7 @@ fun Modifier.screenReaderLift(
                                         var composingStage: Boolean? = null
                                         var repeatIndex = 0
                                         while (true) {
+                                            if (repeatIndex > 0 && SrRepeatEdgeGate.isStopped(repeatGateKey)) break
                                             if (twoStageDelete) {
                                                 if (composingStage == null) composingStage = currentComposing.value()
                                                 if (composingStage == true && !currentComposing.value()) {
@@ -388,6 +463,9 @@ fun Modifier.screenReaderLift(
                             }
                         }
                         PointerEventType.Move -> {
+                            event.changes.firstOrNull()?.let {
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                            }
                             // 还在移动就不算停稳：移动超过阈值，停留计时重置，滑动路过不触发。
                             val change = event.changes.firstOrNull()
                             val a = anchor
@@ -400,6 +478,7 @@ fun Modifier.screenReaderLift(
                         PointerEventType.Exit -> {
                             hoverJob?.cancel()
                             hoverJob = null
+                            SrRepeatEdgeGate.clear(repeatGateKey)
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             val longEnd = currentLongEnd.value
                             if (longFired && !longPressOnce && longEnd != null) {
@@ -648,11 +727,13 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?, firstComm
  * 只念中文联想词，邮箱后缀等不念；同一批联想不重复念。
  */
 @Composable
-fun AnnounceFirstAssociation(associationCandidates: List<String>) {
+fun AnnounceFirstAssociation(associationCandidates: List<String>, revision: Long = 0L) {
     if (!LocalScreenReaderTyping.current) return
     val view = LocalView.current
     val context = LocalContext.current
-    LaunchedEffect(associationCandidates) {
+    // 第33版：朗读与候选栏同一批 revision，换批即取消旧效应，不念旧第一名；
+    // 同一批重组不重复念，新一批即使第一名相同也念（空格会上的就是它）。
+    LaunchedEffect(revision, associationCandidates) {
         val first = associationCandidates.firstOrNull()
         if (!first.isNullOrEmpty() && first.any { it in '㐀'..'鿿' }) {
             view.announceForAccessibility(CharExplain.explain(context, first))
@@ -693,34 +774,49 @@ private fun playVoiceBeep(context: Context, end: Boolean) {
 @Composable
 fun Modifier.screenReaderSpace(
     holdMs: Int,
+    swipeCancel: Boolean = false,
     onTap: () -> Unit,
     onVoiceStart: () -> Unit,
     onVoiceEnd: () -> Unit,
+    onVoiceCancel: () -> Unit = {},
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val tap = androidx.compose.runtime.rememberUpdatedState(onTap)
     val start = androidx.compose.runtime.rememberUpdatedState(onVoiceStart)
     val end = androidx.compose.runtime.rememberUpdatedState(onVoiceEnd)
+    val cancel = androidx.compose.runtime.rememberUpdatedState(onVoiceCancel)
+    val spaceOrigin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     val candidateHasContent = LocalSrCandidateBarHasContent.current
     val currentCandidate = androidx.compose.runtime.rememberUpdatedState(candidateHasContent)
     return this
+        .onGloballyPositioned {
+            val p = it.positionInRoot(); spaceOrigin[0] = p.x; spaceOrigin[1] = p.y
+        }
         .clearAndSetSemantics {
             contentDescription = "空格"
             role = Role.Button
             onClick { srVibrate(view, light = false); tap.value(); true }
         }
-        .pointerInput(holdMs) {
+        .pointerInput(holdMs, swipeCancel) {
             awaitPointerEventScope {
                 var job: Job? = null
                 var recording = false
                 var longBlocked = false
+                var cancelCandidate = false
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
                         PointerEventType.Enter -> {
+                            if (cancelCandidate) {
+                                // 滑回空格：解除取消候选，继续录音，抬手照旧上屏（轻震在 clear 里回调）。
+                                cancelCandidate = false
+                                recording = true
+                                SrLift.clearVoiceCancel()
+                                SrLift.entered()
+                            }
+                            if (!recording) {
                             SrLift.entered()
-                            recording = false
                             longBlocked = false
                             job?.cancel()
                             job = SrLift.scope.launch {
@@ -739,11 +835,33 @@ fun Modifier.screenReaderSpace(
                                 delay(250)
                                 start.value()
                             }
+                            }
                         }
                         PointerEventType.Exit -> {
                             job?.cancel()
                             job = null
-                            if (recording) {
+                            val exitY = event.changes.firstOrNull()?.position?.y ?: Float.MAX_VALUE
+                            if (recording && swipeCancel && exitY < size.height / 2f) {
+                                // 从空格上半部滑出：进取消候选，不停麦。过顶边一个键高武装，
+                                // 抬手取消；没过线抬手正常结束；滑回空格解除。只震动不朗读。
+                                cancelCandidate = true
+                                recording = false
+                                val top = spaceOrigin[1]
+                                SrLift.beginVoiceCancel(
+                                    thresholdY = top - size.height,
+                                    onArm = { armed ->
+                                        if (armed) view.performHapticFeedback(
+                                            android.view.HapticFeedbackConstants.LONG_PRESS)
+                                        else view.performHapticFeedback(
+                                            android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    },
+                                    onCancel = { cancelCandidate = false; cancel.value() },
+                                    onEnd = {
+                                        cancelCandidate = false
+                                        end.value(); playVoiceBeep(view.context, end = true)
+                                    },
+                                )
+                            } else if (recording) {
                                 recording = false
                                 // 抬手/滑出空格任意位置立即结束：不能走 SrLift 延迟，
                                 // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
@@ -770,7 +888,10 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
-    return this.pointerInput(minDwellMs, stablePx) {
+    val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
+    return this.onGloballyPositioned {
+            val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
+        }.pointerInput(minDwellMs, stablePx) {
         awaitPointerEventScope {
             var enteredAt = 0L
             var anchor: androidx.compose.ui.geometry.Offset? = null
@@ -779,12 +900,18 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, sta
                 when (event.type) {
                     PointerEventType.Enter -> {
                         SrLift.entered()
+                        event.changes.firstOrNull()?.let {
+                            SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                        }
                         srVibrate(view, light = true)
                         playSrSound(view.context, SrSound.VIEW_ENTERED)
                         enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                         anchor = event.changes.firstOrNull()?.position
                     }
                     PointerEventType.Move -> {
+                        event.changes.firstOrNull()?.let {
+                            SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                        }
                         // 工具栏防误触：从字母区往上摸、手指还在移动时不计时，
                         // 移动超过阈值就重置，停稳满停留时长抬手才生效，滑动路过不触发。
                         val change = event.changes.firstOrNull()

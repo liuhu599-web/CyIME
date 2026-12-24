@@ -108,10 +108,12 @@ class VoiceRecognitionHandler(
             onError = { error, userVisible ->
                 handleSpeechError(error, userVisible)
             },
-            onAmplitude = { amplitude ->
+            // 第33版耗电：读屏模式看不见频谱条，不订振幅/频谱回调，录音线程据此跳过 FFT 与投递；
+            // 录音状态震动与朗读走 state 回调，不受影响。识别参数不动。
+            onAmplitude = if (SettingsPreferences.isScreenReaderTyping(context)) null else { amplitude ->
                 handleAmplitudeUpdate(amplitude)
             },
-            onSpectrum = { spectrum ->
+            onSpectrum = if (SettingsPreferences.isScreenReaderTyping(context)) null else { spectrum ->
                 handleSpectrumUpdate(spectrum)
             }
         )

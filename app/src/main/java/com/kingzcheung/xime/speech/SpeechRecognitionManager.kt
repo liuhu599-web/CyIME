@@ -895,13 +895,18 @@ class SpeechRecognitionManager(
                             val abs = if (s < 0) -s else s
                             if (abs > peak) peak = abs
                         }
-                        // 归一化振幅（0~1）与频段频谱，驱动频谱可视化
-                        val normalized = (peak / 32768f).coerceIn(0f, 1f)
-                        val spectrum = spectrumAnalyzer.analyze(buffer, nread)
-                        mainHandler.post {
-                            if (!released && session == sessionId) {
-                                amplitudeCallback?.invoke(normalized)
-                                spectrumCallback?.invoke(spectrum)
+                        // 归一化振幅（0~1）与频段频谱，驱动频谱可视化。
+                        // 第33版耗电：没订回调（读屏模式）就不做 FFT、不往主线程投递；音频送识别的路径不变。
+                        val ampCb = amplitudeCallback
+                        val specCb = spectrumCallback
+                        if (ampCb != null || specCb != null) {
+                            val normalized = (peak / 32768f).coerceIn(0f, 1f)
+                            val spectrum = if (specCb != null) spectrumAnalyzer.analyze(buffer, nread) else null
+                            mainHandler.post {
+                                if (!released && session == sessionId) {
+                                    ampCb?.invoke(normalized)
+                                    if (spectrum != null) specCb?.invoke(spectrum)
+                                }
                             }
                         }
                         val chunk = CapturedAudio(byteBuffer.copyOf(nread * 2), requestedLanguage)

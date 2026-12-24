@@ -37,7 +37,11 @@ internal fun candidateBarScalePanelHeightDp(cardHeightDp: Float, bottomPaddingDp
     cardHeightDp - bottomPaddingDp - toolPanelAboveDp
 
 /** 候选栏实际高度（dp）。 */
-internal fun candidateBarHeightDp(scale: Float): Float = CANDIDATE_BAR_BASE_HEIGHT_DP * scale
+internal const val CANDIDATE_BAR_SR_HEIGHT_DP = 52f
+
+/** 候选栏实际高度（dp）。读屏模式工具栏行 44→52dp（第33版，按钮摸不准），其余不变。 */
+internal fun candidateBarHeightDp(scale: Float, screenReader: Boolean = false): Float =
+    (if (screenReader) CANDIDATE_BAR_SR_HEIGHT_DP else CANDIDATE_BAR_BASE_HEIGHT_DP) * scale
 
 /** 当前候选栏放大倍数；候选栏内部按屏宽限宽时要除掉它。 */
 internal val LocalCandidateBarScale = staticCompositionLocalOf { 1f }

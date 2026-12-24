@@ -19,7 +19,15 @@ class DictionaryPrefetchTest {
     @Test fun coldFilesAreReadMostValuableFirstWhenMemoryAllows() {
         val policy = PrefetchPolicy()
         assertTrue(policy.shouldCheck(0, ok))
-        assertEquals(listOf("prism", "table", "model"), policy.plan(0, files(0f), 4 * gb, 1 * gb))
+        // 第33版耗电：单轮封顶 128MB，内存再宽裕也只先补 prism+table（56MB），203MB 模型下一轮再说。
+        assertEquals(listOf("prism", "table"), policy.plan(0, files(0f), 4 * gb, 1 * gb))
+    }
+
+    @Test fun lowBatteryBlocksPrefetch() {
+        val policy = PrefetchPolicy()
+        val low = PrefetchPolicy.Conditions(lowBattery = true)
+        assertTrue(policy.blocked(0, low))
+        assertFalse(policy.shouldCheck(0, low))
     }
 
     @Test fun shortOfMemoryReadsOnlyWhatFitsAboveTheReserve() {
@@ -72,7 +80,8 @@ class DictionaryPrefetchTest {
      */
     @Test fun aSchemaSwitchedToIsFilledInsideTheRefillInterval() {
         val policy = PrefetchPolicy()
-        assertEquals(listOf("prism", "table", "model"), policy.plan(0, files(0f), 4 * gb, 1 * gb))
+        // 第33版单轮封顶 128MB：先补 prism+table，模型留到换方案那轮。
+        assertEquals(listOf("prism", "table"), policy.plan(0, files(0f), 4 * gb, 1 * gb))
         val model = listOf(PrefetchPolicy.FileState("model", 105 * mb, 0.4f, full = true))
         assertEquals(emptyList<String>(), policy.plan(5_000, model, 4 * gb, 1 * gb))
         assertEquals(listOf("model"), policy.plan(5_000, model, 4 * gb, 1 * gb, switched = true))

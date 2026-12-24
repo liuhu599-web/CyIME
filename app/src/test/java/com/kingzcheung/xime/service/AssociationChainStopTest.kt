@@ -10,7 +10,9 @@ class AssociationChainStopTest {
     @Test fun aConfidentNextWordKeepsTheChainGoing() {
         // 谢谢 → 你：表里 P≈0.31，融合后约 0.22。
         assertTrue(continuesAssociationChain(listOf(AssociationCandidate("你", 0.22f), AssociationCandidate("的", 0.05f))))
-        assertTrue(continuesAssociationChain(listOf(AssociationCandidate("了", ASSOCIATION_CHAIN_MIN_SCORE))))
+        // 第33版：功能词第一名不继续连续联想（精确个人搭配除外）；内容词达门槛才继续。
+        assertFalse(continuesAssociationChain(listOf(AssociationCandidate("了", ASSOCIATION_CHAIN_MIN_SCORE))))
+        assertTrue(continuesAssociationChain(listOf(AssociationCandidate("朋友", 0.06f), AssociationCandidate("人", 0.02f))))
     }
 
     @Test fun weakOrMissingSuggestionsEndTheChain() {
@@ -20,7 +22,8 @@ class AssociationChainStopTest {
     }
 
     @Test fun theBestScoreDecidesWhateverTheOrder() {
-        assertTrue(continuesAssociationChain(listOf(AssociationCandidate("人", 0.01f), AssociationCandidate("们", 0.06f))))
+        // 第33版门槛在重排后看第一名：列表已按分数排好，第一名达标且领先才继续。
+        assertTrue(continuesAssociationChain(listOf(AssociationCandidate("朋友", 0.06f), AssociationCandidate("人", 0.01f))))
     }
 
     /** 只有选了联想词的上屏才算接着联想；打字上屏照常出（不受分数限制）。 */

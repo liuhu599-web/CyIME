@@ -309,7 +309,11 @@ fun SymbolKeyboardLayout(
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            for (slot in com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)) {
+            // 第33版读屏：底行只留 123 在左，返回移到底右（见行尾）；非读屏照旧两模式键。
+            val srReturn = LocalScreenReaderTyping.current
+            val slots = if (srReturn) listOf(2)
+                else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)
+            for (slot in slots) {
                 KeyboardModeKey(
                     slot = slot, page = KeyboardInputPage.SYMBOLS,
                     onKeyPress = { action -> if (action == "abc") onBack() else onNumber() },
@@ -324,7 +328,8 @@ fun SymbolKeyboardLayout(
             }
             BoxWithConstraints(
                 modifier = Modifier
-                    .weight(bottom.total - 2 * bottom.mode - bottom.enter)
+                    .weight(bottom.total - slots.size * bottom.mode - bottom.enter -
+                        if (srReturn) bottom.enter else 0f)
                     .fillMaxHeight()
                     .testTag("symbol-category-strip"),
                 contentAlignment = Alignment.CenterStart,
@@ -382,6 +387,17 @@ fun SymbolKeyboardLayout(
                 backgroundColor = specialKeyBackgroundColor,
                 textColor = specialKeyTextColor,
                 modifier = Modifier.weight(bottom.enter).testTag("symbol-enter"),
+                shadowEnabled = shadowEnabled,
+                shadowElevation = shadowElevation,
+                shadowShapeRadius = shadowShapeRadius,
+            )
+            if (srReturn) ActionKeyButton(
+                text = "返回",
+                onClick = { onBack() },
+                onPress = { if (onKeyPressDown != null) onKeyPressDown("abc") else onHapticFeedback?.invoke() },
+                backgroundColor = specialKeyBackgroundColor,
+                textColor = specialKeyTextColor,
+                modifier = Modifier.weight(bottom.enter).testTag("symbol-back"),
                 shadowEnabled = shadowEnabled,
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,

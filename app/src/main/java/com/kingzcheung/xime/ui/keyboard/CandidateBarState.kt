@@ -20,6 +20,8 @@ sealed interface CandidateBarState {
         val hasMore: Boolean = false,
         val highlightIndex: Int = -1,
         val deletionRecovery: Boolean = false,
+        /** 联想批次代际：朗读第一名认这一批，旧批结果不念（第33版）。 */
+        val revision: Long = 0L,
     ) : CandidateBarState
 
     data class EnglishCandidates(
@@ -86,6 +88,7 @@ sealed interface CandidateBarState {
             hardwareHighlightIndex: Int? = null,
             associationHighlightIndex: Int? = null,
             deletionRecovery: Boolean = false,
+            associationRevision: Long = 0L,
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
@@ -112,6 +115,7 @@ sealed interface CandidateBarState {
                         // 不分中文、英文、别的语言：候选不止一个就有 ▾（12-14 他：英文展不开；以前英文补全单独关掉了 ▾）。
                         hasMore = !deletionRecovery && associationCandidates.size > 1,
                         deletionRecovery = deletionRecovery,
+                        revision = associationRevision,
                         highlightIndex = hardwareHighlightIndex ?: associationHighlightIndex ?: -1,
                     )
                 hasCandidates || hasInput ->

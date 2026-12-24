@@ -104,7 +104,7 @@ fun SettingsMainContent(
     LaunchedEffect(lifecycle) {
         // 系统输入法选择框关闭、插拔键盘都不一定触发 resume，停留在本页时定时刷新。
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            while (true) { entryStatus = readMainEntryStatus(context); kotlinx.coroutines.delay(500) }
+            while (true) { entryStatus = readMainEntryStatus(context); kotlinx.coroutines.delay(2_000) } // 第33版耗电：500ms 改 2 秒，页面不可见 repeatOnLifecycle 自动停
         }
     }
     val waitingModelBytes by com.kingzcheung.xime.model.DefaultModelInstaller.waitingForWifiBytes.collectAsState()
@@ -246,6 +246,18 @@ fun SettingsMainContent(
             // 首页五组按用户 10-21 的分法：配置选择 / 输入 / 外观 / 智能 / 系统。
             item {
                 SettingsSection(title = stringResource(R.string.section_input), searchKey = "输入", content = {
+                    SettingsItem(
+                        icon = Icons.TwoTone.Swipe,
+                        title = stringResource(R.string.item_gestures_title), searchKey = "按键与手势",
+                        subtitle = stringResource(R.string.item_gestures_summary),
+                        onClick = { onNavigateToRoute("${SettingsRoutes.LayoutDisplay}?page=gestures") },
+                        showArrow = true
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                     SettingsItem(icon = Icons.TwoTone.Language, title = stringResource(R.string.item_languages_title), searchKey = "语言与方案",
                         subtitle = stringResource(R.string.item_languages_summary), onClick = onNavigateToLanguages, showArrow = true)
                     HorizontalDivider(
@@ -264,13 +276,6 @@ fun SettingsMainContent(
                         modifier = Modifier.padding(start = 56.dp),
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    SettingsItem(
-                        icon = Icons.TwoTone.Swipe,
-                        title = stringResource(R.string.item_gestures_title), searchKey = "按键与手势",
-                        subtitle = stringResource(R.string.item_gestures_summary),
-                        onClick = { onNavigateToRoute("${SettingsRoutes.LayoutDisplay}?page=gestures") },
-                        showArrow = true
                     )
                     // 读屏版：实体键盘设置整页删除。
                 })

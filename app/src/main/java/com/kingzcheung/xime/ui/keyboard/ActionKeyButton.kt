@@ -42,7 +42,7 @@ fun ActionKeyButton(
         backgroundColor = enter?.background ?: backgroundColor, iconColor = enter?.foreground ?: textColor, modifier = modifier,
         onPress = onPress, onRelease = onRelease, contentDescription = text,
         // 读屏下回车键统一先念「回车」再念动作（发送/换行/搜索…），照讯飞习惯；用户找不到回车键就是因为只念发送。
-        srLabel = if (text in listOf("删除", "回车", "发送", "搜索")) text else "回车，$text",
+        srLabel = if (text in listOf("删除", "回车", "发送", "搜索", "返回")) text else "回车，$text",
         shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
         shadowShapeRadius = shadowShapeRadius,
         // 键缝动效：删除往里收；其余都是回车（发送、搜索、完成……），点一下整排往上扫。
@@ -76,5 +76,6 @@ internal fun actionKeyIcon(text: String) = when (text) {
     "发送" -> Icons.AutoMirrored.Filled.Send
     "下一步", "下一个" -> Icons.Default.NavigateNext
     "确定", "完成", "前往" -> Icons.Default.Check
+    "返回" -> Icons.AutoMirrored.Filled.KeyboardReturn
     else -> Icons.AutoMirrored.Filled.KeyboardReturn
 }

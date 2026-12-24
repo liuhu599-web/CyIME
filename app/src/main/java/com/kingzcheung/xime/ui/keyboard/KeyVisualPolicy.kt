@@ -31,8 +31,10 @@ internal data class KeyVisualPolicy(
             gapX = 4.5f, gapY = 5.5f,
             minGapX = 2.5f, minGapY = 3f,
             maxGapX = 12f, maxGapY = 11f,
-            referenceCellWidth = 344f / 10f,
-            maxKeyWidth = 62f, minGutter = 8f,
+            // 第33版照天坦：左右 gutter 由 8dp 收向约 4dp，内容区加宽、落点百分比更贴天坦；
+            // 命中仍是整格，不影响摸键容错。参考格宽按 360dp 扣两侧 4dp 算。
+            referenceCellWidth = 352f / 10f,
+            maxKeyWidth = 62f, minGutter = 4f,
         )
 
         /** 14 键等合并键布局：使用自身的参考格宽，避免手机宽键被误当作平板。 */

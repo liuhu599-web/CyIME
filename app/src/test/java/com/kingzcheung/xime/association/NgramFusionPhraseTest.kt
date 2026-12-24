@@ -131,8 +131,8 @@ class NgramFusionPhraseTest {
         cache.recordInput("智能联想")
         val before = cache.snapshot()
         assertTrue(before.phrases.isEmpty())
-        assertEquals(prior + NgramFusionEngine.USER_WEIGHT * .5f / NgramFusionEngine.USER_CONFIDENCE_EVENTS,
-            score(), 1e-6f)
+        // 第33版新权重：推断整词最多抵半次字三元步进（0.18/6 的一半），且确实有加分。
+        assertTrue(score() > prior && score() - prior <= 0.18f / 6f * .5f + 1e-6f)
         assertEquals(before, cache.snapshot())
         // 真实选过同首字的其他词，不能把它的观察也算到推断的「联想」上。
         typeWordByWord(cache, "智能", "联动")

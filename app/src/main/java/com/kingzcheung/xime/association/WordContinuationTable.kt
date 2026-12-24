@@ -34,6 +34,19 @@ class WordContinuationTable private constructor(
     internal fun hasContext(word: String): Boolean =
         word.length in MIN_CONTEXT_LENGTH..MAX_CONTEXT_LENGTH && find(word, 0) >= 0
 
+    /** 词库整词拆分表里 [context] 后面是否接 [candidate]（复合补全判定：输入法→皮肤）。 */
+    internal fun hasContinuation(context: String, candidate: String): Boolean {
+        if (context.length !in MIN_CONTEXT_LENGTH..MAX_CONTEXT_LENGTH) return false
+        val row = find(context, 0)
+        if (row < 0) return false
+        for (index in rowStart[row] until rowStart[row + 1]) {
+            val start = textStart[index]
+            if (textStart[index + 1] - start == candidate.length &&
+                candidate.indices.all { text[start + it] == candidate[it] }) return true
+        }
+        return false
+    }
+
     /** The longest word (4 down to 2 characters) the context ends with that has a row, and what follows it. */
     fun lookup(context: String, topK: Int = MAX_PER_CONTEXT): Match? {
         if (topK <= 0) return null

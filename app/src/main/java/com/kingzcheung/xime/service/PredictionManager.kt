@@ -63,6 +63,15 @@ class PredictionManager(
     @Volatile
     private var chainedContext: String? = null
 
+    /** 最近一批联想的融合分/精确命中，与交付的词表同批（空格置信判定用）。 */
+    @Volatile
+    var lastAssociationMeta: List<com.kingzcheung.xime.association.AssociationCandidate> = emptyList()
+        private set
+
+    /** 连续联想已连的批数：默认最多 3 批，精确个人搭配高置信才继续（第33版）。 */
+    @Volatile
+    private var chainDepth = 0
+
     private val latest = LatestPrediction(serviceScope, predict = { text ->
         try {
             if (!SettingsPreferences.isSmartPredictionEnabled(context)) emptyList()
@@ -71,11 +80,25 @@ class PredictionManager(
                 val afterWholeWord = text == wholeWordContext
                 val chained = text == chainedContext
                 val bridge = traditionalBridge()
-                if (bridge == null) AssociationManager.predict(text, MAX_ASSOCIATION_COUNT, afterWholeWord)
-                    .takeIf { !chained || continuesAssociationChain(it) }.orEmpty().map { it.text }
-                else withContext(Dispatchers.Default) {
-                    bridge.traditionalWords(AssociationManager.predict(bridge.toSimplified(text), MAX_ASSOCIATION_COUNT,
-                        afterWholeWord).takeIf { !chained || continuesAssociationChain(it) }.orEmpty().map { it.text })
+                if (bridge == null) {
+                    val predicted = AssociationManager.predict(text, MAX_ASSOCIATION_COUNT, afterWholeWord)
+                    // 连续门槛在常选重排之后判定（第33版）：重排后的第一名看分数/领先/功能词。
+                    val reordered = reorderMeta(predicted)
+                    val kept = if (!chained || continuesAssociationChain(reordered, chainDepth)) reordered
+                        else emptyList()
+                    lastAssociationMeta = kept
+                    kept.map { it.text }
+                } else withContext(Dispatchers.Default) {
+                    val predicted = AssociationManager.predict(bridge.toSimplified(text), MAX_ASSOCIATION_COUNT,
+                        afterWholeWord)
+                    val reordered = reorderMeta(predicted)
+                    val kept = if (!chained || continuesAssociationChain(reordered, chainDepth)) reordered
+                        else emptyList()
+                    val words = bridge.traditionalWords(kept.map { it.text })
+                    lastAssociationMeta = kept.mapIndexed { i, c ->
+                        c.copy(text = words.getOrElse(i) { c.text })
+                    }.filter { it.text in words }
+                    words
                 }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -221,6 +244,7 @@ class PredictionManager(
         
         wholeWordContext = if (afterWholeWord) contextText else null
         chainedContext = if (chained) contextText else null
+        chainDepth = if (chained) chainDepth + 1 else 0
         latest.submit(contextText)
     }
     
@@ -262,6 +286,17 @@ class PredictionManager(
         }
     }
     
+    /** 按候选学习次数重排并保持元数据对齐（与 applyPredictionResult 同一重排，重复执行结果不变）。 */
+    private fun reorderMeta(
+        candidates: List<com.kingzcheung.xime.association.AssociationCandidate>,
+    ): List<com.kingzcheung.xime.association.AssociationCandidate> {
+        if (candidates.size < 2) return candidates
+        val words = CandidateLearning.reorderAssociation(
+            CandidateLearning.counts(context), candidates.map { it.text })
+        val byText = candidates.associateBy { it.text }
+        return words.mapNotNull { byText[it] }
+    }
+
     suspend fun getEnglishAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> =
         getDirectWordSuggestions(text, true, limit)
 

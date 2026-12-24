@@ -66,10 +66,10 @@ internal fun KeyboardToolbarButton(
         }
         return
     }
-    Box(modifier.size(if (LocalScreenReaderTyping.current) 48.dp else 40.dp).clip(CircleShape)
+    Box(modifier.size(if (LocalScreenReaderTyping.current) 52.dp else 40.dp).clip(CircleShape)
         .screenReaderLiftOnly(onClick, srDwellMs, SR_TOOLBAR_STABLE_PX).clickable(source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size(if (LocalScreenReaderTyping.current) 40.dp else 32.dp).clip(CircleShape).then(disc)
+        Box(Modifier.size(if (LocalScreenReaderTyping.current) 44.dp else 32.dp).clip(CircleShape).then(disc)
             .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,
                 com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier), contentAlignment = Alignment.Center) { content() }
     }

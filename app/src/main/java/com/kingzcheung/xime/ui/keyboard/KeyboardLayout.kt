@@ -189,7 +189,12 @@ fun KeyboardLayout(
     // 英文和西、德、法、意语：同一个开关让标点键多一个 ' 角标，打单词时它接进词里（what's），见 apostropheSplitActive。
     val apostropheKey = apostropheSplitActive(LocalKeyboardInputPreferences.current.syllableSplitKey, isAsciiMode, uiState.inputProfile)
     // Shift 键分词（默认关）：同样只管中文全拼、双拼；关着时 Shift 键原样不动。
-    val shiftSplit = syllableSplitActive(LocalKeyboardInputPreferences.current.shiftSyllableSplit, isAsciiMode, uiState.inputProfile)
+    // 第33版读屏模式照天坦合并：第三行最左一个状态键，有拼音组合是「分词」、无拼音是大小写，
+    // 不再另设分词键挤压 z–m（每键恢复约 1.0 份、合并键与删除各 1.5 份）。
+    val srMergedSplitKey = LocalScreenReaderTyping.current &&
+        syllableSplitActive(true, isAsciiMode, uiState.inputProfile)
+    val shiftSplit = srMergedSplitKey ||
+        syllableSplitActive(LocalKeyboardInputPreferences.current.shiftSyllableSplit, isAsciiMode, uiState.inputProfile)
     // 英文和西、德、法、意语：打单词时 Shift 键写 '，点一下打撇号（what's）；没在打词时照旧是 Shift。
     val shiftApostrophe = apostropheSplitActive(LocalKeyboardInputPreferences.current.shiftSyllableSplit, isAsciiMode, uiState.inputProfile)
     val shiftComposingSplit: (() -> Boolean)? = if (shiftSplit && candidateState != null)
@@ -1020,26 +1025,9 @@ fun KeyboardLayout(
                             }
                             }
 
-                                // 分词键（第十二版照天坦）：Z 旁边（大小写键与 Z 之间），中文状态显示，
-                                // 摸到念「分词」，抬手插入分词符；英文状态不显示。宽度从字母行匀 0.9 份。
-                                val srSplitKeyWeight = if (LocalScreenReaderTyping.current && !isAsciiMode && splitAt2 < 0) 0.9f else 0f
-                                if (srSplitKeyWeight > 0f) {
-                                    SwipeableKeyButton(
-                                        layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
-                                        text = "分词",
-                                        spokenLabel = "分词",
-                                        onClick = { onKeyPress("word_separator") },
-                                        backgroundColor = specialKeyBackgroundColor,
-                                        textColor = specialKeyTextColor,
-                                        modifier = Modifier.weight(srSplitKeyWeight).fillMaxHeight().testTag("qwerty-split-key"),
-                                        onPress = { onKeyPressDown?.invoke("word_separator") },
-                                        onRelease = { onKeyRelease?.invoke("word_separator") },
-                                        onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
-                                        shadowEnabled = shadowEnabled,
-                                        shadowElevation = shadowElevation,
-                                        shadowShapeRadius = shadowShapeRadius,
-                                    )
-                                }
+                                // 第33版：分词已并入最左状态键（有拼音念「分词」抬手插撇号，
+                                // 无拼音/英文念「切到大写/切到小写」，长按锁定大写），不再单独占位。
+                                val srSplitKeyWeight = 0f
                                 val bottomKeys = renderRows.getOrElse(2) { listOf("z", "x", "c", "v", "b", "n", "m") }
                                 val bottomLayout = LocalCustomLayout.current
                                 val bottomEvenMerged = LocalEvenMergedKeys.current
@@ -1234,8 +1222,9 @@ fun KeyboardLayout(
                         japanese = LocalKeyboardPunctuation.current?.japanese == true)
                     val punctuationCount = (if (commaOnLeft) 1 else 0) + (if (periodOnRight) 1 else 0)
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
-                    // 读屏模式回车键做大好触摸（右下角，照讯飞）：从空格匀 0.6 份给回车。
-                    val srEnterExtra = if (LocalScreenReaderTyping.current) 0.6f else 0f
+                    // 第33版底行照天坦权重，回车 2/15 不再从空格匀 0.6（中英键恢复 2/15，
+                    // 按天坦手感摸中英不会误触回车/发送）。保留变量名兼容下方两处引用，恒为 0。
+                    val srEnterExtra = 0f
                     val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
                         (if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f) - srEnterExtra
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
@@ -2103,6 +2092,7 @@ internal fun ShiftCapsKeyButton(
     var keyDown by remember { mutableStateOf(false) }
     val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val density = LocalDensity.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val targets = LocalShiftSlideTargets.current
     val dragSpace = LocalKeyDragSpace.current
     // 在这里读「是否在打拼音」，变化时只重组 Shift 键。
@@ -2179,6 +2169,13 @@ internal fun ShiftCapsKeyButton(
                         else -> onKeyPress(shiftTapAction(currentTapLocks, false))
                     }
                 },
+                // 第33版长按逃生口：合并键有拼音时点按是分词，长按停稳锁定/取消大写并朗读状态。
+                longPressAction = {
+                    val locking = shiftMode != ShiftMode.CAPS
+                    onKeyPress("shift_caps")
+                    view.announceForAccessibility(if (locking) "已锁定大写" else "已取消大写锁定")
+                },
+                longPressOnce = true,
                 minDwellMs = 80L,
             )
             .onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }

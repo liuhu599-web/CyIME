@@ -210,45 +210,47 @@ internal fun InputExperienceSettings(
             }
             if (InputExperiencePart.SCREEN_READER in parts) {
             divider()
+            // 第33版顶部一组依次：方向键连发、工具栏停留、上滑取消（用户定，不埋深处；
+            // 设置只留名称+当前值，不写解释长句）。
+            SrTierButtons("编辑方向键连发速度", "",
+                listOf(Triple(300, "快速", "300 毫秒"), Triple(400, "中速", "400 毫秒"), Triple(500, "慢速", "500 毫秒")),
+                settings.srArrowRepeatMs) {
+                settings = settings.copy(srArrowRepeatMs = it); settings.save(context)
+            }
+            SrTierButtons("工具栏停留时间", "",
+                listOf(Triple(400, "快速", "400 毫秒"), Triple(600, "中速", "600 毫秒"), Triple(800, "慢速", "800 毫秒")),
+                settings.srToolbarDwellMs) {
+                settings = settings.copy(srToolbarDwellMs = it); settings.save(context)
+            }
+            Row(Modifier.settingsSearchAnchor("按住空格上滑取消", bleed = 16.dp, bleedVertical = 6.dp)
+                .fillMaxWidth()
+                .toggleable(value = settings.voiceSwipeCancel, role = Role.Switch) {
+                    settings = settings.copy(voiceSwipeCancel = it)
+                    settings.save(context)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                Text("按住空格上滑取消", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f))
+                Switch(checked = settings.voiceSwipeCancel, onCheckedChange = null)
+            }
             Row(Modifier.settingsSearchAnchor("读屏打字模式", bleed = 16.dp, bleedVertical = 6.dp)
                 .fillMaxWidth()
                 .toggleable(value = settings.screenReaderTyping, role = Role.Switch) {
                     settings = settings.copy(screenReaderTyping = it)
                     settings.save(context)
                 }, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("读屏打字模式", style = MaterialTheme.typography.titleSmall)
-                    Text("天坦读屏或 TalkBack 触摸探索时，摸键朗读、抬手生效，候选字念组词解释", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("读屏打字模式", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f))
                 Switch(checked = settings.screenReaderTyping, onCheckedChange = null)
             }
-            // 子项始终显示：藏在开关后面用户找不到双指手势（12-21 实测搜不到）。
-            run {
-                // 第二十七版：三档都改大按钮单选，不用滑杆（滑杆读屏摸不准）。空格长按语音时长
-                // 快速 500 / 中速 1000（默认）/ 慢速 1500 毫秒；旧滑杆值读取时就近落档（见偏好读取处）。
-                SrTierButtons("空格长按语音时长",
-                    "候选栏没字时按住空格多久开始说话，震动加提示音后松手上屏",
-                    listOf(Triple(500, "快速", "0.5 秒"), Triple(1000, "中速", "1 秒"), Triple(1500, "慢速", "1.5 秒")),
-                    settings.spaceVoiceHoldMs) {
-                    settings = settings.copy(spaceVoiceHoldMs = it); settings.save(context)
-                }
-                // 工具栏防误触停留三档：快速 200 / 中速 300 / 慢速 400 毫秒，默认中速。
-                SrTierButtons("工具栏停留时间",
-                    "手指在工具栏按钮上停稳多久抬手才生效，防误触；候选字保持 200 毫秒，清除全部文字保持 500 毫秒",
-                    listOf(Triple(200, "快速", "200 毫秒"), Triple(300, "中速", "300 毫秒"), Triple(400, "慢速", "400 毫秒")),
-                    settings.srToolbarDwellMs) {
-                    settings = settings.copy(srToolbarDwellMs = it); settings.save(context)
-                }
-                // 删除键连删速率三档：快速 100 / 中速 200 / 慢速 300 毫秒，默认中速。
-                SrTierButtons("删除键连删速度",
-                    "摸住删除键连续删字的间隔，太快容易删完整框",
-                    listOf(Triple(100, "快速", "100 毫秒"), Triple(200, "中速", "200 毫秒"), Triple(300, "慢速", "300 毫秒")),
-                    settings.srDeleteRepeatMs) {
-                    settings = settings.copy(srDeleteRepeatMs = it); settings.save(context)
-                }
-                // 第三十二版：选词记忆与自学习词库搬到「智能 › 词库 › 语音自学习」标签
-                // （SelfLearnLexiconContent），这里只剩读屏打字、空格时长、工具栏停留、删除连删。
+            SrTierButtons("空格长按语音时长", "",
+                listOf(Triple(500, "快速", "0.5 秒"), Triple(1000, "中速", "1 秒"), Triple(1500, "慢速", "1.5 秒")),
+                settings.spaceVoiceHoldMs) {
+                settings = settings.copy(spaceVoiceHoldMs = it); settings.save(context)
+            }
+            SrTierButtons("删除键连删速度", "",
+                listOf(Triple(100, "快速", "100 毫秒"), Triple(200, "中速", "200 毫秒"), Triple(300, "慢速", "300 毫秒")),
+                settings.srDeleteRepeatMs) {
+                settings = settings.copy(srDeleteRepeatMs = it); settings.save(context)
             }
             }
         }
@@ -292,7 +294,7 @@ private fun SrTierButtons(title: String, summary: String, options: List<Triple<I
     Column(Modifier.settingsSearchAnchor(title, bleed = 16.dp, bleedVertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(summary, style = MaterialTheme.typography.bodySmall,
+        if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, label, detail) ->

@@ -13,6 +13,10 @@ data class CandidateState(
     /** 引擎当前页里有没有藏进展开页的同类多余候选（如第 2 个起的时间/日期格式），有则保留展开入口。 */
     val hasExpandedExtras: Boolean = false,
     val associationCandidates: List<String> = emptyList(),
+    /** 与 [associationCandidates] 同批的融合分/精确个人命中（空格置信判定用，第33版）；非联想来源为空。 */
+    val associationMeta: List<com.kingzcheung.xime.association.AssociationCandidate> = emptyList(),
+    /** 联想批次代际：朗读第一名与候选栏同一批，旧批不念（第33版）。 */
+    val associationRevision: Long = 0L,
     val pendingEnglishText: String = "",
     /** Hold the idle toolbar until the first English completion lookup finishes. */
     val englishFirstCompletionPending: Boolean = false,

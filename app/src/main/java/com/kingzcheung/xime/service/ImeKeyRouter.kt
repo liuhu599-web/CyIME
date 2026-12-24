@@ -2531,12 +2531,24 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         // 打数字给的短语只能点选：数字后面按空格还是空格。
                         !candState.isDigitPhraseList &&
                         // 邮箱后缀只能点选：@ 后面按空格还是空格。
-                        !EmailSuffixes.isSuggestionList(candState.associationCandidates)
+                        !EmailSuffixes.isSuggestionList(candState.associationCandidates) &&
+                        // 空格置信防护（第33版）：第一名分数与领先幅度达标、或精确个人搭配命中
+                        // 才空格上屏；低置信空格只插空格并清联想，第一名已朗读、仍可摸选。
+                        // 无元数据（非中文联想来源）保持旧行为。
+                        associationSpaceConfident(candState)
                     ) {
                         // 空格和点选走同一提交：单次联想只限制这一次，不能留标志误吞下一次输入的联想。
                         withEditor { selectAssociation(0) }
                     } else {
                         withEditor {
+                            // 低置信联想按空格：插空格并清掉这一批联想（第33版），不误上屏第一名。
+                            if (candState.associationCandidates.isNotEmpty() &&
+                                candState.associationMeta.isNotEmpty() &&
+                                !associationSpaceConfident(candState)) {
+                                service.predictionManager.invalidatePendingPredictions()
+                                service.candidateState.value = service.candidateState.value.copy(
+                                    associationCandidates = emptyList(), associationMeta = emptyList())
+                            }
                             service.commitText(service.textCommit.keyboardLiteral(" "))
                             if (manualSpacePick != null && selectedEnglishCompletion.onSpaceCommitted(manualSpacePick))
                                 requestEnglishNextWords(manualSpacePick.word, manualSpacePick)
@@ -3390,6 +3402,17 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return true
     }
 
+    /** 空格上屏联想第一名的置信判定（第33版，阈值见 AssociationRanking.spaceConfident）。 */
+    private fun associationSpaceConfident(state: CandidateState): Boolean {
+        val topWord = state.associationCandidates.firstOrNull() ?: return false
+        val meta = state.associationMeta
+        if (meta.isEmpty()) return true
+        val top = meta.firstOrNull { it.text == topWord } ?: return true
+        val second = meta.filter { it.text != topWord }.maxOfOrNull { it.score } ?: 0f
+        return com.kingzcheung.xime.association.AssociationRanking.spaceConfident(
+            top.score, second, top.exactPersonal)
+    }
+
     /** Main-thread commit shared by touch and physical keys; rejection retains the selection. */
     internal fun selectAssociation(index: Int): Boolean {
         selectedEnglishCompletion.clear()
@@ -3570,6 +3593,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 繁体输出时词库里记的是简体（#698），减学习按简体对；输入框里比对仍用显示的 word。
         val taken = service.rimeEngine.unlearn("${service.rimeEngine.learnedText(word)}\t1" +
             service.rimeEngine.rejectedCommit.takePairUndo(word))
+        // 第33版删除负反馈补全：候选次数、联想字接续与词组搭配同步各减 1（旧版只撤 Rime）。
+        CandidateLearning.decrement(service, word)
+        com.kingzcheung.xime.association.AssociationManager.forgetInput(word)
         Log.d(XimeInputMethodService.TAG, "rejected commit unlearned: $taken")
     }
 
@@ -4008,10 +4034,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 英文单词方案的改正词（ImeSessionController.scheduleWordsFixes）也跟「选词后自动加空格」、出下一词。
                     val text = pendingAction.commitText
                     learnVoiceCorrection(text)
-                    // 注入的常选字点了继续计次（第二十版）。
-                    CandidateLearning.record(service, snapshot.inputText, text)
                     val autoSpace = !isT9 && wordsAutoSpaceAfter(text)
-                    commitSelectedText(if (autoSpace) "$text " else text)
+                    // 上屏成功后才计次（第33版）：被拒不上屏不记，注入的常选字点了继续计次。
+                    if (commitSelectedText(if (autoSpace) "$text " else text))
+                        CandidateLearning.record(service, snapshot.inputText, text)
                     if (autoSpace) {
                         englishAutoSpace.arm(text)
                         withEditor { requestWordsSchemeNextWords() }
@@ -4027,8 +4053,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             } else null
         // 自学习语音纠错：语音上屏后不久选的词（多半是改错字）进自学习词库，语音热词优先参考。
         selectedCandidate?.let { learnVoiceCorrection(it) }
-        // 第十九版候选学习：上屏才计次（含单字、简拼首字母），语音上屏不走这里。
-        selectedCandidate?.let { CandidateLearning.record(service, snapshot.inputText, it) }
+        // 第十九版候选学习上屏计次，第33版移到引擎选词成功之后（见下方），被拒不记。
 
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment
@@ -4126,6 +4151,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 InputCommandOwner.requireOwner(), if (autoSpace) "$fullCommitText " else fullCommitText, isT9
             ))
             if (delivered.accepted && !isT9) learnGlide(glideEntry, snapshot, glideInput ?: snapshot.inputText)
+            // 上屏成功后计次（第33版）：整句超过 6 字 record 内不记整串，长句分段选词按子编码对齐记。
+            if (delivered.accepted) selectedCandidate?.let {
+                CandidateLearning.record(service, snapshot.inputText, it)
+            }
             if (delivered.accepted && pairs != null && edit != null && fullCommitText == pairs.sentence &&
                 service.uiState.value.inputSessionId == edit.inputSessionId &&
                 !com.kingzcheung.xime.settings.IncognitoState.active)
@@ -4135,6 +4164,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 withEditor { requestWordsSchemeNextWords() }
             }
         } else {
+            // 分段选词（partial）：引擎已接受这一段，按子编码对齐计次（第33版）。
+            if (!isT9) selectedCandidate?.let { CandidateLearning.record(service, snapshot.inputText, it) }
             withEditor {
                 if (isT9) {
                     // partial commit：累积候选文本与拼音，供合并显示与 full commit 调频拼接。
@@ -4159,11 +4190,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 插件候选直接上屏（所见即所得）：不经引擎 select/commit。
      * 先上屏并清空候选状态（与 enter 提交分支同序），再清引擎组合态。
      */
-    internal suspend fun commitSelectedText(text: String) {
+    internal suspend fun commitSelectedText(text: String): Boolean =
         deliverCandidateCommit(PendingCandidateCommit(
             InputCommandOwner.requireOwner(), text, false
-        ))
-    }
+        )).accepted
 
     /**
      * 插件面板候选（拆字这类）：上屏到应用（不是面板输入框）并关面板，清掉面板里打了一半的编码。

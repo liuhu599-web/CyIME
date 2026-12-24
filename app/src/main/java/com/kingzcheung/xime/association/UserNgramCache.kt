@@ -93,6 +93,39 @@ class UserNgramCache(context: Context) {
         }
     }
 
+    /**
+     * 删除负反馈（第33版）：整段删掉刚上屏的 [text] 时，把 [recordInput] 记下的
+     * 字二元/三元与词组搭配各减 1（最低 0）。参数与 recordInput 对应；
+     * [withinCommit] 是整段内部切出的词对，同样逐对减。
+     */
+    fun forgetInput(text: String, preceding: String = "", previousCommit: String = "",
+                    withinCommit: List<Pair<String, String>> = emptyList(), wordContext: String = "") {
+        val tokens = tokenize(text)
+        if (tokens.none(String::isNotEmpty)) return
+        val lead = tokenize(preceding.takeLast(2))
+        val all = lead + tokens
+        synchronized(stateLock) {
+            for (i in maxOf(lead.size, 1) until all.size) {
+                if (all[i].isEmpty() || all[i - 1].isEmpty()) continue
+                bigramTrie.decrement(listOf(all[i - 1], all[i]))
+                if (i >= 2 && all[i - 2].isNotEmpty()) trigramTrie.decrement(listOf(all[i - 2], all[i - 1], all[i]))
+            }
+            if (previousCommit.isNotEmpty()) phrases.decrement(previousCommit, text)
+            if (wordContext.isNotEmpty()) phrases.decrement(wordContext, text)
+            if (previousCommit.isEmpty() && wordContext.isEmpty()) phrases.decrementAny(text)
+            withinCommit.forEach { (left, right) -> phrases.decrement(left, right) }
+            dirty = true
+            if (pendingSave?.isActive != true) scheduleSave(saveDelayMs)
+        }
+    }
+
+    /** 精确个人命中：字三元（末两字上文）学过的接续字集合，空格置信与注入用。 */
+    fun trigramWords(context: String): Set<String> = synchronized(stateLock) {
+        val tokens = tokenize(context)
+        if (tokens.size < 2) emptySet()
+        else trigramTrie.next(tokens.takeLast(2)).map { it.first }.toSet()
+    }
+
     /** Keyboard hidden: write what was learned since the last save now instead of waiting. */
     fun flush() = synchronized(stateLock) {
         if (!dirty) return@synchronized

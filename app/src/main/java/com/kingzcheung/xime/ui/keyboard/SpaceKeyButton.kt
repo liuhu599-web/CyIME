@@ -209,9 +209,10 @@ fun SpaceKeyButton(
     val flashVisible by remember { derivedStateOf { flashAlpha.value > 0f } }
     BoxWithConstraints(
         modifier.fillMaxSize().testTag("space-key")
-            .screenReaderSpace(settings.spaceVoiceHoldMs, onClick,
+            .screenReaderSpace(settings.spaceVoiceHoldMs, settings.voiceSwipeCancel, onClick,
                 onVoiceStart = { onVoiceToggle?.invoke() },
-                onVoiceEnd = { onVoiceHoldEnd?.invoke() })
+                onVoiceEnd = { onVoiceHoldEnd?.invoke() },
+                onVoiceCancel = { onVoiceHoldCancel?.invoke() })
             .onGloballyPositioned {
                 it.positionInRoot().let { p -> spaceOrigin[0] = p.x; spaceOrigin[1] = p.y }
                 spaceBounds = it.boundsInRoot()
@@ -332,7 +333,10 @@ fun SpaceKeyButton(
                                 val armed = spaceVoiceCancelArmed(lockArmed, change.position.y, size.height.toFloat(), onCancelButton)
                                 if (armed != voiceCancelArmed) {
                                     voiceCancelArmed = armed
-                                    if (armed) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    // 只震动不朗读：过线强震、滑回轻震（第33版用户定，提示精简）。
+                                    view.performHapticFeedback(if (armed)
+                                        android.view.HapticFeedbackConstants.LONG_PRESS
+                                        else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                                 }
                             }
                             // 空格上滑：长按还没开始时，往上比往旁边多、超过点击容差就到位；滑回来或往旁边偏多了就不算。
@@ -480,13 +484,12 @@ fun SpaceKeyButton(
                     Text(when {
                         voiceLocked && !voiceHoldStarted -> "点按结束"
                         showVoiceLockArmed -> "松手锁定"
-                        showVoiceCancel && voiceCancelArmed -> "松手取消"
-                        showVoiceCancel -> "上滑取消"
+                        // 上滑取消不在键面写提示（第33版用户定），只靠震动区分。
                         else -> "正在听…"
                     }, color = color,
                         fontSize = hintSize.sp, lineHeight = (hintSize * 1.2f).sp, maxLines = 1, softWrap = false,
                         fontFamily = AppFonts.keyFontFamily,
-                        modifier = Modifier.testTag(if (showVoiceCancel) "space-voice-cancel-hint" else "space-voice-hold-hint"))
+                        modifier = Modifier.testTag("space-voice-hold-hint"))
                 }
             }
         } else if (swipeUpLabel != null && swipeUpProgress > 0f) {

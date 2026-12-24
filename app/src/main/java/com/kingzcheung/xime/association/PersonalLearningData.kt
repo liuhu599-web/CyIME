@@ -320,7 +320,7 @@ data class PersonalLearningData(
 class PersonalContinuationIndex(rows: List<PersonalContinuation>) {
     private val groups = rows.groupBy { it.context }.mapValues { (_, group) ->
         val total = group.sumOf { it.count.toLong() }.toFloat()
-        total to group.sortedByDescending { it.count }.map { AssociationCandidate(it.text, 0.4f * it.count / total) }
+        total to group.sortedByDescending { it.count }.map { AssociationCandidate(it.text, 0.4f * it.count / total * minOf(1f, total / 8f)) } // 第33版导入语料渐进：同一上文总次数到 8 才满额
     }
     fun predict(context: String, topK: Int = 10): List<AssociationCandidate> {
         if (topK <= 0) return emptyList()

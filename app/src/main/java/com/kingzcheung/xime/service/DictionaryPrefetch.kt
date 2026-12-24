@@ -43,6 +43,8 @@ internal class PrefetchPolicy(
         val lowRamDevice: Boolean = false,
         val lowMemory: Boolean = false,
         val thermalSevere: Boolean = false,
+        /** 第33版耗电：电量低且没充电时不预读（省电模式之外再加一档）。 */
+        val lowBattery: Boolean = false,
     )
 
     /**
@@ -66,7 +68,7 @@ internal class PrefetchPolicy(
     private var thrashCounted = false
 
     fun blocked(now: Long, c: Conditions): Boolean =
-        c.powerSave || c.lowRamDevice || c.lowMemory || c.thermalSevere ||
+        c.powerSave || c.lowRamDevice || c.lowMemory || c.thermalSevere || c.lowBattery ||
             pressureAt?.let { now - it < PRESSURE_HOLD_MS } == true
 
     /** Keyboard shown: look at residency now? (The look itself costs about a millisecond.) */
@@ -100,12 +102,15 @@ internal class PrefetchPolicy(
             widen()
         }
         if (!switched && !faultsSeen && sinceLast != null && sinceLast < intervalMs) return emptyList()
-        var room = headroomBytes - reserveBytes
+        // 第33版耗电：单轮预读封顶，内存再宽裕也不一口气读几百 MB 进页缓存；
+        // 但最高优先级那份即使自己超过封顶也读（九键词组模型一份就上百 MB，不读打字就卡读盘）。
+        val actualRoom = headroomBytes - reserveBytes
+        var room = minOf(actualRoom, MAX_PREFETCH_BYTES_PER_RUN)
         val chosen = mutableListOf<String>()
         for (file in files) {
             val missing = (file.bytes * (1f - file.resident)).toLong()
             if (missing <= 0 || file.warm()) continue
-            if (missing > room) break
+            if (missing > room && !(chosen.isEmpty() && missing <= actualRoom)) break
             room -= missing
             chosen += file.path
         }
@@ -149,6 +154,7 @@ internal class PrefetchPolicy(
         const val MIN_CHECK_GAP_MS = 10_000L
         const val STABLE_CHECKS_TO_RESET = 3
         const val SESSION_FAULTS = 50L
+        const val MAX_PREFETCH_BYTES_PER_RUN = 128L * 1024 * 1024
     }
 }
 
@@ -224,8 +230,21 @@ internal object DictionaryPrefetch {
             lowMemory = memory.lowMemory,
             thermalSevere = AndroidPlatform.thermalStatus &&
                 (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE,
+            lowBattery = isLowBattery(context),
         ) to memory
     }
+
+    /** 电量不超过 20% 且没在充电。读不到电量按不低处理，不误伤预读。 */
+    private fun isLowBattery(context: Context): Boolean = runCatching {
+        val intent = context.registerReceiver(null,
+            android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+        val status = intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        level >= 0 && scale > 0 && !charging && level * 100 / scale <= 20
+    }.getOrDefault(false)
 
     private suspend fun fill(engine: RimeEngine, schema: String, candidates: List<String>, full: Boolean,
                              conditions: PrefetchPolicy.Conditions, memory: ActivityManager.MemoryInfo,

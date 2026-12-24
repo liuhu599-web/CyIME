@@ -11,8 +11,22 @@ internal fun canPredictAfter(text: String): Boolean = text.lastOrNull()?.isLette
  */
 internal const val ASSOCIATION_CHAIN_MIN_SCORE = 0.03f
 
-internal fun continuesAssociationChain(candidates: List<com.kingzcheung.xime.association.AssociationCandidate>): Boolean =
-    (candidates.maxOfOrNull { it.score } ?: 0f) >= ASSOCIATION_CHAIN_MIN_SCORE
+/**
+ * 第33版连续门槛（重排后判定）：第一名分数够、领先第二名 1.3 倍、不是功能词才继续；
+ * 精确个人搭配命中直通。默认最多连 3 批，超过只认精确个人搭配。
+ */
+internal fun continuesAssociationChain(
+    candidates: List<com.kingzcheung.xime.association.AssociationCandidate>,
+    chainDepth: Int = 0,
+): Boolean {
+    val top = candidates.firstOrNull() ?: return false
+    if (top.exactPersonal) return true
+    if (chainDepth > 3) return false
+    if (com.kingzcheung.xime.association.AssociationRanking.isFunctionWord(top.text)) return false
+    val second = candidates.getOrNull(1)?.score ?: 0f
+    return top.score >= ASSOCIATION_CHAIN_MIN_SCORE &&
+        (second <= 0f || top.score >= second * 1.3f)
+}
 
 /**
  * 这次上屏的以两个以上汉字结尾（整句、词、语音）：最后一个字已是一个词的末尾，联想只接下一个词，

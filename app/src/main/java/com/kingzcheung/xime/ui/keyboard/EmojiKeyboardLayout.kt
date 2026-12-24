@@ -154,6 +154,13 @@ fun EmojiKeyboardLayout(
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                     modifier = cell.testTag("expression-enter").semantics { onClick { onAction("enter"); true } })
+                // 第33版读屏：返回补在右列最下（宽 2/15=13.3%、高一格），回车上移一格。
+                if (LocalScreenReaderTyping.current) ActionKeyButton(text = "返回",
+                    onClick = { onBack() },
+                    onPress = { if (onKeyPressDown != null) onKeyPressDown("abc") else onHapticFeedback?.invoke() },
+                    backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
+                    shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+                    modifier = cell.testTag("expression-back").semantics { onClick { onBack(); true } })
             }
         }
     }

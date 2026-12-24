@@ -717,6 +717,9 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
 
     private var pendingVerticalFinal: PendingVerticalFinal? = null
 
+    /** 到文首/文末后同方向连发闩锁（第33版）：后续 repeat 不再移动/记日志/播报，松手或新长按清除。 */
+    private var verticalEdgeLatchedDirection = 0
+
     private fun scheduleEditAnnounce(delayMs: Long, block: () -> Unit) {
         cancelPendingEditAnnounce()
         val generation = ++pendingEditAnnounceGeneration
@@ -845,10 +848,23 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         source: VerticalMoveSource = VerticalMoveSource.UNKNOWN,
         repeatCount: Int = 0,
     ) {
+        if (source == VerticalMoveSource.LONG_FIRST) {
+            verticalEdgeLatchedDirection = 0
+            com.kingzcheung.xime.ui.keyboard.SrRepeatEdgeGate.clear()
+        }
+        if (source == VerticalMoveSource.REPEAT && verticalEdgeLatchedDirection == direction) return
         val internalEditor = service.uiState.value.inputTarget.takeIf { it.isInternal }?.editText()
         val result = editorCursor.moveEditPanelVertical(
             ic, direction, selecting, lines = internalEditorLines(),
         )
+        val atEdgeUnchanged = result.changed == false && result.route == VerticalRoute.EDGE
+        if (atEdgeUnchanged && (source == VerticalMoveSource.LONG_FIRST ||
+                source == VerticalMoveSource.REPEAT)) {
+            verticalEdgeLatchedDirection = direction
+            com.kingzcheung.xime.ui.keyboard.SrRepeatEdgeGate.stop(if (direction < 0) "up" else "down")
+        } else if (result.changed == true) {
+            verticalEdgeLatchedDirection = 0
+        }
         val secret = editSecret()
         // 内部框念视觉行整行（软折行也是一行），不用结果里的逻辑段落文本；密码框不念内容。
         val lineText = when {
@@ -856,7 +872,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             internalEditor != null -> internalVisualLineText(direction, selecting) ?: result.lineText
             else -> result.lineText
         }
-        val announcement = verticalMoveAnnouncement(direction, secret, result, lineText)
+        // 到边没动只念「已到文首/文末」一次，不再带整行重复念（第33版提示精简）。
+        val announcement = if (atEdgeUnchanged) {
+            if (direction < 0) "已到文首" else "已到文末"
+        } else verticalMoveAnnouncement(direction, secret, result, lineText)
         logVertical(source, direction, selecting, repeatCount, result)
         storeOrAnnounceVertical(
             ic, internalEditor, direction, selecting, source, repeatCount, result.route, announcement,
@@ -931,6 +950,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     ) {
         val pending = pendingVerticalFinal
         pendingVerticalFinal = null
+        verticalEdgeLatchedDirection = 0
+        com.kingzcheung.xime.ui.keyboard.SrRepeatEdgeGate.clear()
         val internalEditor = service.uiState.value.inputTarget.takeIf { it.isInternal }?.editText()
         val session = service.uiState.value.inputSessionId
         if (pending != null && pending.ic === ic && pending.session == session &&

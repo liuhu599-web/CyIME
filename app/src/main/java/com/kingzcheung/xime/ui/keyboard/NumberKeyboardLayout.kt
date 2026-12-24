@@ -295,7 +295,8 @@ private fun NumberRows(
             val zeroMenu = KeyLongPressCatalog.digitMenu("0", colIndex = 2, colCount = 5)
             SwipeableKeyButton(text = "0", isTypingKey = true, onClick = { onKeyPress("0") },
                 backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                modifier = Modifier.weight(NineGridFrame.MAIN - modeSlots.size * modeWeight).testTag("number-zero"), onPress = { onKeyPressDown?.invoke("0") },
+                modifier = Modifier.weight(NineGridFrame.MAIN - modeSlots.size * modeWeight -
+                    if (LocalScreenReaderTyping.current) NineGridFrame.ACTION else 0f).testTag("number-zero"), onPress = { onKeyPressDown?.invoke("0") },
                 badgeText = zeroMenu?.anchor,
                 longPressItems = zeroMenu?.items,
                 longPressCenterItems = zeroMenu?.centerItems.orEmpty(),
@@ -321,6 +322,14 @@ private fun NumberRows(
             ActionKeyButton(text = enterKeyText, onClick = { onKeyPress("enter") },
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                 modifier = Modifier.weight(NineGridFrame.ACTION), onPress = { onKeyPressDown?.invoke("enter") },
+                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
+                shadowShapeRadius = shadowShapeRadius, fontSize = ctrlFontSize)
+            // 第33版读屏：返回统一底行最右（宽 0.8/6.0=13.3%），回车左移一格，0 让宽。
+            if (LocalScreenReaderTyping.current) ActionKeyButton(text = "返回",
+                onClick = { onKeyPress("abc") },
+                backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
+                modifier = Modifier.weight(NineGridFrame.ACTION).testTag("number-back"),
+                onPress = { onKeyPressDown?.invoke("abc") },
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius, fontSize = ctrlFontSize)
         }

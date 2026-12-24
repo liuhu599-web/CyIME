@@ -59,7 +59,7 @@ object AssociationManager {
         try {
             val fusedCandidates = engine.fuseCandidates(contextText, afterWholeWord)
             
-            usableCandidates(fusedCandidates).take(topK)
+            takeWithExactPersonal(usableCandidates(fusedCandidates), topK)
             
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (e: Exception) {
@@ -86,9 +86,32 @@ object AssociationManager {
         else -> false
     }
 
+    /**
+     * 截取前 [topK]，但精确个人命中（学过的搭配）不在前 [topK] 时注入：
+     * 全局常选只重排已有候选，精确上下文学过的词不该被公共表挤出列表（第33版）。
+     */
+    internal fun takeWithExactPersonal(candidates: List<AssociationCandidate>, topK: Int): List<AssociationCandidate> {
+        if (candidates.size <= topK) return candidates
+        val head = candidates.take(topK).toMutableList()
+        val inHead = head.map { it.text }.toSet()
+        for (candidate in candidates.drop(topK)) {
+            if (!candidate.exactPersonal || candidate.text in inHead) continue
+            // 顶掉尾部最后一个非精确命中的候选，保持总数不变。
+            val replaceAt = head.indexOfLast { !it.exactPersonal }
+            if (replaceAt < 0) break
+            head[replaceAt] = candidate
+        }
+        return head.sortedByDescending { it.score }
+    }
+
     /** [preceding]、[previousCommit] 见 [UserNgramCache.recordInput]。 */
     fun recordInput(text: String, preceding: String = "", previousCommit: String = "", wordContext: String = "") {
         fusionEngine?.recordUserInput(text, preceding, previousCommit, wordContext)
+    }
+
+    /** 删除负反馈：整段删掉刚上屏词时同步撤联想学习（第33版）。 */
+    fun forgetInput(text: String, preceding: String = "", previousCommit: String = "", wordContext: String = "") {
+        fusionEngine?.forgetUserInput(text, preceding, previousCommit, wordContext)
     }
     
     /** Keyboard hidden: save typed observations now (typing saves at most every 30 s). */

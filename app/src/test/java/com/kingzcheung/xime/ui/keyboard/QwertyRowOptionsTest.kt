@@ -66,9 +66,9 @@ class QwertyRowOptionsTest {
 
     @Test fun splitSpaceFollowsTheKeysLeftOfIt() {
         val b = QwertyBottomRowWeights.Standard
-        // 没有左侧逗号时空格多一个键宽，中线仍在 5。
+        // 没有左侧逗号时空格多一个键宽，中线仍在总宽一半（第33版总宽 15，中线 7.5）。
         val (left, right) = SplitKeyboardGeometry.spaceSplit(b, b.space + b.punctuation, b.mode * 2f)
-        assertEquals(5f, b.mode * 2f + left, 0.0001f)
+        assertEquals(7.5f, b.mode * 2f + left, 0.0001f)
         assertEquals(b.space + b.punctuation, left + right, 0.0001f)
     }
 

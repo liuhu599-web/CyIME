@@ -64,6 +64,22 @@ class TypedPhraseTable {
         return emptyMap()
     }
 
+    /** 删除负反馈：[previous]→[text] 计数减 1，最低 0，减到 0 删行。 */
+    fun decrement(previous: String, text: String) {
+        val group = rows[previous] ?: return
+        val count = group[text] ?: return
+        if (count <= 1) {
+            group.remove(text)
+            size--
+            if (group.isEmpty()) rows.remove(previous)
+        } else group[text] = count - 1
+    }
+
+    /** 删除负反馈（不知上文时）：所有以 [text] 为接续的搭配各减 1。 */
+    fun decrementAny(text: String) {
+        for (previous in rows.keys.toList()) decrement(previous, text)
+    }
+
     fun entries(): List<PersonalContinuation> =
         rows.flatMap { (previous, group) -> group.map { (text, count) -> PersonalContinuation(previous, text, count) } }
 

@@ -37,8 +37,18 @@ object ModelIndexLoader {
         fetchIndexText(baseUrls)?.let(::parseModelsIndex).orEmpty().let(ModelCatalogPolicy::filter)
     }
 
+    // 第33版耗电：同进程 10 分钟内复用同一份索引原文，设置页/模型页/自动更新反复进出不再重复联网拉取解析。
+    @Volatile private var cachedIndexText: String? = null
+    @Volatile private var cachedIndexKey: String = ""
+    @Volatile private var cachedIndexAtMs: Long = 0L
+    private const val INDEX_CACHE_TTL_MS = 10 * 60_000L
+
     /** 依次试各条线路，返回第一份能解析出模型的目录原文；都不行时为 null。 */
     internal fun fetchIndexText(baseUrls: List<String>): String? {
+        val cacheKey = baseUrls.joinToString("|")
+        val cached = cachedIndexText
+        if (cached != null && cachedIndexKey == cacheKey &&
+            System.currentTimeMillis() - cachedIndexAtMs < INDEX_CACHE_TTL_MS) return cached
         for (base in baseUrls) {
             // 明文 http 索引不读：目录决定下载地址和哈希，必须走 https。
             if (!base.startsWith("https://", ignoreCase = true)) continue
@@ -48,6 +58,8 @@ object ModelIndexLoader {
                 val text = fetchText(url)
                 if (text != null && parseModelsIndex(text).isNotEmpty()) {
                     FileLogger.i(TAG, "Loaded model index from $host")
+                    cachedIndexText = text; cachedIndexKey = cacheKey
+                    cachedIndexAtMs = System.currentTimeMillis()
                     return text
                 }
             } catch (e: Exception) {

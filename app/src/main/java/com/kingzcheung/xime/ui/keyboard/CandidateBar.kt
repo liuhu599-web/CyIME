@@ -314,7 +314,7 @@ fun CandidateBar(
     val protectedVisuals = visuals.withTextSurface(textSurface)
     val configuration = LocalConfiguration.current
     val isLandscape = !isFloatingMode && configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val horizontalPadding = 8.dp
+    val horizontalPadding = if (LocalScreenReaderTyping.current) 4.dp else 8.dp // 第33版：工具栏整行均分、少留边
     val context = LocalContext.current
     AnnounceFirstCandidate(
         (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty(),
@@ -323,6 +323,7 @@ fun CandidateBar(
     )
     AnnounceFirstAssociation(
         (state as? CandidateBarState.AssociationOnly)?.candidates.orEmpty(),
+        (state as? CandidateBarState.AssociationOnly)?.revision ?: 0L,
     )
 
     // Toolbar and keys share the selected keyboard palette, including in previews.
@@ -570,7 +571,7 @@ fun CandidateBar(
     // 点开编辑时小签收起，由浮在同一处的编辑条接替（KeyboardView 画）。
     val tabRotated = isFloatingRotated(LocalFloatingKeyboardRotation.current)
     val pinyinTabMode = showPreedit && previewPrefs.preeditOnTopLine && inlinePreeditEditor == null && !tabRotated
-    val candidateRowHeight = 44.dp
+    val candidateRowHeight = if (LocalScreenReaderTyping.current) 52.dp else 44.dp // 第33版读屏工具栏行加大
     val cardTopCorner = LocalKeyboardCardTopCorner.current
     // 「整行」（11-23 他：开了以后高度没变、圆角突兀、背景没延伸）：拼音行是键盘自己多出来的一行，排在候选栏上面、
     // 和候选栏同一块底（背景图、玻璃、描边都铺过去，上两角就是键盘卡片的圆角），整块键盘加高这一行，不挡翻译栏、候选和按键。
@@ -599,8 +600,8 @@ fun CandidateBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = 44.dp + stripRowHeight)
-                else Modifier.height(44.dp + stripRowHeight))
+            .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = candidateRowHeight + stripRowHeight)
+                else Modifier.height(candidateRowHeight + stripRowHeight))
             .onGloballyPositioned {
                 barRootOrigin = it.positionInRoot()
                 barMeasured = true
@@ -633,8 +634,8 @@ fun CandidateBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = 44.dp)
-                else Modifier.height(44.dp))
+            .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = candidateRowHeight)
+                else Modifier.height(candidateRowHeight))
             .padding(horizontal = horizontalPadding)
             // 玻璃太薄时字和图标垫反色光晕，宿主是黑是白都看得清（用户 10-31 黑色背景截图）。
             .glassTextHalo(textSurface?.halo),
@@ -669,7 +670,8 @@ fun CandidateBar(
             // 空闲时左侧菜单／返回总在，固定格＝它加收起按钮。
             val fixed = (if (callbacks.onHideKeyboard != null) 1 else 0) + 1
             // 悬浮小窗里格子随宽度收窄（最窄 36dp），图标都留在面板内，不再横向溢出压住边框。
-            maxOf((effectiveRowWidth - 8.dp - gap) / (toolbarActions.size + fixed).coerceAtLeast(1), 36.dp)
+            maxOf((effectiveRowWidth - gap) / (toolbarActions.size + fixed).coerceAtLeast(1),
+                if (LocalScreenReaderTyping.current) 44.dp else 36.dp)
         } else null
         // 打字时两端「<」「^」用和空闲工具栏同样宽的格子：宽屏下同样变成胶囊（用户 10-20）。
         val edgeStyle = LocalEdgeButtonStyle.current
@@ -1179,7 +1181,7 @@ private fun HideKeyboardButton(
         srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
         Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
             contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
-            tint = tint, modifier = Modifier.size((if (LocalScreenReaderTyping.current) 28.dp else 24.dp) * LocalCandidateSizeFactor.current))
+            tint = tint, modifier = Modifier.size((if (LocalScreenReaderTyping.current) 30.dp else 24.dp) * LocalCandidateSizeFactor.current))
     }
 }
 
@@ -1190,7 +1192,7 @@ private fun HideKeyboardButton(
 internal fun toolbarPillSize(slot: androidx.compose.ui.unit.Dp, srBig: Boolean = false): androidx.compose.ui.unit.DpSize {
     // 高 32dp，在 44dp 的栏里上下各留 6dp；窄格（悬浮小窗）缩成圆，左右至少留 4dp，不压面板边框。
     // 读屏模式按钮做大好触摸（用户 12-20：收起键盘要摸准才触发）：高 40dp。
-    val height = if (srBig) 40.dp else 32.dp
+    val height = if (srBig) 44.dp else 32.dp
     val width = (slot - 12.dp).coerceIn(28.dp, 112.dp)
     return if (width > 40.dp) androidx.compose.ui.unit.DpSize(width, height)
         else androidx.compose.ui.unit.DpSize(minOf(width, height), minOf(width, height))
@@ -1245,14 +1247,16 @@ internal fun ToolbarActionButton(
     val currentClick by rememberUpdatedState(action.onClick)
     BoxWithConstraints(
         modifier.widthIn(min = if (LocalScreenReaderTyping.current) 44.dp else 36.dp)
-            .height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp).inlineQuickActionTarget(action.item.id)
+            .height(if (LocalScreenReaderTyping.current) 52.dp else 40.dp).inlineQuickActionTarget(action.item.id)
             .graphicsLayer { alpha = if (inlineEditor?.dragging == action.item.id) 0f else 1f }
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
-            // 读屏模式：工具栏图标摸到念中文功能名、抬手生效，停留三档可调（快速200/中速300/慢速400，默认中速）。
-            // 「清除全部文字」保持停留满 500ms 才生效，摸着找按钮时滑过不会误清。
+            // 读屏模式：工具栏图标摸到念中文功能名、停稳到时抬手生效，停留三档可调
+            // （第33版快速400/中速600/慢速800，默认600，全部工具栏按钮共用这一设置）。
+            // 「清除全部文字」停留取 max(所选档, 800ms)，摸着找按钮时滑过不会误清。
             .screenReaderLift(action.item.label, action.onClick,
-                minDwellMs = if (action.item.id == "clear_all") 500L
+                minDwellMs = if (action.item.id == "clear_all")
+                        maxOf(LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(), 800L)
                     else LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(),
                 stablePx = SR_TOOLBAR_STABLE_PX)
             .semantics {
@@ -1289,7 +1293,7 @@ internal fun ToolbarActionButton(
             androidx.compose.material3.CircularProgressIndicator(Modifier.size(36.dp), color = visuals.accentColor, strokeWidth = 2.dp)
         }
         ToolbarButtonIcon(action.item, tint = iconTint, active = action.active,
-            modifier = Modifier.size((if (LocalScreenReaderTyping.current) 26.dp else 22.dp) * LocalCandidateSizeFactor.current).voiceReadyDot(readyMark?.dot)
+            modifier = Modifier.size((if (LocalScreenReaderTyping.current) 28.dp else 22.dp) * LocalCandidateSizeFactor.current).voiceReadyDot(readyMark?.dot)
                 .then(if (readyMark != null) Modifier.testTag("voice-ready-mark") else Modifier))
     }
     }
@@ -2008,10 +2012,11 @@ private fun CandidateExpansionButton(
     continuousPill: Boolean = false,
 ) {
     // 读屏版第二十二版：展开时正常、收起时易误触（用户真机反馈）。展开保持即时，
-    // 已展开时收起走工具栏防误触停留（默认 300ms），摸着找候选滑过右上角不会误收起。
+    // 已展开时收起停留 300ms 防误触（候选区逻辑、非工具栏停留，第33版工具栏改档不带它），
+    // 摸着找候选滑过右上角不会误收起。
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill,
-        srDwellMs = if (expanded) LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong() else 0L,
+        srDwellMs = if (expanded) 300L else 0L,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
             .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {

@@ -27,20 +27,130 @@ internal object CandidateLearning {
         return map.also { cache = key to it }
     }
 
-    /** 上屏计次：全拼码、简拼码（码长=字数时）、单字首字母都记，打 tian 选天后打 t 也排前。 */
+    /**
+     * 上屏计次（第33版编码归一化）：多字词全拼与首字母简拼互通——打 meiyou 选「没有」
+     * 同时记 my，打 my 选「没有」同时记 meiyou；单字记全拼+首字母。
+     * 简拼推导靠读音表切分实际编码（多音字按实际打的读音走，行打 xing 记 x 不记 h）；
+     * 切不齐（混拼缩略）只记实际编码，不猜。
+     */
     fun record(context: Context, code: String, word: String) {
         if (com.kingzcheung.xime.settings.IncognitoState.active) return
         val c = code.lowercase().filter { it in 'a'..'z' }
         if (c.isEmpty() || word.isEmpty() || word.length > 6 ||
             !word.all { it in '㐀'..'鿿' }) return
-        val keys = mutableSetOf(c)
-        if (word.length == 1) keys.add(c.take(1))
-        if (c.length == word.length) keys.add(c)
+        val readings = runCatching {
+            val table = com.kingzcheung.xime.handwriting.HanziPinyin.readTable(context)
+            word.map { ch -> syllables(table.lookup(ch.code)) }
+        }.getOrNull()
+        // 长句/分段选词：编码是整串拼音、选的只是其中一段时，按逐字读音在编码里对齐出这一段
+        // 的子编码再记（第33版）；对不齐宁可不记，绝不把整串编码记给单个词。
+        val effective = alignSubCode(c, word, readings) ?: return
+        val keys = deriveCodes(effective, word, readings)
         val map = LinkedHashMap(counts(context))
         keys.forEach { k -> map[k to word] = (map[k to word] ?: 0) + 1 }
         write(context, map)
         com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
-            "record codeLen=${c.length} wordLen=${word.length} count=${map[c to word]}")
+            "record codeLen=${effective.length} wordLen=${word.length} keys=${keys.size} count=${map[effective to word]}")
+    }
+
+    /** 读音表条目（xing2/hang2）拆成无声调音节表。 */
+    internal fun syllables(reading: String?): List<String> =
+        reading?.split('/')?.map { it.filter { ch -> ch in 'a'..'z' } }
+            ?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+
+    /**
+     * 由实际编码推出要记的全部编码：实际编码必记；多字词再补另一形态（全拼↔简拼），
+     * 单字补首字母。[readings] 为逐字常用读音（无声调），拿不到时只记实际编码与单字首字母。
+     */
+    internal fun deriveCodes(code: String, word: String, readings: List<List<String>>?): Set<String> {
+        val keys = mutableSetOf(code)
+        if (word.length == 1) {
+            keys.add(code.take(1))
+            // 单字打简拼选的也补全拼：首字母对得上的读音（行打 x 补 xing、打 h 补 hang），
+            // 这样下次打全拼也排前面；多音字只补实际对上的那个读音，不霸榜。
+            readings?.firstOrNull()?.firstOrNull { it.startsWith(code) }?.let { keys.add(it) }
+            return keys
+        }
+        if (readings == null || readings.size != word.length || readings.any { it.isEmpty() }) return keys
+        if (code.length == word.length) {
+            // 打的是简拼：逐字挑首字母对得上的读音拼全拼（行打 h 拼 hang、打 x 拼 xing）。
+            val full = readings.mapIndexed { i, options ->
+                options.firstOrNull { it.startsWith(code[i]) } ?: options.first()
+            }.joinToString("")
+            if (full.length > code.length) keys.add(full)
+            return keys
+        }
+        // 打的是全拼（或混拼）：把编码按逐字读音切分，切齐才推简拼，多音字以实际切中的读音为准。
+        val initials = StringBuilder()
+        fun segment(charIndex: Int, pos: Int): Boolean {
+            if (charIndex == word.length) return pos == code.length
+            for (syllable in readings[charIndex]) {
+                if (code.startsWith(syllable, pos)) {
+                    initials.append(syllable[0])
+                    if (segment(charIndex + 1, pos + syllable.length)) return true
+                    initials.deleteCharAt(initials.length - 1)
+                }
+            }
+            return false
+        }
+        if (segment(0, 0) && initials.length == word.length) keys.add(initials.toString())
+        return keys
+    }
+
+    /**
+     * 编码与词对齐：编码长度与词的全拼/简拼相称时原样返回；编码明显更长（整串拼音里选一段）
+     * 时逐字读音在编码中顺序定位，拼出这一段的子编码；定位不到返回 null（不记）。
+     * 无读音表时编码过长也返回 null，避免整串记给单词。
+     */
+    internal fun alignSubCode(code: String, word: String, readings: List<List<String>>?): String? {
+        if (word.length == 1) return code
+        if (readings == null || readings.size != word.length || readings.any { it.isEmpty() }) {
+            return if (code.length <= word.length * 6) code else null
+        }
+        val fullLengths = readings.map { options -> options.maxOf { it.length } }
+        if (code.length <= fullLengths.sum() || code.length == word.length) return code
+        // 在整串编码里顺序找每字的一个读音（多音字以实际出现的那段为准）。
+        var pos = 0
+        val sub = StringBuilder()
+        for (options in readings) {
+            var found: String? = null
+            var foundAt = Int.MAX_VALUE
+            for (syllable in options) {
+                val at = code.indexOf(syllable, pos)
+                if (at >= 0 && at < foundAt) { foundAt = at; found = syllable }
+            }
+            val syllable = found ?: return null
+            sub.append(syllable)
+            pos = foundAt + syllable.length
+        }
+        return sub.toString()
+    }
+
+    /** 简拼编码（多字词码长=字数）：歧义大，强制第一的门槛比全拼高。 */
+    internal fun isInitialsCode(code: String, word: String): Boolean =
+        word.length > 1 && code.length == word.length
+
+    /**
+     * 能否强制第一：精确全拼 2 次起；简拼至少 3 次，或比同编码第二名多 2 次，
+     * 否则只提前不置顶（防 my 这类简拼被一个词长期霸占）。
+     */
+    internal fun canForceTop(count: Int, code: String, word: String, secondCount: Int): Boolean {
+        if (count < 2) return false
+        if (!isInitialsCode(code, word)) return true
+        return count >= 3 || count - secondCount >= 2
+    }
+
+    /** 删除负反馈（第33版）：整段删掉刚上屏的词，该词全部编码次数各减 1，最低 0，减到 0 删行。 */
+    fun decrement(context: Context, word: String) {
+        if (word.isEmpty()) return
+        val map = LinkedHashMap(counts(context))
+        var changed = false
+        for (key in map.keys.filter { it.second == word }) {
+            val next = (map[key] ?: 0) - 1
+            if (next <= 0) map.remove(key) else map[key] = next
+            changed = true
+        }
+        if (changed) write(context, map)
     }
 
     /**
@@ -49,11 +159,17 @@ internal object CandidateLearning {
      */
     fun recordAssociation(context: Context, word: String) {
         if (word.isEmpty() || word.length > 6 || !word.all { it in '㐀'..'鿿' }) return
-        val code = runCatching {
+        // 第33版多音字记常用读音：逐字至多 2 个读音、组合至多 4 个编码（行记 xing 与 hang，
+        // 之后打 xing/x/hang/h 都排前）；限量防一个字霸占一堆编码。record 内再补简拼。
+        val codes = runCatching {
             val table = com.kingzcheung.xime.handwriting.HanziPinyin.readTable(context)
-            pinyinCode(word.map { table.lookup(it.code) })
-        }.getOrNull()
-        if (!code.isNullOrEmpty()) record(context, code, word)
+            val perChar = word.map { syllables(table.lookup(it.code)).take(2) }
+            if (perChar.any { it.isEmpty() }) emptyList()
+            else perChar.fold(listOf("")) { acc, options ->
+                acc.flatMap { prefix -> options.map { prefix + it } }
+            }.distinct().take(4)
+        }.getOrNull().orEmpty()
+        if (codes.isNotEmpty()) codes.forEach { record(context, it, word) }
         else com.kingzcheung.xime.util.FileLogger.diagnostic("CandidateLearning",
             "recordAssociation noPinyin wordLen=${word.length}")
     }
@@ -87,9 +203,16 @@ internal object CandidateLearning {
                    exclude: Set<String>): String? {
         val c = code.lowercase().filter { it in 'a'..'z' }
         if (c.isEmpty()) return null
-        return counts.entries
+        val matching = counts.entries
             .filter { (key, n) -> n >= 2 && key.second !in exclude &&
                 codeMatches(key.first, key.second, c) }
+        // 简拼门槛：同编码第二名次数作参照，够格（3 次或领先 2 次）才注入第一。
+        return matching
+            .filter { (key, n) ->
+                val second = matching.filter { it.key.second != key.second }
+                    .maxOfOrNull { it.value } ?: 0
+                canForceTop(n, c, key.second, second)
+            }
             .maxWithOrNull(compareBy({ it.value }, { it.key.first.length }))
             ?.key?.second
     }
@@ -106,13 +229,12 @@ internal object CandidateLearning {
         if (words.size < 2) return words
         val best = words.map { w -> counts.entries.filter { it.key.second == w }.maxOfOrNull { it.value } ?: 0 }
         if (best.all { it == 0 }) return words
-        fun boost(n: Int): Double = when {
-            n >= 2 -> 2.0 + minOf(4.0, (n - 1) * 1.0)
-            n == 1 -> 0.5
-            else -> 0.0
-        }
+        // 第33版对数加成（1+2log2次数，上限8，功能词上限3.5）：5 次与 18 次不再同加成，
+        // 的/了这类功能词在无关上下文也顶不到第一。精确个人上下文命中注入在融合层处理。
+        fun boost(n: Int, word: String): Double =
+            com.kingzcheung.xime.association.AssociationRanking.reorderBoost(n, word)
         return words.indices
-            .sortedWith(compareBy<Int> { it - boost(best[it]) }
+            .sortedWith(compareBy<Int> { it - boost(best[it], words[it]) }
                 .thenByDescending { best[it] }.thenBy { it })
             .map { words[it] }
     }
@@ -164,11 +286,16 @@ internal object CandidateLearning {
         if (code.isEmpty() || words.size < 2) return words.indices.toList()
         val scores = words.map { score(counts, code, it) }
         if (scores.all { it == 0 }) return words.indices.toList()
-        val top = words.indices.filter { scores[it] >= 2 }
+        // 简拼门槛（第33版）：简拼 2 次且没领先第二名 2 次的只提前、不强制第一。
+        fun eligible(index: Int): Boolean {
+            val second = words.indices.filter { it != index }.maxOfOrNull { scores[it] } ?: 0
+            return canForceTop(scores[index], code.lowercase().filter { it in 'a'..'z' }, words[index], second)
+        }
+        val top = words.indices.filter { eligible(it) }
             .sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
-        val rest = words.indices.filter { scores[it] < 2 }.toMutableList()
-        // 1 次的提前到 rest 第 3 位（小幅提前，不锁死第一）
-        val once = rest.filter { scores[it] == 1 }
+        val rest = words.indices.filter { !eligible(it) }.toMutableList()
+        // 1 次（及简拼未够格的 2 次）提前到 rest 第 3 位（小幅提前，不锁死第一）
+        val once = rest.filter { scores[it] >= 1 }
         if (once.isNotEmpty()) {
             rest.removeAll(once)
             rest.addAll(minOf(2, rest.size), once)

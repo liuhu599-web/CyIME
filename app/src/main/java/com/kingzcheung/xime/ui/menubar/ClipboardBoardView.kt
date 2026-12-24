@@ -922,6 +922,18 @@ internal fun ClipboardBoardView(
                     }
                 }
             }
+            // 第33版读屏：剪贴板/常用语返回统一底行最右，宽 2/15=13.3%、高 52dp，键面朗读「返回」。
+            if (LocalScreenReaderTyping.current) Row(Modifier.fillMaxWidth().height(52.dp)) {
+                Spacer(Modifier.weight(13f))
+                Box(Modifier.weight(2f).fillMaxHeight()
+                    .background(colors.surfaceVariant)
+                    .screenReaderLift("返回", { onFeedback?.invoke(); onBack() })
+                    .clickable { onFeedback?.invoke(); onBack() }
+                    .testTag("clipboard-back"),
+                    contentAlignment = Alignment.Center) {
+                    Text("返回", color = colors.onSurface, fontSize = 16.sp)
+                }
+            }
         }
         itemMenu?.let { anchor ->
             val card = anchor.card

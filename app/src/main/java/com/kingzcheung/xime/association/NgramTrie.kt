@@ -43,6 +43,17 @@ class NgramTrie {
         }
     }
     
+    /** 删除负反馈：该序列计数减 1，最低 0（第33版删掉刚上屏词同步撤学习）。 */
+    fun decrement(ngram: List<String>) {
+        if (ngram.isEmpty()) return
+        var node = root
+        for (token in ngram) node = node.children[token] ?: return
+        if (node.count > 0) {
+            node.count--
+            updateFrequency(node)
+        }
+    }
+
     fun getFrequency(ngram: List<String>): Float {
         if (ngram.isEmpty()) return 0f
         
@@ -134,9 +145,31 @@ class NgramTrie {
     }
 }
 
-/** Prefer the most specific observed context; only back off when it has no observations. */
+/**
+ * 个人字学习贡献分（第33版）：字三元最高 0.18、渐进分母 6；字二元最高 0.12、分母 8；
+ * 两者插值相加，三元证据不足时不再完全遮蔽二元（旧版一次偶然三元压过上百次二元）。
+ * 返回值已是融合分贡献，调用方不再乘权重。
+ */
 internal fun predictLearnedContinuation(bigrams: NgramTrie, trigrams: NgramTrie, tokens: List<String>): List<Pair<String, Float>> {
     if (tokens.isEmpty()) return emptyList()
-    val longer = if (tokens.size >= 2) trigrams.next(tokens.takeLast(2)) else emptyList()
-    return longer.ifEmpty { bigrams.next(tokens.takeLast(1)) }
+    val scores = HashMap<String, Float>()
+    if (tokens.size >= 2) {
+        val prefix = tokens.takeLast(2)
+        val observations = trigrams.observations(prefix)
+        if (observations > 0) {
+            val weight = 0.18f * minOf(1f, observations / 6f)
+            trigrams.next(prefix).forEach { (word, share) ->
+                scores[word] = (scores[word] ?: 0f) + weight * share
+            }
+        }
+    }
+    val prefix = tokens.takeLast(1)
+    val observations = bigrams.observations(prefix)
+    if (observations > 0) {
+        val weight = 0.12f * minOf(1f, observations / 8f)
+        bigrams.next(prefix).forEach { (word, share) ->
+            scores[word] = (scores[word] ?: 0f) + weight * share
+        }
+    }
+    return scores.entries.map { it.key to it.value }
 }

@@ -204,12 +204,16 @@ fun EditKeyboardLayout(
                     modifier = keyModifier,
                     repeatable = repeatable,
                     enabled = enabled,
-                    // 删除连删间隔跟主键盘读屏三档；四方向连发 200ms 一步。
+                    // 删除连删间隔跟删除三档；上、下、左、右四方向连发共用方向键三档（第33版，
+                    // 300/400/500 默认400），不许左右单独写死。
                     // 长按首发四方向与删除统一 600ms（第三十二版删上下键 400ms 特殊首发），
                     // 摸到轻震、停稳 80ms、抬手强震音效一次都在共享 screenReaderLift 里。
-                    srRepeatMs = if (command == "delete") {
-                        LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
-                    } else 200L,
+                    srRepeatMs = when (command) {
+                        "delete" -> LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
+                        "up", "down", "left", "right" ->
+                            LocalKeyboardInputPreferences.current.srArrowRepeatMs.toLong()
+                        else -> 200L
+                    },
                     // 四方向长按首发强震、连发每步轻震不加音效；删除键不带。
                     srRepeatFeedback = command in setOf("up", "down", "left", "right"),
                     // 上下键长按来源进动作串：首发 long_first、之后 repeat:次数，日志能分清；
@@ -286,13 +290,15 @@ fun EditKeyboardLayout(
                         foreground = enterColors?.foreground ?: textColor,
                     )
                 }
-                // 第4行：撤销、恢复、空格、符号、返回
+                // 第4行：撤销、恢复、空格、符号、返回。读屏模式照天坦权重 2.5/2.5/4/4/2（总15），
+                // 返回底右 13.3%（第33版全面板统一）；非读屏照旧五等分。
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    key("undo", "撤销", Icons.AutoMirrored.Filled.Undo, enabled = editorState.canUndo, Modifier.weight(1f).fillMaxHeight())
-                    key("redo", "恢复", Icons.AutoMirrored.Filled.Redo, enabled = editorState.canRedo, Modifier.weight(1f).fillMaxHeight())
-                    key("space", "空格", Icons.Default.SpaceBar, enabled = true, Modifier.weight(1f).fillMaxHeight())
-                    key("symbol", "符号", Icons.Default.EmojiSymbols, enabled = true, Modifier.weight(1f).fillMaxHeight())
-                    key("back", "返回", Icons.Default.Keyboard, enabled = true, Modifier.weight(1f).fillMaxHeight())
+                    val sr = LocalScreenReaderTyping.current
+                    key("undo", "撤销", Icons.AutoMirrored.Filled.Undo, enabled = editorState.canUndo, Modifier.weight(if (sr) 2.5f else 1f).fillMaxHeight())
+                    key("redo", "恢复", Icons.AutoMirrored.Filled.Redo, enabled = editorState.canRedo, Modifier.weight(if (sr) 2.5f else 1f).fillMaxHeight())
+                    key("space", "空格", Icons.Default.SpaceBar, enabled = true, Modifier.weight(if (sr) 4f else 1f).fillMaxHeight())
+                    key("symbol", "符号", Icons.Default.EmojiSymbols, enabled = true, Modifier.weight(if (sr) 4f else 1f).fillMaxHeight())
+                    key("back", "返回", Icons.Default.Keyboard, enabled = true, Modifier.weight(if (sr) 2f else 1f).fillMaxHeight())
                 }
                 Spacer(Modifier.height(bottomPaddingDp.dp))
             }
@@ -395,6 +401,7 @@ internal fun EditorActionKey(
                 longPressActionIndexed = if (enabled && repeatable) onSrLongPressIndexed else null,
                 longPressRepeatFeedback = enabled && repeatable && srRepeatFeedback,
                 onLongPressEnd = if (enabled && repeatable) onSrLongPressEnd else null,
+                repeatGateKey = when (label) { "向上" -> "up"; "向下" -> "down"; else -> null },
             )
             // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
             // 语义 onClick 读屏模式保留（双击确认走这里）；下面 detectTapGestures 的
