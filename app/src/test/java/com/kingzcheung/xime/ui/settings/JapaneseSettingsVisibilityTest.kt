@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 第二十七版：日语已删，语言只剩中文、英文；旧存值里的日语读时丢弃，搜索也搜不到日语专用的设置项。 */
+/** 第二十七版：日语已删，语言只剩中文、英文；旧存值里的日语读时丢弃，内部跳转表里也没有日语专用的设置项。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class JapaneseSettingsVisibilityTest {
@@ -44,16 +44,13 @@ class JapaneseSettingsVisibilityTest {
         assertEquals(LayoutInputCategory.Qwerty.description, LayoutInputCategory.Qwerty.description(japanese = false))
     }
 
-    @Test fun searchFindsNoJapaneseItemsAndChineseEnglishRemain() {
-        for (q in listOf("日语", "假名", "长音", "长音键", "假名 方向", "拂动 圆盘")) {
-            assertTrue(q, searchSettings(q).isEmpty())
-        }
-        for (title in listOf("长音键", "假名方向提示", "拂动时显示方向圆盘")) {
+    @Test fun jumpIndexHasNoJapaneseItemsAndChineseEnglishRemain() {
+        for (title in listOf("日语", "假名", "长音", "长音键", "假名方向提示", "拂动时显示方向圆盘")) {
             assertFalse(title, SettingsSearchIndex.any { it.title == title })
         }
-        // 中文、英文相关的条目照常搜得到。
-        assertTrue(searchSettings("中文").any { it.title == "中文输入" })
-        assertTrue(searchSettings("英文").any { it.title == "英文输入" })
-        assertTrue(searchSettings("语言与方案").any { it.title == "语言与方案" })
+        // 中文、英文相关的条目照常在跳转表里。
+        for (title in listOf("中文输入", "英文输入", "语言与方案")) {
+            assertTrue(title, SettingsSearchIndex.any { it.title == title })
+        }
     }
 }

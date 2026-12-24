@@ -53,6 +53,7 @@ import com.kingzcheung.xime.ui.theme.MaterialLevel
 import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
 import com.kingzcheung.xime.platform.AndroidPlatform
+import com.kingzcheung.xime.platform.AppIdentity
 
 data class LicenseItem(
     val name: String,
@@ -192,26 +193,26 @@ fun AboutContent(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "CyIME 读屏版",
+                            text = AppIdentity.NAME,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "读屏版：全拼与小鹤双拼，摸键朗读、抬手上屏，候选念组词解释，离线语音识别，打字与语音都在本机。",
+                            text = "全拼与小鹤双拼，摸键朗读、抬手上屏，候选念组词解释，离线语音识别，打字与语音都在本机。",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "版本 ${AppInfo.versionName} (${AppInfo.versionCode})",
+                            text = AppIdentity.aboutVersionLine(AppInfo.versionName, BuildConfig.SR_EDITION, AppInfo.versionCode),
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "构建: ${AppInfo.gitHash}",
+                            text = AppIdentity.aboutUpstreamLine(AppInfo.gitHash),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -351,7 +352,7 @@ fun PrivacyPolicyContent(
                             .padding(16.dp)
                     ) {
                         Text(
-                            text = "CyIME 隐私策略",
+                            text = "离线输入法隐私策略",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -384,7 +385,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "开源可审计",
-                            content = "CyIME 基于 GNU GPLv3 协议开源，完整源代码公开于 GitHub，任何人均可通过源码核验上述本地存储与网络传输行为。"
+                            content = "离线输入法基于上游 CyIME 修改，遵循 GNU GPLv3 协议开源，完整源代码公开于 GitHub，任何人均可通过源码核验上述本地存储与网络传输行为。"
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))

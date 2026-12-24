@@ -247,7 +247,7 @@ internal fun KeyboardSettingsScaffold(
                         }
                         autoShow = true
                     },
-                ) { Text(if (selected) "显示键盘" else if (enabled) "选择 CyIME" else "启用 CyIME") }
+                ) { Text(if (selected) "显示键盘" else if (enabled) "选择离线输入法" else "启用离线输入法") }
               }
             }
         }

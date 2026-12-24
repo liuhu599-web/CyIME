@@ -213,7 +213,7 @@ data class CustomKeyboardLayout(
      * 再加本布局的合并键派生（同中文 [mergedRules]），点按的代表字母和长按选的另一个字母都认。
      */
     fun englishSchema(): String? = englishSchemaId?.let { schemaId ->
-        "# CyIME 生成：自建布局 ${JSONObject.quote(name)} 的英文词拼写表，改布局时重写，不要手改。\n" +
+        "# 离线输入法生成：自建布局 ${JSONObject.quote(name)} 的英文词拼写表，改布局时重写，不要手改。\n" +
             "schema:\n  schema_id: $schemaId\n  name: ${JSONObject.quote("$name English")}\n  version: \"1\"\n" +
             "speller:\n  alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA\n  delimiter: \" '\"\n" +
             "  algebra:\n    __include: melt_eng.schema:/algebra_rime_ice\n    __append:\n" +

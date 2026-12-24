@@ -68,7 +68,7 @@ import com.kingzcheung.xime.ui.keyboard.legibleForTheme
 @Composable
 fun SettingsSection(
     title: String,
-    /** 设置搜索跳转用的定位名；标题随界面语言翻译时传中文原名，搜索仍能找到这里。 */
+    /** 内部跳转用的定位名；标题随界面语言翻译时传中文原名，跳转仍能定位到这里。 */
     searchKey: String = title,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -160,7 +160,7 @@ fun SettingsItem(
     /** 右侧状态小字，如「已设置」「未连接」或当前主题名；[statusTone] 决定颜色。 */
     status: String? = null,
     statusTone: SettingsStatusTone = SettingsStatusTone.NEUTRAL,
-    /** 搜索定位和测试标签用的名字，见 [SettingsSection]。 */
+    /** 内部跳转定位和测试标签用的名字，见 [SettingsSection]。 */
     searchKey: String = title,
 ) {
     Row(
@@ -238,7 +238,7 @@ fun SettingsToggleItem(
     showArrow: Boolean = false,
     /** 被别的设置锁住时的原因（如「已被『按键角标的符号和数字：长按输入』锁定」）：开关置灰不可点，并在说明下显示这句。 */
     lockMessage: String? = null,
-    /** 搜索定位用的名字，见 [SettingsSection]。 */
+    /** 内部跳转定位用的名字，见 [SettingsSection]。 */
     searchKey: String = title,
     /** 说明里可点的「」指路，见 [settingsJumpText]。 */
     subtitleJumps: List<String> = emptyList(),
@@ -407,7 +407,7 @@ fun CodeDisplayCard(
                             if (showCodeInInputBox) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "CyIME shu ru fa",
+                                        text = "li xian shu ru fa",
                                         fontSize = 12.sp,
                                         color = onSurface,
                                         maxLines = 1

@@ -577,12 +577,14 @@ class VoiceRecognitionHandler(
             // 迟到的最终结果仍走正常提交路径（说了话就该上屏）。
             // 两秒后仍没有文字就明确提示，不许静默失败（读屏用户看不见状态）。
             val generation = ++emptyNoticeGeneration
-            val routeAtFinish = currentMicRoute()
             speechRecognitionManager.stopRecognition()
             onVoiceComplete()
             mainHandler.postDelayed({
                 if (generation == emptyNoticeGeneration && lastPartialText.isEmpty() && !finishing) {
-                    showEmptyRecognitionNotice(routeAtFinish)
+                    // 路由现读不用松手时捕获的旧值：录音线程收尾时还会按 routedDevice
+                    // 校正实际路由（开始时系统可能还没报准），提示要用录音结束的实际路由。
+                    // 新会话开始会递增 generation，这条旧提示不会串到新一轮头上。
+                    showEmptyRecognitionNotice(currentMicRoute())
                 }
             }, 2000)
             return

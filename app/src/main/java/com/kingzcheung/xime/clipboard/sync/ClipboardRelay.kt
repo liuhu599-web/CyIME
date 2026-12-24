@@ -122,7 +122,7 @@ class RelayCode(val groupId: String, val key: ByteArray, val url: String) {
         /** 不是同步码、版本不对或不完整时抛 [IllegalArgumentException]，消息可以直接给用户看。 */
         fun parse(text: String): RelayCode {
             val trimmed = text.trim()
-            if (!trimmed.startsWith("cyime://relay?")) throw IllegalArgumentException("这不是 CyIME 的同步码。")
+            if (!trimmed.startsWith("cyime://relay?")) throw IllegalArgumentException("这不是离线输入法的同步码。")
             val query = trimmed.substringAfter('?').split('&').mapNotNull { part ->
                 part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to unescape(it[1]) }
             }.groupBy({ it.first }, { it.second }).mapValues { it.value.first() }

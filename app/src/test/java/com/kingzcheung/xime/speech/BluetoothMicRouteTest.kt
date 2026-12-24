@@ -71,4 +71,38 @@ class BluetoothMicRouteTest {
         assertEquals(MicRouteKind.UNKNOWN, BluetoothMicRoute.actualRoute(
             AudioDeviceInfo.TYPE_WIRED_HEADSET, MicRouteKind.BUILTIN))
     }
+
+    /** 第31版：多支内置麦优先底麦——地址含 bottom 先选，其次位置 y 最小，全未知退第一个。 */
+    @Test fun builtinMicPrefersBottom() {
+        data class Mic(val label: String?, val y: Float?)
+        fun pick(mics: List<Mic>) = BluetoothMicRoute.pickBuiltinMic(mics, { it.label }, { it.y })
+        // 地址/描述含 bottom（不分大小写）优先，哪怕排在后面、位置也报得更高。
+        assertEquals("Bottom", pick(listOf(
+            Mic("top", 0.01f), Mic("Bottom", 0.14f), Mic("back", 0.07f)))?.label)
+        // 没有 bottom 字样：全部位置已知时取 y 最小（最靠底部）。
+        assertEquals("main", pick(listOf(
+            Mic("top", 0.14f), Mic("main", 0.01f), Mic("back", 0.07f)))?.label)
+        // 有位置未知就不猜（已知的可能正是顶麦），退回第一个。
+        assertEquals("top", pick(listOf(Mic("top", 0.14f), Mic(null, null)))?.label)
+        // 位置并列分不出底麦、单支、空列表都退回第一个/空。
+        assertEquals("a", pick(listOf(Mic("a", 0.05f), Mic("b", 0.05f)))?.label)
+        assertEquals("only", pick(listOf(Mic("only", null)))?.label)
+        assertEquals(null, pick(emptyList()))
+    }
+
+    /** 第31版：通话声道会话代次——旧会话收尾不清新会话声道，打开失败不动已有状态。 */
+    @Test fun routeSessionGateIsolatesQuickRepress() {
+        val gate = RouteSessionGate()
+        val first = gate.begin(ok = true)!!
+        // 快速连按：新会话重新打开声道，旧会话随后收尾被挡下。
+        val second = gate.begin(ok = true)!!
+        assertFalse(gate.end(first))
+        assertTrue(gate.end(second))
+        // 已放开后再结束一次不重复放开。
+        assertFalse(gate.end(second))
+        // 打开失败不发代次，旧会话仍能用自己的代次收尾。
+        val third = gate.begin(ok = true)!!
+        assertEquals(null, gate.begin(ok = false))
+        assertTrue(gate.end(third))
+    }
 }

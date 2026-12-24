@@ -20,26 +20,46 @@ internal enum class MicRouteKind { BLUETOOTH, BUILTIN, UNKNOWN }
  */
 internal class BluetoothMicRoute(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
-    private var routed = false
+    // 通话声道会话代次：快速连按时旧录音线程的收尾不许清掉新会话刚打开的声道。
+    private val routeGate = RouteSessionGate()
 
     /** 蓝牙耳机的通话麦克风；没有连着时为 null。只放音乐的 A2DP 声道不算。 */
     fun input(): AudioDeviceInfo? = runCatching {
         audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.firstOrNull { isHeadsetMic(it.type) }
     }.getOrNull()
 
-    /** 手机内置麦克风；关开关/回退时显式指定它，确保走的是手机麦。找不到时 null（系统默认）。 */
+    /**
+     * 手机内置麦克风；关开关/回退时显式指定它，确保走的是手机麦。找不到时 null（系统默认）。
+     * 多支内置麦（底麦、顶麦、背麦）优先底麦——说话时离嘴最近、平时语音走的也是它；
+     * 拿第一个可能指定到顶麦/背麦，收音明显变差。判断见 [pickBuiltinMic]。
+     */
     fun builtinInput(): AudioDeviceInfo? = runCatching {
-        audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val manager = audio ?: return@runCatching null
+        val devices = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            ?.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }.orEmpty()
+        if (devices.size <= 1) return@runCatching devices.firstOrNull()
+        // MicrophoneInfo 带位置（y 向上）和描述（常是 bottom/top/back），按设备 id 对上。
+        val mics = runCatching { manager.microphones }.getOrDefault(emptyList())
+        fun micOf(device: AudioDeviceInfo) = mics.firstOrNull { it.id == device.id }
+        pickBuiltinMic(devices,
+            label = { device ->
+                listOfNotNull(device.address, device.productName?.toString(),
+                    micOf(device)?.description).joinToString(" ")
+            },
+            positionY = { device ->
+                // POSITION_UNKNOWN 的坐标是正无穷，isFinite 一并挡掉。
+                micOf(device)?.position?.y?.takeIf { it.isFinite() }
+            })
     }.getOrNull()
 
     /**
-     * 打开耳机的通话声道，成功返回 true。失败不抛错：调用方还可以试 setPreferredDevice(耳机麦)，
-     * 再不行静默回退手机麦，只记诊断日志。
+     * 打开耳机的通话声道，成功返回这次的会话代次（结束时原样传给 [end]），失败返回 null。
+     * 失败不抛错：调用方还可以试 setPreferredDevice(耳机麦)，再不行静默回退手机麦，
+     * 只记诊断日志。失败不碰已有会话状态：旧会话还开着的声道由旧会话自己收尾。
      */
     @Synchronized
-    fun begin(mic: AudioDeviceInfo): Boolean {
-        val manager = audio ?: return false
+    fun begin(mic: AudioDeviceInfo): Long? {
+        val manager = audio ?: return null
         val ok = runCatching {
             if (AndroidPlatform.callAudioRoute) {
                 val output = manager.availableCommunicationDevices.firstOrNull { it.type == mic.type }
@@ -51,15 +71,16 @@ internal class BluetoothMicRoute(context: Context) {
                 true
             }
         }.getOrDefault(false)
-        routed = ok
-        return ok
+        return routeGate.begin(ok)
     }
 
-    /** 这次录音结束：放开通话声道。没打开过就什么都不做。 */
+    /**
+     * 这次录音结束：放开通话声道。[generation] 不是当前代次（快速连按、新会话已经
+     * 重新打开声道）就什么都不做——旧会话的收尾不许清掉新会话的通话声道。
+     */
     @Synchronized
-    fun end() {
-        if (!routed) return
-        routed = false
+    fun end(generation: Long) {
+        if (!routeGate.end(generation)) return
         val manager = audio ?: return
         runCatching {
             if (AndroidPlatform.callAudioRoute) manager.clearCommunicationDevice()
@@ -71,6 +92,26 @@ internal class BluetoothMicRoute(context: Context) {
     }
 
     companion object {
+        /**
+         * 多支内置麦里挑底麦（纯函数）：先看地址/名字/描述含 bottom 的；
+         * 没有再看位置——全部候选位置都已知时取 y 最小（最靠底部）者，
+         * 有未知位置就不猜（已知的那支可能正是顶麦）；再没有退回第一个。
+         */
+        fun <T> pickBuiltinMic(candidates: List<T>, label: (T) -> String?,
+            positionY: (T) -> Float?): T? {
+            if (candidates.size <= 1) return candidates.firstOrNull()
+            candidates.firstOrNull { label(it)?.contains("bottom", ignoreCase = true) == true }
+                ?.let { return it }
+            val positions = candidates.map { positionY(it)?.takeIf { y -> y.isFinite() } }
+            if (positions.all { it != null }) {
+                val lowest = positions.filterNotNull().min()
+                // 并列最低（位置报得一样粗）分不出底麦，退回第一个不乱挑。
+                if (positions.count { it == lowest } == 1)
+                    return candidates[positions.indexOf(lowest)]
+            }
+            return candidates.first()
+        }
+
         /** 蓝牙耳机的通话麦克风（经典蓝牙 SCO；LE Audio 耳机也算）。A2DP 只是放音乐，不算。 */
         fun isHeadsetMic(type: Int): Boolean =
             type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET
@@ -120,5 +161,31 @@ internal class BluetoothMicRoute(context: Context) {
                 intended ?: MicRouteKind.UNKNOWN
             else -> MicRouteKind.UNKNOWN
         }
+    }
+}
+
+/**
+ * 通话声道会话代次门（纯逻辑，可单测）：每次成功打开声道发一个新代次，
+ * 只有当前代次的结束才真的放开。快速连按时旧录音线程收尾晚于新会话打开，
+ * 旧代次的 end 被挡下，不清新会话的声道；打开失败不发代次、也不动已有状态，
+ * 旧会话仍能用自己的代次正常收尾。
+ */
+internal class RouteSessionGate {
+    private var generation = 0L
+    private var active = false
+
+    @Synchronized
+    fun begin(ok: Boolean): Long? {
+        if (!ok) return null
+        active = true
+        return ++generation
+    }
+
+    /** 返回 true 表示这次结束该真的放开声道。 */
+    @Synchronized
+    fun end(generation: Long): Boolean {
+        if (!active || generation != this.generation) return false
+        active = false
+        return true
     }
 }

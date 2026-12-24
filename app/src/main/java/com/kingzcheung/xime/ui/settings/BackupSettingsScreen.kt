@@ -324,7 +324,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
                             Button(
                                 onClick = {
                                     val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                                    exportLauncher.launch("CyIME备份-$date.zip")
+                                    exportLauncher.launch("离线输入法-备份-$date.zip")
                                 },
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),

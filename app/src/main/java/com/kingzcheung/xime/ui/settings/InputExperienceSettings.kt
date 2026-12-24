@@ -328,17 +328,22 @@ internal fun InputExperienceSettings(
                             val words = com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text)
                             val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text)
                             val cand = com.kingzcheung.xime.service.CandidateLearning.parseImport(text)
-                            if (lexiconReplace && (words.isNotEmpty() || pairs.isNotEmpty() || cand.isNotEmpty())) {
+                            val importable = words.isNotEmpty() || pairs.isNotEmpty() || cand.isNotEmpty()
+                            if (lexiconReplace && importable) {
                                 com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context, words, pairs)
                                 com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context, cand)
-                            } else {
+                            } else if (importable) {
                                 pairs.forEach { com.kingzcheung.xime.service.VoiceSelfLearn.importPair(context, it) }
                                 com.kingzcheung.xime.service.CandidateLearning.importCounts(context, cand)
                                 com.kingzcheung.xime.service.VoiceSelfLearn.importWords(context, words)
                             }
-                            words.size
-                        }.onSuccess {
-                            lexiconStatus = "自学习词库已导入 $it 个词" +
+                            // 文件里只有不足四个字等不符合规则的项时什么都没导入、旧词库没动，
+                            // 提示不能说已替换/已合并。
+                            words.size to importable
+                        }.onSuccess { (count, importable) ->
+                            lexiconStatus = if (!importable)
+                                "导入文件里没有符合四字以上规则的词条，旧词库未改动"
+                            else "自学习词库已导入 $count 个词" +
                                 if (lexiconReplace) "，已替换旧词库" else "，已合并到旧词库"
                             refreshLexiconCount()
                         }
@@ -352,7 +357,7 @@ internal fun InputExperienceSettings(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (lexiconIsolated > 0) {
-                        Text("有 $lexiconIsolated 条旧记录不足四个字，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
+                        Text("有 $lexiconIsolated 条旧记录不符合四字以上自学习规则，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = {
@@ -372,7 +377,7 @@ internal fun InputExperienceSettings(
                         }
                         Switch(checked = lexiconReplace, onCheckedChange = null)
                     }
-                    Button(onClick = { lexiconExport.launch("CyIME读屏版-自学习词库.txt") },
+                    Button(onClick = { lexiconExport.launch("离线输入法-自学习词库.txt") },
                         modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导出自学习词库") }
                     Button(onClick = { lexiconImport.launch(arrayOf("text/plain", "*/*")) },
                         modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("导入自学习词库") }
@@ -434,14 +439,14 @@ internal fun InputExperienceSettings(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (lexiconIsolated > 0) item {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("有 $lexiconIsolated 条旧记录不足四个字，已隔离不再使用，也不会导出。",
+                                            Text("有 $lexiconIsolated 条旧记录不符合四字以上自学习规则，已隔离不再使用，也不会导出。",
                                                 style = MaterialTheme.typography.bodySmall)
                                             Button(onClick = {
                                                 val removed = com.kingzcheung.xime.service.VoiceSelfLearn
                                                     .deleteIsolated(context)
-                                                // 删隔离对可能联动删无支撑热词，编辑列表同步刷新。
-                                                editWords = com.kingzcheung.xime.service.VoiceSelfLearn
-                                                    .corrections(context)
+                                                // 不从文件重读编辑列表：删隔离只删隔离项本身、
+                                                // 不联动删四字以上热词，列表里的词不受影响；
+                                                // 重读会把用户还没保存的删除改动复活回来。
                                                 refreshLexiconCount()
                                                 announceLexicon("已删除 $removed 条隔离的旧记录")
                                             }, modifier = Modifier.fillMaxWidth().height(56.dp)) {

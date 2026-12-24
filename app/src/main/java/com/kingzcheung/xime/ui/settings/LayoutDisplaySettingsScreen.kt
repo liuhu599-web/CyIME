@@ -78,7 +78,7 @@ private val LayoutInputCategory.icon: androidx.compose.ui.graphics.vector.ImageV
 fun LayoutDisplaySettingsContent(
     onBack: () -> Unit,
     onOpenLayout: (String) -> Unit = {},
-    /** 首页或设置搜索直接打开某个子页；返回回到进来的地方。 */
+    /** 首页或内部跳转直接打开某个子页；返回回到进来的地方。 */
     initialPage: String? = null,
 ) {
     // One index page; each group opens as its own sub-page. Settings themselves are unchanged.

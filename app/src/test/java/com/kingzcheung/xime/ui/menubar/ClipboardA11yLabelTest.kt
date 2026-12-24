@@ -41,6 +41,14 @@ class ClipboardA11yLabelTest {
         assertEquals("已粘贴图片", clipboardPasteAnnouncement(image, masked = false))
     }
 
+    @Test fun categoryLabelSaysSelectedOnce() {
+        // 第三十一版审计：已选中只写进标签一遍，不再同时设 selected 属性让读屏念两遍。
+        assertEquals("全部，已选中", clipboardCategoryAccessibilityLabel("全部", isSelected = true))
+        assertEquals("收藏", clipboardCategoryAccessibilityLabel("收藏", isSelected = false))
+        assertEquals(1, clipboardCategoryAccessibilityLabel("全部", isSelected = true)
+            .split("已选中").size - 1)
+    }
+
     @Test fun pasteAnnouncementShortReadsContentLongReadsCount() {
         assertEquals("已粘贴：好的", clipboardPasteAnnouncement("好的"))
         assertEquals("已粘贴 30 字", clipboardPasteAnnouncement("字".repeat(30)))

@@ -286,9 +286,11 @@ object FileLogger {
             // 删掉后它写进已删除的文件、合并日志又从旧内容重建，看起来没清掉。
             // 截断后各进程追加写都从文件头开始；合并份直接删。
             logsDir?.listFiles()
-                ?.filter { it.name.startsWith("kime_") }
+                ?.filter { it.name.startsWith("kime_") ||
+                    com.kingzcheung.xime.platform.AppIdentity.isDiagnosticLogFileName(it.name) }
                 ?.forEach { f ->
-                    if (f.name.endsWith("-diagnostic.log")) f.delete()
+                    if (f.name.endsWith("-diagnostic.log") ||
+                        com.kingzcheung.xime.platform.AppIdentity.isDiagnosticLogFileName(f.name)) f.delete()
                     else runCatching { java.io.RandomAccessFile(f, "rw").use { it.setLength(0) } }
                 }
             logQueue.clear()

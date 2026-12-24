@@ -216,32 +216,8 @@ fun SpeechToTextSettingsContent(
             // 数字转阿拉伯数字：第三版精简时被隐藏，第四版恢复并默认开（说一千元出 1000 元）。
             SettingsSection(title = "数字") { SpeechNumberSettings() }
 
-            // 第二十六版联网总开关：默认关，关着不联网；下载模型前打开，下完关掉。
-            SettingsSection(title = "联网") {
-                var networkEnabled by remember {
-                    mutableStateOf(SettingsPreferences.isNetworkEnabled(context)) }
-                SettingsToggleItem(icon = Icons.TwoTone.Tune, title = "联网开关",
-                    subtitle = if (networkEnabled) "开着：可以下载模型；下载完请关掉，关后不联网"
-                        else "关着：不联网；要下载模型先打开，下完关掉",
-                    checked = networkEnabled, onCheckedChange = {
-                        networkEnabled = it
-                        SettingsPreferences.setNetworkEnabled(context, it)
-                        if (it) {
-                            com.kingzcheung.xime.model.DefaultModelInstaller.start(context)
-                            com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context)
-                        }
-                    })
-            }
-
-            // 第二十八版恢复模型管理入口：联网组下方醒目一行，下载/删除/切换模型都从这里进
-            // （第二十七版删首页扩展入口后，模型管理页只剩搜索能到、删除模型搜不到）。
-            SettingsSection(title = "模型") {
-                val jump = LocalSettingsJump.current
-                ModelManagementEntryRow(onClick = {
-                    jump?.invoke(SettingsSearchEntry("模型管理", "智能 › 语音转文本 › 模型管理",
-                        SettingsRoutes.ModelLocal, anchor = null))
-                })
-            }
+            // 第三十一版：联网开关搬到模型管理页顶部、模型管理入口只留设置首页系统组，
+            // 本页不再放这两行；下面语音包下载时联网关着会弹框，文案指向系统 › 模型管理。
 
             if (OfflineAsrSettings.isSupported()) {
                 OfflineAsrSettings.ModelSection()

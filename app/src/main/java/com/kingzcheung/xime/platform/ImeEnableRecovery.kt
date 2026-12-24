@@ -86,7 +86,7 @@ internal object ImeEnableRecovery {
         recordAndCheck(activity)
         val enabled = runCatching { isCyimeEnabled(activity) }.getOrDefault(false)
         if (!enabled) {
-            UiToast.makeText(activity, "请在系统设置中重新勾选 CyIME", Toast.LENGTH_LONG).show()
+            UiToast.makeText(activity, "请在系统设置中重新勾选离线输入法", Toast.LENGTH_LONG).show()
             runCatching {
                 activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
             }.onFailure { FileLogger.w(TAG, "open input method settings failed", it) }

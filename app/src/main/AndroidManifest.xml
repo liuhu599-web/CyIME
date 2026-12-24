@@ -89,7 +89,7 @@
         <service
             android:name="com.kingzcheung.xime.clipboard.VerificationCodeNotificationListenerService"
             android:exported="true"
-            android:label="CyIME 验证码通知读取"
+            android:label="离线输入法验证码通知读取"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -104,7 +104,7 @@
         <activity
             android:name="com.kingzcheung.xime.MainActivity"
             android:enableOnBackInvokedCallback="true"
-            android:windowSoftInputMode="adjustResize"
+            android:windowSoftInputMode="stateHidden|adjustResize"
             android:exported="true"
             android:theme="@style/Theme.Xime">
 
@@ -450,7 +450,7 @@
             android:name="com.kingzcheung.xime.service.XimeInputMethodService"
             android:directBootAware="true"
             android:exported="true"
-            android:label="CyIME"
+            android:label="离线输入法"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

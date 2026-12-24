@@ -175,7 +175,8 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
         val main = File(logsDir, "kime_$today.log")
         val asr = File(logsDir, "kime_$today-asr.log")
         if (!main.isFile && !asr.isFile) return null
-        val merged = File(logsDir, "kime_$today-diagnostic.log")
+        val merged = File(logsDir, com.kingzcheung.xime.platform.AppIdentity.diagnosticLogFileName(
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").format(java.time.LocalDate.now())))
         val lines = mergeLogLines(
             if (main.isFile) main.readLines() else emptyList(),
             if (asr.isFile) asr.readLines() else emptyList())
@@ -192,7 +193,8 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 分享/保存合并日志前重新合并，刚识别完的新行也带上。 */
     private fun refreshIfMerged(file: File): File =
-        if (file.name.endsWith("-diagnostic.log"))
+        if (com.kingzcheung.xime.platform.AppIdentity.isDiagnosticLogFileName(file.name) ||
+            file.name.endsWith("-diagnostic.log"))
             buildMergedDiagnosticLog(file.parentFile ?: return file) ?: file
         else file
 
@@ -237,7 +239,7 @@ class LogViewerViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 _events.emit(LogViewerEvent.ShareFile(
                     uri = uri,
-                    subject = "CyIME 日志 - ${target.name}",
+                    subject = "离线输入法日志 - ${target.name}",
                     mimeType = "text/plain"
                 ))
             } catch (e: Exception) {

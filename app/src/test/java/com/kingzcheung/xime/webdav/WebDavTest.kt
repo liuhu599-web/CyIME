@@ -61,14 +61,14 @@ class WebDavTest {
 
     @Test fun `backup file name sorts by time`() {
         val a = WebDavBackup.fileName(java.util.Date(0))
-        assertTrue(a.startsWith("CyIME备份-") && a.endsWith(".zip"))
+        assertTrue(a.startsWith("离线输入法-备份-") && a.endsWith(".zip"))
     }
 
     @Test fun cloudBackupIsSealedLocalOnly() {
         // 第二十七版：备份只留本地导出/导入，云备份底层封死，任何入口都发不出请求。
         val config = WebDav.Config("https://example.invalid", "", "")
         val name = WebDavBackup.portableName(java.util.Date(0))
-        assertTrue(name.startsWith("CyIME-Android-") && name.endsWith(".json"))
+        assertTrue(name.startsWith("离线输入法-Android-") && name.endsWith(".json"))
         assertThrows(Exception::class.java) { WebDavBackup.downloadPortable(config, name) }
         assertThrows(Exception::class.java) {
             WebDavBackup.uploadPortable(config, PortableBackupIO.Export("{}".toByteArray(), 0))

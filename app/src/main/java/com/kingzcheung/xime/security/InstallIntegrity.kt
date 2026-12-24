@@ -2,7 +2,6 @@ package com.kingzcheung.xime.security
 
 import android.content.Context
 import android.content.pm.PackageManager
-import com.kingzcheung.xime.BuildConfig
 import java.security.MessageDigest
 
 /**
@@ -40,17 +39,15 @@ object InstallIntegrity {
         SKIPPED,
     }
 
-    @Volatile
-    private var cached: Result? = null
-
-    /** 第一次调用要读包信息，放后台线程；之后直接返回缓存。 */
+    /**
+     * 第31版停用：离线输入法是自改版，签名本来就不是上游 CyIME 作者那把，非 debug 包每次打开设置、
+     * 每次拉起键盘都会误报「去官方重装」——官方包包名不同、覆盖不了本应用，照做只会丢读屏功能和数据。
+     * 故直接 [Result.SKIPPED]，设置弹窗与键盘 Toast 都不再出现。[classify] 与 [OFFICIAL_CERTS] 保留：
+     * 将来若要认自有发布证书，把证书加进集合并恢复下面这段判断即可。
+     */
     fun check(context: Context): Result {
-        cached?.let { return it }
-        val result = if (BuildConfig.DEBUG) Result.SKIPPED else readSigners(context).let { signers ->
-            if (signers == null) Result.UNKNOWN else classify(signers.first, signers.second)
-        }
-        cached = result
-        return result
+        @Suppress("UNUSED_EXPRESSION") context
+        return Result.SKIPPED
     }
 
     /**
@@ -64,6 +61,8 @@ object InstallIntegrity {
         return Result.FOREIGN
     }
 
+    // 停用期间无人调用，恢复检查时用；保留实现免得将来重写读签名逻辑。
+    @Suppress("unused")
     private fun readSigners(context: Context): Pair<List<String>, List<String>>? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val signing = info.signingInfo ?: return null

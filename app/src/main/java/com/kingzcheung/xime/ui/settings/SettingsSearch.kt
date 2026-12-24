@@ -29,40 +29,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 /**
- * 设置搜索的一条索引：[title] 是页面上的原名，[path] 是去那里的路径，[target] 是导航路由，
- * [keywords] 放说明里的词和用户可能用的说法（如“长按”找到空格长按语音时长）。新增设置时在这里补一条。
- * 点开后目标页上标着 [anchor] 的那一项滚到可见处并渐变高亮一次；那一项此刻不显示时（如按键音关着时的音量）
+ * 内部跳转表的一条（第三十一版删设置搜索框后，[SettingsSearchIndex] 只供内部跳转：
+ * 工具栏长按跳设置 [menuSettingsEntry]、说明里的指路链接 [settingsJumpEntry]，不再有搜索框）。
+ * [title] 是页面上的原名，[path] 是去那里的路径，[target] 是导航路由；
+ * [keywords] 是旧搜索留下的别名记录，内部跳转按标题和组名匹配、不用它。新增设置时在这里补一条。
+ * 跳过去后目标页上标着 [anchor] 的那一项滚到可见处并渐变高亮一次；那一项此刻不显示时（如按键音关着时的音量）
  * 退而高亮 [section] 那一组。[anchor] 为 null 的是整页，只打开页面。
  */
 internal data class SettingsSearchEntry(
@@ -74,9 +52,9 @@ internal data class SettingsSearchEntry(
     val section: String? = null,
 )
 
-/** 布局编辑目标（设置导航图之外）；搜索索引已无此条目，常量保留给导航守卫。 */
+/** 布局编辑目标（设置导航图之外）；内部跳转表已无此条目，常量保留给导航守卫。 */
 internal const val SEARCH_TARGET_CUSTOM_LAYOUT = "activity:custom_layout"
-/** 按键编辑目标（设置导航图之外）；搜索索引已无此条目，常量保留给导航守卫。 */
+/** 按键编辑目标（设置导航图之外）；内部跳转表已无此条目，常量保留给导航守卫。 */
 internal const val SEARCH_TARGET_KEY_EDITOR = "activity:key_editor"
 
 private fun layoutPage(page: String) = "${SettingsRoutes.LayoutDisplay}?page=$page"
@@ -122,9 +100,9 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         page("剪贴板", system, SettingsRoutes.ClipboardPanel, "剪贴板 剪贴板面板 菜单 更多 设置 面板 验证码 短信 复制"),
         page("其他设置", system, SettingsRoutes.Other, "其他 更多 备份 性能 省电"),
         page("备份与恢复", other, SettingsRoutes.Backup, "备份 恢复 导出 导入 本地备份 本地导出 本地导入 换机 迁移"),
-        // 模型名不在这里放关键词：搜 Paraformer/SenseVoice 先到模型管理，释放设置在下面两条子条目里搜得到。
+        // 模型名不在这里放关键词：Paraformer/SenseVoice 的下载删除都在模型管理，释放设置在下面两条子条目里。
         page("性能与省电", other, SettingsRoutes.Performance, "性能 省电 内存 卡顿 语音常驻 释放"),
-        page("关于 CyIME", system, SettingsRoutes.About, "版本"),
+        page("关于离线输入法", system, SettingsRoutes.About, "版本"),
         // 输入 › 语言与方案
         SettingsSearchEntry("语言键切换方式", languages, "languages", "语言键 切换语言 中英切换 循环切换 指定语言 英文 地球键 点按语言键"),
         SettingsSearchEntry("繁体输出", chinesePath, chinese, "繁体 繁體 正体 简繁 简繁切换 简体 台湾 转换"),
@@ -226,12 +204,14 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("用户学习数据", prediction, SettingsRoutes.SmartPrediction, "学习数据 导入导出 学习 记忆 个人语料 导出 导入 保存 学习文件"),
         // 智能 › 语音转文本
         SettingsSearchEntry("用蓝牙耳机的麦克风", speech, SettingsRoutes.SpeechToText, "蓝牙麦克风 蓝牙 耳机 麦克风 收音 话筒 airpods 通话音质 音乐变差", section = "语音输入"),
-        // 第二十八版模型管理直达：排在语音包/联网开关前面，搜模型管理/删除模型/下载模型都排第一。
-        page("模型管理", "$speech › 模型管理", SettingsRoutes.ModelLocal,
+        // 第三十一版：模型管理入口只留首页系统组，联网开关搬进模型管理页顶部，三条路径都走系统 › 模型管理。
+        page("模型管理", "$system › 模型管理", SettingsRoutes.ModelLocal,
             "模型管理 删除模型 下载模型 已下载模型 模型大小 清理模型 Paraformer SenseVoice X-ASR 整句模型 已安装的模型 语音模型 本地模型 切换模型 换模型 旧模型 模型"),
+        SettingsSearchEntry("联网开关", "$system › 模型管理", SettingsRoutes.ModelLocal, "联网 下载 不联网 离线 隐私 开关", section = "联网"),
+        SettingsSearchEntry("自动更新模型", "$system › 模型管理", SettingsRoutes.ModelLocal,
+            "模型 自动更新 新版本 升级 更新 Wi-Fi 整句模型 词组模型 语音", section = "自动更新"),
         // 用户不选模型（speech-arch-1214）：旧的模型名、「整句定稿」「说完后」都搜到语音包这一组。
         SettingsSearchEntry("语音包", speech, SettingsRoutes.SpeechToText, "语音包 语音模型 模型下载 下载 准确 错字 自动 说话时 主模型 边说边出字 整句 定稿 整句定稿 说完后 本地识别 本地 离线 无需网络 Paraformer SenseVoice X-ASR XASR 选模型 手动 指定 换模型 试模型 错字率 速度 实测", anchor = null, section = "中文语音"),
-        SettingsSearchEntry("联网开关", speech, SettingsRoutes.SpeechToText, "联网 下载 不联网 离线 隐私 开关", section = "联网"),
         SettingsSearchEntry("自动加标点", speech, SettingsRoutes.SpeechToText, "标点 逗号 句号 问号 感叹号 顿号 分号 自动标点 去掉标点 不加标点 部分标点 只要逗号 不要句号 末尾标点 句末标点 最后不带标点 空格 语音", section = "语音标点"),
         SettingsSearchEntry("停顿处加空格", speech, SettingsRoutes.SpeechToText, "空格 不加空格 去掉空格 没有空格 不要空格 停顿 断句 中文空格 语音", section = "语音标点"),
         SettingsSearchEntry("数字转阿拉伯数字", speech, SettingsRoutes.SpeechToText, "数字 阿拉伯数字 中文数字 大写数字 小写数字 ITN 金额 年份 电话 百分比 小数 时间 语音", section = "数字"),
@@ -250,9 +230,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             "剪贴板 定期清理 自动清理 自动删除 过期 天数 保留 历史记录", anchor = "保留时间", section = "历史记录"),
         SettingsSearchEntry("导出剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导出 剪贴板 记录 固定内容 备份"),
         SettingsSearchEntry("导入剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "导入 剪贴板 记录 固定内容 恢复 换机"),
-        // 智能 › 语音转文本 › 模型管理（自动更新在模型管理页里）
-        SettingsSearchEntry("自动更新模型", "$speech › 模型管理", SettingsRoutes.ModelLocal,
-            "模型 自动更新 新版本 升级 更新 Wi-Fi 整句模型 词组模型 语音", section = "自动更新"),
         // 系统 › 备份与恢复
         SettingsSearchEntry("包含词库和学习记录", backup, SettingsRoutes.Backup, "包含个人词库与学习数据 个人词库 学习数据 自造词 调频 隐私"),
         SettingsSearchEntry("导出备份", backup, SettingsRoutes.Backup, "导出 备份 zip 本地导出 换机 重装 回退", anchor = "手机备份（ZIP）"),
@@ -265,216 +242,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
     )
 }
 
-/**
- * 同一个意思的不同说法，以及语音输入常写错的同音词（拳角＝全角、扶窗＝浮窗）：查询里出现其中一个，
- * 也按组里其他说法去找。只放意思真的相同或几乎相同的词，免得什么都搜得到。
- */
-private val SearchSynonyms: List<List<String>> = listOf(
-    listOf("振动", "震动", "震感", "触感", "触觉"),
-    listOf("按键音", "按键声", "键盘音", "键盘声", "打字声", "打字音"),
-    listOf("声音", "音效"),
-    listOf("字号", "字体大小", "文字大小", "字大小"),
-    listOf("剪贴板", "剪切板", "粘贴板", "剪帖板"),
-    listOf("候选", "备选", "选词"),
-    listOf("26键", "全键盘", "qwerty"),
-    listOf("全角", "拳角", "全脚"),
-    listOf("半角", "板角", "半脚"),
-    listOf("浮窗", "浮创", "扶窗", "悬浮窗", "浮条"),
-    listOf("语音", "说话", "麦克风", "话筒"),
-    listOf("光标", "游标"),
-    listOf("长按", "按住"),
-    listOf("词库", "词典", "字典"),
-    listOf("学习", "记忆", "调频"),
-    listOf("省电", "耗电", "电量", "续航"),
-    listOf("卡顿", "掉帧", "不流畅", "性能"),
-    listOf("电脑", "windows", "pc"),
-    listOf("恢复", "还原"),
-    listOf("模糊音", "模糊拼音", "近音"),
-    // B站评论里的说法（11-01）：「双排」是双拼的口误。
-    listOf("双拼", "双排"),
-    listOf("繁体", "正体"),
-    listOf("生僻字", "罕用字", "冷僻字"),
-    listOf("联想", "预测"),
-    // 语音输入常见的同音错字
-    listOf("按键", "案件"),
-).map { group -> group.map(::normalizeSearchText) }
-
-/**
- * 繁体字转简体，只收设置页文字里用到的字（由设置页源码的汉字逐字转繁体后生成）：
- * 开了「繁体输出」或习惯繁体的用户搜“繁體”“鍵盤”也能找到简体写的设置。
- */
-private const val SEARCH_TRADITIONAL = "萬與東兩個臨為義習書產僅從倉價優會傳體側儲兒兌關內冊寫沖決況凈準減湊幾擊劃則剛創刪別務動勢區協單歷壓雙發變疊臺號嗎聽啟響圍國圖圓場壞塊聲處備復夠頭夾學實審寬對尋導將爾層屬帶幀幫廣庫應廢開棄張彈強歸當錄徑憶態總懸懶戶執擴掃擾搶護報擬撥擇掛擋擠換據攜數斷無舊時顯暫機權條來構標棧欄樣檔檢橫氣漢沒潔淺測瀏濃漸灣潰滾滿濾燈靈點熱爺狀獨環現電畫暢監蓋盤著碼礎確礙離種積稱窩豎筆簽簡類粵緊糾紅約級純縱紙紋線練組細終經綁結給絡統繼緒續維綠緩編緣縫縮網翹聯膚腦腳節蘋薦獲藍虛雖補裝見觀規視覽覺觸計認讓訓議記許設訪證識訴詞譯試話詢該詳語誤說請諾讀誰調謹負責敗賬質貼費資賴車軌轉輪軟軸輕載較輔輯輸邊達遷過運還這進遠連遲跡適選遞鄰釋針鐘鑰鈕鋪鏈銷鎖錯鍵鏤長門閉問閑間際陸險隨隱霧靜韓韻頁頂項順須頓預領頻題顏風飾饋馬驅駐驗鶴麥齊後裡裏麼於隻製鬆範髮乾幹遊檯颱衝週佈鍾誌瞭"
-private const val SEARCH_SIMPLIFIED = "万与东两个临为义习书产仅从仓价优会传体侧储儿兑关内册写冲决况净准减凑几击划则刚创删别务动势区协单历压双发变叠台号吗听启响围国图圆场坏块声处备复够头夹学实审宽对寻导将尔层属带帧帮广库应废开弃张弹强归当录径忆态总悬懒户执扩扫扰抢护报拟拨择挂挡挤换据携数断无旧时显暂机权条来构标栈栏样档检横气汉没洁浅测浏浓渐湾溃滚满滤灯灵点热爷状独环现电画畅监盖盘着码础确碍离种积称窝竖笔签简类粤紧纠红约级纯纵纸纹线练组细终经绑结给络统继绪续维绿缓编缘缝缩网翘联肤脑脚节苹荐获蓝虚虽补装见观规视览觉触计认让训议记许设访证识诉词译试话询该详语误说请诺读谁调谨负责败账质贴费资赖车轨转轮软轴轻载较辅辑输边达迁过运还这进远连迟迹适选递邻释针钟钥钮铺链销锁错键镂长门闭问闲间际陆险随隐雾静韩韵页顶项顺须顿预领频题颜风饰馈马驱驻验鹤麦齐后里里么于只制松范发干干游台台冲周布钟志了"
-
-/** 小写、全角转半角、繁体转简体，去掉空格和标点：查询和索引都先这样处理。 */
-internal fun normalizeSearchText(s: String): String = buildString {
-    for (raw in s.lowercase()) {
-        val t = SEARCH_TRADITIONAL.indexOf(raw)
-        val c = if (t >= 0) SEARCH_SIMPLIFIED[t] else if (raw in '！'..'～') (raw.code - 0xFEE0).toChar() else raw
-        if (c.isWhitespace() || c in "，。、·›：:；;（）()「」“”\"'+-_/．.,") continue
-        append(c)
-    }
-}
-
-/** 一个查询词连同同义说法：词里含组里某个说法，就把它换成同组其他说法各算一个变体（第一个是原词）。 */
-private fun searchVariants(term: String): List<String> {
-    val out = linkedSetOf(term)
-    for (group in SearchSynonyms) for (word in group) {
-        if (word.isEmpty() || word !in term) continue
-        for (alt in group) if (alt != word) out += term.replace(word, alt)
-    }
-    return out.toList()
-}
-
-private const val FUZZY_MIN_COVERAGE = 0.6
-
-/**
- * 一个查询词对一条索引的得分，0 表示不匹配：标题里有 > 说法里有 > 路径里有；同义说法打九折。
- * 都没有时按相邻两字逐段找，覆盖六成以上算弱匹配（“按键声音大小”能找到“音量大小”，“剪贴板字号”找到“剪贴板文字大小”）。
- */
-private fun termScore(term: String, title: String, keywords: String, path: String): Int {
-    val variants = searchVariants(term)
-    var best = 0
-    variants.forEachIndexed { i, v ->
-        val s = when {
-            title == v -> 130
-            title.startsWith(v) -> 115
-            v in title -> 100
-            v in keywords -> 60
-            v in path -> 40
-            else -> 0
-        }
-        best = maxOf(best, if (i == 0) s else s * 9 / 10)
-    }
-    if (best > 0) return best
-    val all = "$title\u0000$keywords\u0000$path"
-    var coverage = 0.0
-    for (v in variants) {
-        if (v.length < 3) continue
-        val pieces = v.windowed(2)
-        val hit = pieces.count { it in all }
-        if (hit >= 2) coverage = maxOf(coverage, hit.toDouble() / pieces.size)
-    }
-    return if (coverage >= FUZZY_MIN_COVERAGE) (30 * coverage).toInt() else 0
-}
-
-/** 英文界面时按英文标题、路径的得分：只认整段包含，不做逐字模糊（英文两字母一段太容易乱配）。 */
-private fun englishTermScore(term: String, title: String, path: String): Int = when {
-    title == term -> 130
-    title.startsWith(term) -> 115
-    term in title -> 100
-    term in path -> 40
-    else -> 0
-}
-
-/**
- * 按空格分词，每个词都要匹配上；得分高的在前，同分保持索引顺序（整页在前，页内按页面顺序）。
- * [english] 不为 null（英文界面）时英文标题、路径也算，界面上看到的英文名能搜到；中文照样能搜。
- */
-internal fun searchSettings(
-    query: String,
-    index: List<SettingsSearchEntry> = SettingsSearchIndex,
-    english: com.kingzcheung.xime.ui.i18n.UiTranslations? = null,
-): List<SettingsSearchEntry> {
-    val terms = query.trim().split(Regex("\\s+")).map(::normalizeSearchText).filter { it.isNotEmpty() }
-    if (terms.isEmpty()) return emptyList()
-    return index.mapNotNull { entry ->
-        val title = normalizeSearchText(entry.title)
-        val keywords = normalizeSearchText(entry.keywords)
-        val path = normalizeSearchText(entry.path)
-        val enTitle = english?.let { normalizeSearchText(it.translate(entry.title)) }
-        val enPath = english?.let { normalizeSearchText(it.translate(entry.path)) }
-        var total = 0
-        for (term in terms) {
-            var s = termScore(term, title, keywords, path)
-            if (enTitle != null && enPath != null) s = maxOf(s, englishTermScore(term, enTitle, enPath))
-            if (s == 0) return@mapNotNull null
-            total += s
-        }
-        entry to total
-    }.sortedByDescending { it.second }.map { it.first }
-}
-
-/**
- * 输入框里没上屏的部分（composing）。没上屏的拼音在输入框里时，没选字的拼音（如 wu'hen）就在这里，
- * 拿它去搜会在选字前先闪一句「没有找到「wu'hen」相关的设置」。
- */
-internal fun committedSearchText(text: String, composition: TextRange?): String {
-    if (composition == null || composition.collapsed) return text
-    val start = composition.min.coerceIn(0, text.length)
-    val end = composition.max.coerceIn(start, text.length)
-    return text.removeRange(start, end)
-}
-
-/**
- * 实际拿去搜的词：整段文字能搜到就用整段（别的输入法边拼英文单词边搜照旧），
- * 搜不到而且有没上屏的部分，就只用已上屏的字，不为拼音报「没有找到」。
- */
-internal fun searchTextFor(
-    text: String,
-    composition: TextRange?,
-    english: com.kingzcheung.xime.ui.i18n.UiTranslations? = null,
-): String {
-    val committed = committedSearchText(text, composition)
-    if (committed == text || text.isBlank() || searchSettings(text, english = english).isNotEmpty()) return text
-    return committed
-}
-
-@Composable
-internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
-    val english = com.kingzcheung.xime.ui.i18n.LocalUiTranslations.current
-    // 外面改了搜索词（点清除、返回时恢复）才更新回输入框；拼音还在拼时 query 不变，不打断输入法。
-    LaunchedEffect(query) {
-        if (searchTextFor(field.text, field.composition, english) != query) field = TextFieldValue(query, TextRange(query.length))
-    }
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            .padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-            BasicTextField(value = field, onValueChange = {
-                    field = it
-                    val next = searchTextFor(it.text, it.composition, english)
-                    if (next != query) onQueryChange(next)
-                }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().testTag("settings-search"))
-            if (field.text.isEmpty()) Text("搜索设置，如“停留”“长按”“字号”", style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-        }
-        if (field.text.isNotEmpty()) IconButton(onClick = { field = TextFieldValue(""); onQueryChange("") }) { Icon(Icons.Default.Close, "清除搜索") }
-        else Spacer(Modifier.size(48.dp))
-    }
-}
-
-@Composable
-internal fun SettingsSearchResults(query: String, onOpen: (SettingsSearchEntry) -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val english = com.kingzcheung.xime.ui.i18n.LocalUiTranslations.current
-    val results = searchSettings(query, english = english)
-    if (results.isEmpty()) {
-        Text("没有找到「$query」相关的设置", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-        return
-    }
-    SettingsSection(title = "搜索结果", content = {
-        results.take(30).forEachIndexed { index, entry ->
-            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            Column(Modifier.fillMaxWidth().clickable { SettingsSearchFocus.open(entry); onOpen(entry) }.testTag("settings-search-result:${entry.title}")
-                .padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.bodyLarge)
-                Text(entry.path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    })
-}
-
 private fun nowMs() = System.nanoTime() / 1_000_000
 
 /** 页面切换动画（[SettingsPageMotion] 300 ms）结束后再滚动、高亮，用户看得到是哪一项。 */
@@ -484,7 +251,7 @@ private const val SEARCH_SETTLE_MS = 360L
 private const val SEARCH_EXPIRE_MS = 8_000L
 
 /**
- * 点开搜索结果后要定位的那一项。目标页上标了 [settingsSearchAnchor] 的项出现时，
+ * 内部跳转后要定位的那一项。目标页上标了 [settingsSearchAnchor] 的项出现时，
  * 按请求里的先后（先具体那一行，再它所在的组）选一个滚到可见处并渐变高亮一次，然后清掉请求。
  */
 internal object SettingsSearchFocus {
@@ -526,8 +293,8 @@ internal object SettingsSearchFocus {
 internal val LocalSettingsSearchAnchors = staticCompositionLocalOf { true }
 
 /**
- * 标出设置搜索能定位到的一项，[key] 与索引里的 anchor / section 相同（通常就是这一行的标题）。
- * 被搜索点中时滚到可见处（上下留出空隙，不贴边），再用强调色渐变亮起、停一下、慢慢褪去。
+ * 标出内部跳转能定位到的一项，[key] 与跳转表里的 anchor / section 相同（通常就是这一行的标题）。
+ * 被跳转点中时滚到可见处（上下留出空隙，不贴边），再用强调色渐变亮起、停一下、慢慢褪去。
  * 高亮叠在内容上面，有自己底色的卡片也看得见；[bleed] 让内边距里的项把高亮铺到卡片两边。
  */
 internal fun Modifier.settingsSearchAnchor(key: String, bleed: Dp = 0.dp, bleedVertical: Dp = 0.dp): Modifier = composed {

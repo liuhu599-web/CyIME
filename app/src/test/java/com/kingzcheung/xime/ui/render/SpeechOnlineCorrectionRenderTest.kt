@@ -17,10 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.VoiceTextCorrectionApi
 import com.kingzcheung.xime.ui.settings.OnlineTextCorrectionSection
-import com.kingzcheung.xime.ui.settings.searchSettings
 import com.kingzcheung.xime.ui.theme.XimeTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,9 +65,7 @@ class SpeechOnlineCorrectionRenderTest {
         rule.onNodeWithTag("speech-correction-api-url").assertIsDisplayed()
         rule.onNodeWithTag("speech-correction-api-model").assertIsDisplayed()
 
-        // Verify settings search finds both new rows directly
-        assertTrue(searchSettings("在线校正").any { it.title == "本地识别后在线校正" })
-        assertEquals("校正等待上限", searchSettings("校正等待上限").first().title)
+        // 第三十一版删设置搜索框：两行已在上面按文字验过显示，不再断言搜索能找到。
 
         System.getenv("CYIME_RENDER_OUT")?.let { outDir ->
             File(outDir).mkdirs()

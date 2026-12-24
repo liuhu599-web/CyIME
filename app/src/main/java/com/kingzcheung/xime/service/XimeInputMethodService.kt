@@ -501,6 +501,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      */
     private var firstShowCreateViewMs = -1L
     private var firstShowStartViewMs = -1L
+    // 第31版补三段计时：Application 同步初始化、服务 initializeUnlockedService 同步段、
+    // onCreateInputView 开始到首帧绘制完成（此前组合绘制是盲区）。
+    private var firstShowServiceCreateMs = -1L
+    private var firstShowCreateViewAtMs = -1L
     private var firstShowFrameLogged = false
 
     /** 首帧真正画出来时记一行阶段耗时（本进程只记一次）。 */
@@ -516,8 +520,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
                 FileLogger.i(
                     TAG,
-                    "FirstShowTiming createViewMs=$firstShowCreateViewMs" +
+                    "FirstShowTiming appInitMs=${com.kingzcheung.xime.XimeApplication.unlockedInitMs}" +
+                        " serviceCreateMs=$firstShowServiceCreateMs" +
+                        " createViewMs=$firstShowCreateViewMs" +
                         " startViewMs=$firstShowStartViewMs" +
+                        " setContentToFrameMs=" +
+                        (if (firstShowCreateViewAtMs >= 0) SystemClock.uptimeMillis() - firstShowCreateViewAtMs else -1L) +
                         " processAgeMs=${SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()}",
                 )
             }
@@ -1253,7 +1261,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // 没发出去的话不能丢：放到手机剪贴板。
                 runCatching {
                     (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("CyIME", text))
+                        .setPrimaryClip(android.content.ClipData.newPlainText("离线输入法", text))
                 }
                 voiceRecognitionHandler.showVoiceNotice("没发到电脑：${result.error ?: "连不上电脑"}。这句已复制到手机剪贴板")
             }
@@ -1972,6 +1980,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private fun initializeUnlockedService() {
         if (unlockedServiceInitialized) return
+        val serviceInitT0 = SystemClock.uptimeMillis()
         unlockedServiceInitialized = true
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(this, screenStateReceiver,
@@ -2001,7 +2010,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 com.kingzcheung.xime.security.InstallIntegrity.check(this@XimeInputMethodService)
             }
             if (integrity == com.kingzcheung.xime.security.InstallIntegrity.Result.FOREIGN) {
-                Toast.makeText(this@XimeInputMethodService, "CyIME 不是官方安装包，可能被人改过，请从官方下载页重装", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@XimeInputMethodService, "离线输入法安装包签名与发布记录不一致，可能被人改过，请确认安装包来源可靠", Toast.LENGTH_LONG).show()
             }
         }
         FileLogger.init(this)
@@ -2059,8 +2068,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         initRimeEngine()
         
+        firstShowServiceCreateMs = SystemClock.uptimeMillis() - serviceInitT0
         serviceScope.launch(Dispatchers.IO) {
             try {
+                // 第31版后台错峰：解释表/剪贴板/联想/语音初始化推迟到首帧画完后，
+                // 不与第一次 Compose 组合绘制抢 CPU；剪贴板首次使用有 ensure 兜底，
+                // 语音按住在服务创建后 600ms 内发生的概率极低（首帧本身约 1 秒）。
+                kotlinx.coroutines.delay(600L)
                 // 解释表后台预载，不等第一次摸候选在主线程解析（第三十版首开卡顿）。
                 com.kingzcheung.xime.ui.keyboard.CharExplain.preload(this@XimeInputMethodService)
                 initClipboardManager()
@@ -3707,7 +3721,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 onTogglePunctuation = if (state.hardwareOptions.toolbarPunctuation) ({ handleHardwareTool(HardwareToolShortcut.PUNCTUATION) }) else null,
                                 fullWidthPunctuation = state.schemaSwitches.let { textCommit.isFullWidthPunctuation() } && !hardwareEnglish,
                                 punctuationEnabled = !hardwareEnglish,
-                                onOpenSettings = if (state.hardwareOptions.toolbarSettings) ({ startActivity(settingsActivityIntent(this@XimeInputMethodService)) }) else null,
+                                onOpenSettings = if (state.hardwareOptions.toolbarSettings) ({ schemaController.openSettings() }) else null,
                                 customSymbols = state.hardwareOptions.toolbarSymbols,
                                 symbolsInCollapsed = state.hardwareOptions.toolbarSymbolsCollapsed,
                                 onCommitSymbol = { sym ->
@@ -4318,6 +4332,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
         if (firstShowCreateViewMs < 0) {
             firstShowCreateViewMs = SystemClock.uptimeMillis() - firstShowT0
+            firstShowCreateViewAtMs = firstShowT0
         }
         return keyboardContainer
     }
@@ -5846,7 +5861,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val autoNumberKeyboard = SettingsPreferences.isAutoNumberKeyboardEnabled(this)
         val wantsNumberPanel = editorInputPolicy.field.wantsNumberPanel(autoNumberKeyboard) ||
             (EditorInfoClassifier.isNumberEditor(attribute) && autoNumberKeyboard)
-        val keyboardRestart = restarting && (lastStartWantedNumberPanel ?: wantsNumberPanel) == wantsNumberPanel
+        // 第31版：只有同框重启（同包名+fieldId+inputType）才跳过复位；
+        // 换框一律 resetKeyboard，编辑面板等工具页不许跨框残留（QQ 同框每字重启 sameField 为真，不受影响）。
+        val keyboardRestart = restarting && sameField &&
+            (lastStartWantedNumberPanel ?: wantsNumberPanel) == wantsNumberPanel
         lastStartWantedNumberPanel = wantsNumberPanel
         // 记住的数字/符号页只管普通文字框（含搜索/网址两用栏）：密码框、数字/电话/日期框、网址邮箱框、设置里的试打框
         // 都照输入框自己的要求，既不记也不放。
@@ -5855,6 +5873,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!keyboardRestart) keyboardViewModel.resetKeyboard(uiState.value.isAsciiMode,
             uiState.value.currentSchemaId.ifBlank { SettingsPreferences.getCurrentSchema(this) },
             wantsNumberPanel, rememberedKeyboardPage())
+        // 第31版：新编辑器是本应用（设置页等）且非键盘预览时，工具 overlay 强制关闭回主键盘，
+        // 不让编辑面板盖在设置页上；试打/预览编辑器照旧由预览逻辑管。
+        if (attribute?.packageName == packageName && !settingsPreviewEditor) {
+            var ownPage = keyboardViewModel.page.value
+            while (ownPage is KeyboardPage.Overlay) {
+                keyboardViewModel.closeOverlay()
+                ownPage = keyboardViewModel.page.value
+            }
+        }
         synchronizeKeyboardInputSession()
 
         // 先重置候选状态到初始值，避免前一 session 的残留状态影响新输入

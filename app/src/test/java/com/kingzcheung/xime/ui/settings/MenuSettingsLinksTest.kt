@@ -13,10 +13,10 @@ class MenuSettingsLinksTest {
         assertEquals("繁体输出", menuSettingsEntry(ToolbarButtonItem.Builtin(ToolbarButton.TRADITIONAL))?.anchor)
     }
 
-    /** 菜单项长按去的设置必须真在设置搜索索引里，改了设置标题而没改这里会失败。 */
+    /** 菜单项长按去的设置必须真在内部跳转表里，改了设置标题而没改这里会失败。 */
     @Test fun everyLinkResolvesToOneSetting() {
         val missing = MenuSettingsTitles.filterValues { title -> SettingsSearchIndex.none { it.title == title } }
-        assertTrue("索引里没有：$missing", missing.isEmpty())
+        assertTrue("跳转表里没有：$missing", missing.isEmpty())
     }
 
     /** 除纯动作和临时状态外，每个菜单功能都有设置项；新增菜单功能时要在这里决定归属。 */

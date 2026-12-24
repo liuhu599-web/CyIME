@@ -9,9 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.builtinStateIcon
 import com.kingzcheung.xime.ui.keyboard.stateLabel
-import com.kingzcheung.xime.ui.settings.SettingsRoutes
 import com.kingzcheung.xime.ui.settings.menuSettingsEntry
-import com.kingzcheung.xime.ui.settings.searchSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,12 +51,10 @@ class DayNightMenuButtonTest {
         assertEquals(FullWidthIcon, builtinStateIcon(ToolbarButton.FULL_SHAPE, active = true))
     }
 
-    @Test fun longPressOpensDisplayModeAndSearchFindsIt() {
+    @Test fun longPressHasNoDisplayModeEntryAfterThemeRemoval() {
+        // 主题/显示模式已删、第三十一版又删了设置搜索框：长按没有对应跳转条目，不跳到已删页。
         val entry = menuSettingsEntry(ToolbarButtonItem.Builtin(ToolbarButton.DAY_NIGHT))
-        assertEquals("显示模式", entry?.anchor)
-        assertEquals(SettingsRoutes.Theme, entry?.target)
-        assertEquals("显示模式", searchSettings("深色模式").first().title)
-        assertEquals("显示模式", searchSettings("夜间模式").first().title)
+        assertEquals(null, entry)
     }
 
     /** 已保存过菜单的人：放进去一次，紧跟玻璃；拿掉以后不再放回。 */

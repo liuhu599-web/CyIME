@@ -41,6 +41,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
     
     companion object {
         private const val TAG = "XimeApplication"
+
+        /** 第31版首开诊断：ensureUnlockedInitialized 同步段耗时，FirstShowTiming 一并记。 */
+        @Volatile var unlockedInitMs: Long = -1L
     }
     
     private val applicationScope = CoroutineScope(Dispatchers.IO)
@@ -51,7 +54,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
         super.onCreate()
 
         FileLogger.fileHeader = com.kingzcheung.xime.platform.AndroidPlatform.diagnosticHeader(
-            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            BuildConfig.VERSION_NAME
         )
         // 语音、联想、文字识别进程也记崩溃：以前只有主进程登记，模型进程闪退时日志里什么都没有。
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -110,6 +113,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
     @Synchronized
     internal fun ensureUnlockedInitialized() {
         if (unlockedInitialized || !com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(this)) return
+        val initT0 = android.os.SystemClock.uptimeMillis()
         unlockedInitialized = true
         cancelDirectBootUnlock?.invoke()
         cancelDirectBootUnlock = null
@@ -128,18 +132,24 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // 先于任何下载、导入和词库准备列出上次中断的残留，后台删除。
         com.kingzcheung.xime.settings.StorageHousekeeping.sweepAtStartup(this, applicationScope)
         com.kingzcheung.xime.model.DeviceDefaults.initialize(this)
-        // 网上模型目录存在本机的那份（没联网读过时没有，不花时间）：先于词库准备、自动更新认出已换上的新版模型。
-        runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this) }
+        // 第31版首开分级：模型目录缓存读盘推迟到 IO 线程，不堵键盘首帧；
+        // 模型管理页打开时读的是同一份缓存，晚几百毫秒补上无感知。
+        applicationScope.launch {
+            runCatching { com.kingzcheung.xime.model.ModelManager.loadCachedRemote(this@XimeApplication) }
+        }
         com.kingzcheung.xime.settings.LanguagePreferences.initialize(this)
         com.kingzcheung.xime.update.AppUpdater.init(this)
         com.kingzcheung.xime.ui.theme.VisualStyles.current = SettingsPreferences.getVisualStyle(this)
         com.kingzcheung.xime.ui.theme.KeyShapes.current = SettingsPreferences.getKeyShape(this)
         com.kingzcheung.xime.ui.theme.IconAppearance.reload(this)
-        try {
-            com.kingzcheung.xime.ui.theme.LauncherIcons.apply(this, com.kingzcheung.xime.ui.theme.IconAppearance.effective)
-        } catch (e: RuntimeException) {
-            // A launcher failure must not prevent typing. The explicit settings action reports it too.
-            FileLogger.e(TAG, "Unable to synchronize launcher icon", e)
+        // 第31版首开分级：桌面图标同步与键盘首帧无关，推迟 IO 线程。
+        applicationScope.launch {
+            try {
+                com.kingzcheung.xime.ui.theme.LauncherIcons.apply(this@XimeApplication, com.kingzcheung.xime.ui.theme.IconAppearance.effective)
+            } catch (e: RuntimeException) {
+                // A launcher failure must not prevent typing. The explicit settings action reports it too.
+                FileLogger.e(TAG, "Unable to synchronize launcher icon", e)
+            }
         }
         AppFonts.initialize(this)
 
@@ -151,7 +161,6 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // 第二十七版纵深防御：不再注入 ws/http/sse/crypto/quickSend/剪贴板/离线翻译 HostApi 工厂。
         // 插件本就不加载（生命周期早返回）；即使那层被误改，Lua 也拿不到网络和剪贴板全文接口。
         // PluginManager.initialize 保留：多处未判 isInitialized 直接查已装列表，不初始化会崩。
-        com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this)
         PluginManager.initialize(this) {
             // 第二十六版插件/字幕已删：不安装、不加载插件。
             // 日语不再是插件（12-14，和别的语言一样在「语言与方案」开关）：装着的日语插件收掉一次，日语开关和词库不动。
@@ -159,17 +168,22 @@ class XimeApplication : Application(), ImageLoaderFactory {
             com.kingzcheung.xime.transcribe.TranscribePlugin.sync(this@XimeApplication)
         }
         
-        ExtensionManager.initialize(this)
+        // 第31版首开分级：WindowsDevices/ExtensionManager 与键盘首帧无关，推迟 IO 线程。
+        // PluginManager.initialize 保留同步（多处未判 isInitialized 直接查已装列表，不初始化会崩）。
+        applicationScope.launch {
+            com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this@XimeApplication)
+            ExtensionManager.initialize(this@XimeApplication)
+        }
 
-        // 从 xime.yaml 加载配色方案
-        KeyboardThemes.initFromConfig(this)
-
-        // 从 xime.yaml 的 style 读取默认主题和显示模式
-        // color_scheme 可指定 dynamic（Material You 动态配色，仅 Android 12+，
-        // 低版本 getThemeById 自动回退到内置配色）
-        SettingsPreferences.defaultKeyboardTheme = KeysConfigHelper.loadDefaultThemeId(this)
-        SettingsPreferences.defaultDarkMode = KeysConfigHelper.loadDefaultDarkMode(this)
-        SettingsPreferences.applyForkThemeDefaults(this)
+        // 第31版首开分级：xime.yaml 配色与默认主题解析（66KB YAML 冷解析）推迟 IO 线程。
+        // 首帧先用内置默认主题缓存（themesCache 是 Compose 状态，解析完自动重组刷新）；
+        // 用户自选主题存 prefs 不受影响，只有没选过主题时默认主题晚几百毫秒补上。
+        applicationScope.launch {
+            KeyboardThemes.initFromConfig(this@XimeApplication)
+            SettingsPreferences.defaultKeyboardTheme = KeysConfigHelper.loadDefaultThemeId(this@XimeApplication)
+            SettingsPreferences.defaultDarkMode = KeysConfigHelper.loadDefaultDarkMode(this@XimeApplication)
+            SettingsPreferences.applyForkThemeDefaults(this@XimeApplication)
+        }
         SettingsPreferences.migrateSttUseLocalOnce(this)
 
         // 初始化模型运行时（内存管理 + 生命周期）
@@ -177,6 +191,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
 
         com.kingzcheung.xime.model.DefaultModelInstaller.start(this)
         preInitializeRimeEngine()
+        unlockedInitMs = android.os.SystemClock.uptimeMillis() - initT0
     }
     
     private fun preInitializeRimeEngine() {

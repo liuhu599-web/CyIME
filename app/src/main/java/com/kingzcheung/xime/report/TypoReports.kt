@@ -150,7 +150,7 @@ object TypoReports {
         val dir = File(context.filesDir, "typo_report_share").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val date = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
-        return File(dir, "cyime_typo_report_${writerId(context)}_$date.jsonl").apply {
+        return File(dir, "离线输入法-错词反馈-${writerId(context)}_$date.jsonl").apply {
             writeText(encode(context, reports, appVersion), Charsets.UTF_8)
         }
     }

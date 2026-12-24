@@ -55,6 +55,23 @@ class MenuRowSemanticsTest {
         assertEquals(1, clicks)
     }
 
+    @Test fun disabledMenuRowLabelSaysStopped() {
+        // 第三十一版审计：禁用菜单行标签带「已停用」，可用行不带；带说明文字时停用放最后。
+        assertEquals("多选，已停用", compactMenuRowAccessibilityLabel("多选", null, enabled = false))
+        assertEquals("多选", compactMenuRowAccessibilityLabel("多选", null, enabled = true))
+        assertEquals("删除，删掉这条记录，已停用",
+            compactMenuRowAccessibilityLabel("删除", "删掉这条记录", enabled = false))
+        rule.setContent {
+            MaterialTheme {
+                CompactMenuRow(label = "多选", enabled = false,
+                    onClick = {}, modifier = Modifier.testTag("menu-disabled"))
+            }
+        }
+        rule.onAllNodesWithContentDescription("多选，已停用").assertCountEquals(1)
+        rule.onAllNodesWithContentDescription("多选").assertCountEquals(0)
+        rule.onAllNodesWithText("多选").assertCountEquals(0)
+    }
+
     @Test fun longPressMenuRowSpeaksLabelOnceWithoutClickLabel() {
         var clicks = 0
         rule.setContent {
@@ -64,11 +81,14 @@ class MenuRowSemanticsTest {
                         menuItems = listOf(
                             CompactActionMenuEntry(null, "收藏", tag = "menu-favorite") { clicks++ },
                             CompactActionMenuEntry(null, "删除", tag = "menu-delete") {},
+                            CompactActionMenuEntry(null, "多选", enabled = false, tag = "menu-select") {},
                         ))
                 }
             }
         }
         rule.onAllNodesWithContentDescription("删除").assertCountEquals(1)
+        // 长按菜单的禁用行同样带「已停用」。
+        rule.onAllNodesWithContentDescription("多选，已停用").assertCountEquals(1)
         rule.onAllNodesWithText("删除").assertCountEquals(0)
         rule.onAllNodesWithText("收藏").assertCountEquals(0)
         val node = rule.onNodeWithTag("menu-delete").fetchSemanticsNode()

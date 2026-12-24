@@ -1087,4 +1087,183 @@ class EditorCursorTest {
         assertEquals("未能向下移动", vertical(direction = 1, selecting = true, changed = false, atLast = false))
         assertEquals("甲", vertical(selecting = true, changed = true, segment = null))
     }
+    // 第三十一版：宿主吞第一次 DPAD 时复探补偿——先补发一次，再没变逻辑行兜底。
+    private fun compensation(
+        hostDpad: Boolean = true,
+        changed: Boolean? = false,
+        pendingAnchorUnmoved: Boolean = false,
+        atEdge: Boolean? = false,
+        sameSession: Boolean = true,
+        generationCurrent: Boolean = true,
+        stage: Int = 0,
+        collapseOnly: Boolean = false,
+        fullDelayReprobe: Boolean = true,
+    ): VerticalCompensation = verticalCompensation(
+        VerticalCompensationInput(
+            hostDpad, changed, pendingAnchorUnmoved, atEdge,
+            sameSession, generationCurrent, stage, collapseOnly, fullDelayReprobe,
+        ),
+    )
+
+    @Test fun `vertical compensation resends once then falls back to logical line`() {
+        assertEquals(VerticalCompensation.RESEND_DPAD, compensation(stage = 0))
+        assertEquals(VerticalCompensation.LOGICAL_FALLBACK, compensation(stage = 1))
+        // 兜底之后不再补，免得宿主其实已处理时多走行。
+        assertEquals(VerticalCompensation.NONE, compensation(stage = 2))
+    }
+
+    @Test fun `vertical compensation never fires when moved unknown or at document edge`() {
+        assertEquals(VerticalCompensation.NONE, compensation(changed = true))
+        // 探不到动没动就不补：补错了就是多走一行。
+        assertEquals(VerticalCompensation.NONE, compensation(changed = null))
+        assertEquals(VerticalCompensation.NONE, compensation(atEdge = true))
+        assertEquals(VerticalCompensation.NONE, compensation(atEdge = null))
+        // 内部框/单行框自己 setSelection，没有吞键这回事，不补发方向键。
+        assertEquals(VerticalCompensation.NONE, compensation(hostDpad = false))
+        // 非选择模式已有选区时这一步只折叠、没发 DPAD，不按吞键补偿。
+        assertEquals(VerticalCompensation.NONE, compensation(collapseOnly = true))
+    }
+
+    @Test fun `vertical compensation requires same session and current generation`() {
+        assertEquals(VerticalCompensation.NONE, compensation(sameSession = false))
+        // 长按连发每步换代次：旧步复探时已有新上下动作，不许再补行重复走。
+        assertEquals(VerticalCompensation.NONE, compensation(generationCurrent = false))
+        assertEquals(VerticalCompensation.NONE, compensation(stage = 1, generationCurrent = false))
+        // 选区回报触发的提前复探不补偿：首发可能还在宿主路上，补发会叠成两行。
+        assertEquals(VerticalCompensation.NONE, compensation(fullDelayReprobe = false))
+        assertEquals(
+            VerticalCompensation.NONE,
+            compensation(changed = true, pendingAnchorUnmoved = true, fullDelayReprobe = false),
+        )
+    }
+
+    @Test fun `vertical compensation treats unmoved collapsed selection as not moved`() {
+        // 选择活动端在锚点左边：选区折叠等回报，偏移看着变了，活动端其实一步没走。
+        assertEquals(
+            VerticalCompensation.RESEND_DPAD,
+            compensation(changed = true, pendingAnchorUnmoved = true, stage = 0),
+        )
+        assertEquals(
+            VerticalCompensation.LOGICAL_FALLBACK,
+            compensation(changed = true, pendingAnchorUnmoved = true, stage = 1),
+        )
+        // 折叠位置真变了（宿主动了）不走这条：pendingAnchorUnmoved 为 false 且 changed 为 true。
+        assertEquals(VerticalCompensation.NONE, compensation(changed = true, pendingAnchorUnmoved = false))
+    }
+
+    @Test fun `vertical action parsing strips source suffix and keeps base action`() {
+        assertEquals(
+            VerticalEditAction("arrow_up", -1, false, VerticalMoveSource.LIFT, 0),
+            parseVerticalAction("arrow_up@lift"),
+        )
+        assertEquals(
+            VerticalEditAction("select_arrow_down", 1, true, VerticalMoveSource.LONG_FIRST, 0),
+            parseVerticalAction("select_arrow_down@long_first"),
+        )
+        assertEquals(
+            VerticalEditAction("arrow_down", 1, false, VerticalMoveSource.REPEAT, 3),
+            parseVerticalAction("arrow_down@repeat:3"),
+        )
+        // 没带来源的旧调用照常是上下动作，来源不明。
+        assertEquals(
+            VerticalEditAction("arrow_up", -1, false, VerticalMoveSource.UNKNOWN, 0),
+            parseVerticalAction("arrow_up"),
+        )
+        // 后缀写坏不丢动作，只记来源不明。
+        assertEquals(VerticalMoveSource.UNKNOWN, parseVerticalAction("arrow_up@repeat:x")?.source)
+        assertEquals(VerticalMoveSource.UNKNOWN, parseVerticalAction("arrow_up@repeat:0")?.source)
+        // 不是上下动作不解析，左右键与删除不受影响。
+        assertEquals(null, parseVerticalAction("arrow_left@lift"))
+        assertEquals(null, parseVerticalAction("delete"))
+        assertEquals(null, parseVerticalAction("select_all"))
+    }
+
+    @Test fun `resent vertical key keeps pending anchor and unshifted direction`() {
+        val ic = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        val cursor = EditorCursor()
+        cursor.beginSelection(ic)
+        cursor.move(ic, -1, true)
+        // 首发：折叠到活动端 5、发不带 Shift 的 DPAD_UP，等宿主回报接回锚点 6。
+        assertEquals(true, cursor.moveLine(ic, -1, selecting = true, multiLine = true))
+        verify(ic).setSelection(5, 5)
+        assertEquals(5, cursor.pendingAnchorFromOffset())
+        clearInvocations(ic)
+        // 宿主吞了首发：补发同一方向键，仍不带 Shift，锚点等待状态保留。
+        assertEquals(
+            listOf(
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP, 0),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP, 0),
+            ),
+            keyEvents { assertEquals(true, cursor.resendVerticalHostKey(ic, -1, selecting = true)) },
+        )
+        verify(ic, never()).setSelection(any(), any())
+        assertEquals(5, cursor.pendingAnchorFromOffset())
+        // 补发后宿主动了：回报新位置接回锚点。
+        cursor.observeSelection(ic, 1, 1)
+        verify(ic).setSelection(1, 6)
+    }
+
+    @Test fun `logical fallback moves by paragraph and keeps selection anchor`() {
+        val ic = editor(6, text = "one\nabcd\nlast")
+        val cursor = EditorCursor()
+        cursor.beginSelection(ic)
+        // 活动端 6 在第二段第 2 列，逻辑行兜底到第一段第 2 列（偏移 2），锚点 6 不变。
+        assertEquals(true, cursor.fallbackVerticalLogical(ic, -1, selecting = true))
+        verify(ic).setSelection(2, 6)
+        assertEquals(6 to 2, cursor.selectionAnchorActive())
+        // 非选择模式兜底直接落到逻辑行对应列。
+        val plain = editor(6, text = "one\nabcd\nlast")
+        assertEquals(true, EditorCursor().fallbackVerticalLogical(plain, 1, selecting = false))
+        verify(plain).setSelection(11, 11)
+    }
+
+    @Test fun `logical fallback restores anchor after collapsed pending selection`() {
+        val ic = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        val cursor = EditorCursor()
+        cursor.beginSelection(ic)
+        cursor.move(ic, -1, true)
+        cursor.moveLine(ic, -1, selecting = true, multiLine = true)
+        verify(ic).setSelection(5, 5)
+        clearInvocations(ic)
+        // 首发补发都被吞：兜底先把锚点 6 接回来，活动端 5 按逻辑行到偏移 1，选区 1..6 不丢。
+        assertEquals(true, cursor.fallbackVerticalLogical(ic, -1, selecting = true))
+        verify(ic).setSelection(1, 6)
+        assertEquals(6 to 1, cursor.selectionAnchorActive())
+        assertEquals(null, cursor.pendingAnchorFromOffset())
+    }
+
+    @Test fun `resent vertical key never leaves the text at document edges`() {
+        val first = editor(0, text = "one\nabcd")
+        val last = editor(8, text = "one\nabcd")
+        val cursor = EditorCursor()
+        assertEquals(false, cursor.resendVerticalHostKey(first, -1, selecting = false))
+        assertEquals(false, cursor.resendVerticalHostKey(last, 1, selecting = false))
+        verify(first, never()).sendKeyEvent(any())
+        verify(last, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `host direction key pair carries real uptime timestamps`() {
+        val ic = editor(6, text = "one\nabcd\nlast")
+        doReturn(true).whenever(ic).sendKeyEvent(any())
+        val times = mutableListOf<Pair<Long, Long>>()
+        org.mockito.Mockito.mockStatic(
+            android.os.SystemClock::class.java,
+            org.mockito.stubbing.Answer { call ->
+                if (call.method.name == "uptimeMillis") 123_456L
+                else org.mockito.Answers.RETURNS_DEFAULTS.answer(call)
+            },
+        ).use {
+            mockConstruction(KeyEvent::class.java) { _, construction ->
+                val args = construction.arguments()
+                times += (args[0] as Long) to (args[1] as Long)
+            }.use {
+                assertEquals(true, EditorCursor().moveLine(ic, -1, multiLine = true))
+            }
+        }
+        // down/up 两事件都带真实 uptime，不再是会被宿主丢掉的 0 时间戳。
+        assertEquals(listOf(123_456L to 123_456L, 123_456L to 123_456L), times)
+    }
+
 }

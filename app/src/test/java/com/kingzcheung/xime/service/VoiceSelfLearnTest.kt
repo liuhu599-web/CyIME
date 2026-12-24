@@ -141,6 +141,36 @@ class VoiceSelfLearnTest {
         VoiceSelfLearn.invalidatePending()
     }
 
+    @Test fun unequalLengthsCanPair() {
+        // 第31版：删选不等长也能成对——两边四字以上直接成对（删 6 选 7、删 7 选 8），
+        // 一边不足四字靠上下文扩张（删 3 选 4），锚点取得多超八个字时少取一点再试。
+        assertEquals("天坛毒品真的" to "天坦读屏真的好",
+            VoiceSelfLearn.pairFor("天坛毒品真的", "天坦读屏真的好", "天坛毒品真的好"))
+        assertEquals("天坛毒品真的好" to "天坦读屏真的很好",
+            VoiceSelfLearn.pairFor("天坛毒品真的好", "天坦读屏真的很好", "天坛毒品真的好"))
+        assertEquals("去推拉店" to "去推拿店里",
+            VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "我想去", "", "我想去推拉店"))
+        assertEquals("天坛毒品" to "天坦读屏真的好品",
+            VoiceSelfLearn.expandedPairFor("天坛毒", "天坦读屏真的好", "我想", "品啊", "我想天坛毒品啊"))
+        // 不等长但有一边扩不到四字仍不学。
+        assertNull(VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "", "", "推拉店"))
+    }
+
+    @Test fun learnCursorCaptureAndCompositionCorrection() {
+        // 联想选词上屏前捕获的光标在删字处，绑定通过；上屏后前移 4 格的旧读法超容差。
+        assertTrue(VoiceSelfLearn.bindingOk("pkg|1|1", "pkg|1|1", expectedCursor = 3, cursor = 3))
+        assertFalse(VoiceSelfLearn.bindingOk("pkg|1|1", "pkg|1|1", expectedCursor = 3, cursor = 7))
+        // 限长读 ExtractedText：绝对位置 = startOffset + selectionStart，读不到为 -1。
+        assertEquals(103, VoiceSelfLearn.absoluteCursor(startOffset = 100, selectionStart = 3))
+        assertEquals(-1, VoiceSelfLearn.absoluteCursor(startOffset = -1, selectionStart = 3))
+        assertEquals(-1, VoiceSelfLearn.absoluteCursor(startOffset = 100, selectionStart = -1))
+        // 输入串在输入框里：拼音组合串占光标前几格，减掉才是删字处；对不上返回 -1 不拦。
+        assertEquals(3, VoiceSelfLearn.learnCursor(rawCursor = 11, compositionCaret = 8))
+        assertEquals(3, VoiceSelfLearn.learnCursor(rawCursor = 3, compositionCaret = 0))
+        assertEquals(-1, VoiceSelfLearn.learnCursor(rawCursor = 2, compositionCaret = 8))
+        assertEquals(-1, VoiceSelfLearn.learnCursor(rawCursor = -1, compositionCaret = 0))
+    }
+
     @Test fun pruneHotwordWhenPairRemoved() {
         // 删对联动：正词无其他对支撑一并删；有其他对支撑保留；无关热词保留。
         val words = listOf("天坦读屏", "日志发给你", "推拿店里")

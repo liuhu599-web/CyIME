@@ -81,7 +81,7 @@ fun SettingsScreen(
     val entry by navController.currentBackStackEntryAsState()
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val context = androidx.compose.ui.platform.LocalContext.current
-    // 说明里的「」指路：亮哪一项和搜索点开一样；已经在那一页就只滚过去高亮，不再压一层。
+    // 说明里的「」指路：按内部跳转表亮那一项；已经在那一页就只滚过去高亮，不再压一层。
     val jump: (SettingsSearchEntry) -> Unit = { target ->
         SettingsSearchFocus.open(target)
         val current = navController.currentBackStackEntry
@@ -135,7 +135,8 @@ fun SettingsScreen(
             LanguageSettingsContent(onBack = { navController.popBackStack() },
                 onOpenDoublePinyin = { navController.navigate(SettingsRoutes.DoublePinyin) },
                 onOpenChineseInput = { navController.navigate(SettingsRoutes.ChineseInput) },
-                onOpenEnglishInput = { navController.navigate(SettingsRoutes.EnglishInput) })
+                onOpenEnglishInput = { navController.navigate(SettingsRoutes.EnglishInput) },
+                onOpenSchema = { navController.navigate(SettingsRoutes.Schema) })
         }
         composable(SettingsRoutes.ChineseInput) { ChineseInputSettingsContent { navController.popBackStack() } }
         composable(SettingsRoutes.EnglishInput) { EnglishInputSettingsContent { navController.popBackStack() } }
@@ -207,7 +208,8 @@ fun SettingsScreen(
             DictionarySettingsContent(
                 onBack = { navController.popBackStack() },
                 onCellDictionaries = { navController.navigate(SettingsRoutes.CellDictionaries) },
-                onContribute = { navController.navigate(SettingsRoutes.DictContribute) }
+                onContribute = { navController.navigate(SettingsRoutes.DictContribute) },
+                onTypoReport = { navController.navigate(SettingsRoutes.TypoReport) }
             )
         }
         composable(SettingsRoutes.DictContribute) {
@@ -326,9 +328,9 @@ fun SettingsScreen(
 }
 
 /**
- * 第二十七版已删的扩展/插件/市场路由：搜索索引、open_fragment、键盘长按、旧 Intent
- * 带这些路由时一律不进（落首页）。路由常量保留兼容搜索索引清理前的引用。
- * 语音模型下载在语音转文本页，已安装模型在 [SettingsRoutes.ModelLocal]。
+ * 第二十七版已删的扩展/插件/市场路由：内部跳转表、open_fragment、键盘长按、旧 Intent
+ * 带这些路由时一律不进（落首页）。路由常量保留兼容旧引用。
+ * 联网开关与模型下载、删除、切换都在 [SettingsRoutes.ModelLocal]（系统 › 模型管理）。
  */
 internal fun isBlockedSettingsRoute(route: String): Boolean {
     val path = route.substringBefore('?').trim('/')

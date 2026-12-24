@@ -133,7 +133,9 @@ object AndroidPlatform {
      * 公开版也写（只有设备信息，没有用户输入的文字），用户分享日志时一眼看出是什么手机、什么系统。
      */
     fun diagnosticHeader(appVersion: String): String =
-        "Device: CyIME $appVersion | $deviceLabel | 厂商：${vendor.name.lowercase()} | " +
+        // 第一行「离线输入法 1.31.0 第31版 (20261639) | 机型」，后面接厂商/系统信息，第二行平台能力。
+        AppIdentity.logHeaderLine(deviceLabel, versionName = appVersion) +
+            " | 厂商：${vendor.name.lowercase()} | " +
             "${rom?.let { "${it.label} | " }.orEmpty()}$versionLabel | " +
             "系统编译号：${Build.DISPLAY.orEmpty()}\nPlatform: ${summary()}"
 

@@ -63,8 +63,8 @@ internal fun BoxScope.KeyboardSentenceModelNoticeLayer(
         Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 2,
             modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
                 .clickable {
-                    keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
-                        com.kingzcheung.xime.ui.settings.SettingsRoutes.ModelLocal))
+                    com.kingzcheung.xime.service.openSettingsFromKeyboard(keyboardContext,
+                        com.kingzcheung.xime.ui.settings.SettingsRoutes.ModelLocal)
                 }
                 .padding(horizontal = 12.dp, vertical = 6.dp).testTag("sentence-model-notice"))
     }

@@ -124,7 +124,7 @@ internal fun AppUpdateSection() {
                     is AppUpdateState.Available -> { prompt.notesFor = current.release }
                     is AppUpdateState.Downloading -> AppUpdater.cancelDownload()
                     is AppUpdateState.ReadyToInstall -> if (!AppUpdater.install(context, current.file)) {
-                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
+                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许离线输入法安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
                     }
                     is AppUpdateState.Failed -> current.release?.let { prompt.startDownload(context, uriHandler, it) } ?: AppUpdater.check(context)
                     else -> AppUpdater.check(context)
@@ -307,7 +307,7 @@ internal fun ReleaseNotesHomeNotice(onOpen: () -> Unit, onDismiss: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 SettingsItem(
                     icon = Icons.TwoTone.NewReleases,
-                    title = "已更新到 CyIME ${BuildConfig.VERSION_NAME}",
+                    title = "已更新到离线输入法 ${BuildConfig.VERSION_NAME}",
                     subtitle = "查看本次更新内容",
                     onClick = onOpen,
                     searchKey = "已更新提示",

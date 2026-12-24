@@ -10,7 +10,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,19 +23,12 @@ fun InstallIntegrityWarning() {
     }
     var dismissed by rememberSaveable { mutableStateOf(false) }
     if (result != InstallIntegrity.Result.FOREIGN || dismissed) return
-    val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = { dismissed = true },
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text("非官方安装包") },
-        text = { Text("当前安装包未经官方签名，可能已被修改。输入法可读取输入内容，请卸载此版本并从官方下载页重新安装 CyIME。") },
+        title = { Text("安装包签名不一致") },
+        text = { Text("当前安装包的签名与发布记录不一致，可能已被修改。输入法可读取输入内容，请确认这个离线输入法安装包的来源可靠后再继续使用。") },
         confirmButton = {
-            TextButton(onClick = {
-                dismissed = true
-                runCatching { uriHandler.openUri(InstallIntegrity.DOWNLOAD_URL) }
-            }) { Text("去下载") }
-        },
-        dismissButton = {
             TextButton(onClick = { dismissed = true }) { Text("知道了") }
         },
     )

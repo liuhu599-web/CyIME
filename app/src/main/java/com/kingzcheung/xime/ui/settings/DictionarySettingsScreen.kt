@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.twotone.ReportProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,6 +80,7 @@ fun DictionarySettingsContent(
     onBack: () -> Unit,
     @Suppress("UNUSED_PARAMETER") onCellDictionaries: () -> Unit = {},
     onContribute: () -> Unit = {},
+    onTypoReport: () -> Unit = {},
 ) {
     var selectedDictTab by remember { mutableIntStateOf(0) }
     val customPhraseVM: CustomPhraseViewModel = viewModel(key = "dict_custom_phrase")
@@ -124,6 +126,16 @@ fun DictionarySettingsContent(
                         }
                     }
                 }
+            }
+            // 第三十一版删设置搜索框后，「错词反馈」补进词库页一行（标签页上方常驻），不靠搜索找。
+            SettingsGroupRow(0, 1, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                SettingsItem(
+                    icon = Icons.TwoTone.ReportProblem,
+                    title = "错词反馈",
+                    subtitle = "记录打不出来或首选不对的词，查看和反馈",
+                    onClick = onTypoReport,
+                    showArrow = true,
+                )
             }
             when (selectedDictTab) {
                 1 -> CellDictionarySettingsContent(onBack = onBack, embedded = true)
@@ -190,7 +202,7 @@ private fun CustomPhraseTabContent(
                     TextButton(onClick = { importLauncher.launch(arrayOf("text/*")) },
                         modifier = Modifier.testTag("phrase-import")) { Text("从文件导入短语") }
                     if (uiState.entries.isNotEmpty())
-                        TextButton(onClick = { exportLauncher.launch("我的短语.txt") },
+                        TextButton(onClick = { exportLauncher.launch("离线输入法-我的短语.txt") },
                             modifier = Modifier.testTag("phrase-export")) { Text("导出短语") }
                 }
                 Text(uiState.importMessage ?: PHRASE_FILE_FORMAT,

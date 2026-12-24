@@ -87,7 +87,7 @@ internal fun OfflineModelCard() {
         AlertDialog(
             onDismissRequest = { pendingDownloadId = null },
             title = { Text("联网开关关着") },
-            text = { Text("下载「${speechPackName(id)}」语音包要联网。打开联网开关后开始下载，下完记得把联网开关关掉。也可以在模型管理里下载、删除、切换模型。") },
+            text = { Text("下载「${speechPackName(id)}」语音包要联网。打开联网开关后开始下载，下完记得去系统 › 模型管理页上方把联网开关关掉。也可以在模型管理里下载、删除、切换模型。") },
             confirmButton = {
                 TextButton(modifier = Modifier.testTag("speech-download-open-network"), onClick = {
                     pendingDownloadId = null

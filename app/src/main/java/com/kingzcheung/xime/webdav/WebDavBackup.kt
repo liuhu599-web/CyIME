@@ -11,7 +11,7 @@ import java.util.Locale
  * 旧页面残留调用、深链或自动同步都发不出请求。本地备份走 BackupManager，不受影响。 */
 object WebDavBackup {
     const val DIR = "backups/"
-    private const val PREFIX = "CyIME备份-"
+    private const val PREFIX = "离线输入法-备份-"
 
     data class Entry(val name: String, val size: Long, val modifiedAt: Long)
 
@@ -25,7 +25,7 @@ object WebDavBackup {
     }
 
     internal fun portableName(now: Date = Date()): String =
-        "CyIME-Android-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(now) + ".json"
+        "离线输入法-Android-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(now) + ".json"
 
     internal suspend fun uploadPortable(context: Context, includePersonal: Boolean): String {
         @Suppress("UNUSED_EXPRESSION") context; @Suppress("UNUSED_EXPRESSION") includePersonal

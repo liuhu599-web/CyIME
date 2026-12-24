@@ -350,7 +350,7 @@ object Feedbacks {
     fun writeShareFile(context: Context, report: FeedbackReport, appVersion: String): File {
         val dir = File(context.filesDir, "feedback_share").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        return File(dir, "cyime_feedback_${report.code}.txt").apply {
+        return File(dir, "离线输入法-问题反馈-${report.code}.txt").apply {
             writeText(report.toShareText(appVersion, System.currentTimeMillis()), Charsets.UTF_8)
         }
     }

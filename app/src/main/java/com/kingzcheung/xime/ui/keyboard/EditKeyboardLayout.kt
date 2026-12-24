@@ -93,6 +93,9 @@ data class EditPanelState(
     val canRedo: Boolean = true,
 )
 
+/** 编辑面板上下键读屏长按首发阈值（第三十一版）：摸住 400ms 走第一行，之后 200ms 连发。 */
+internal const val EDIT_VERTICAL_SR_LONG_PRESS_INITIAL_MS = 400L
+
 private data class EditorKeyShadow(
     val enabled: Boolean = true,
     val elevation: Dp = 1.dp,
@@ -188,7 +191,11 @@ fun EditKeyboardLayout(
                                 refreshAfterAction()
                             }
                             "back" -> onBack()
-                            "up", "down", "left", "right" ->
+                            // 上下键读屏抬手带来源后缀进日志（控制器解析后剥掉）；非读屏点按不带，旧路径不变。
+                            "up", "down" ->
+                                fire((if (selecting) "select_" else "") + "arrow_$command" +
+                                    if (screenReaderTyping) "@lift" else "")
+                            "left", "right" ->
                                 fire((if (selecting) "select_" else "") + "arrow_$command")
                             "doc_start", "doc_end" ->
                                 fire((if (selecting) "select_" else "") + command)
@@ -204,6 +211,18 @@ fun EditKeyboardLayout(
                     srRepeatMs = if (command == "delete") {
                         LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
                     } else 200L,
+                    // 第三十一版：只有上下键长按首发提前到 400ms 走第一行、之后 200ms 连发；
+                    // 左右/删除仍 600ms 首发，空格语音阈值不在这条路，都不受影响。
+                    srLongPressInitialDelayMs = if (command == "up" || command == "down") {
+                        EDIT_VERTICAL_SR_LONG_PRESS_INITIAL_MS
+                    } else 600L,
+                    // 上下键长按来源进动作串：首发 long_first、之后 repeat:次数，日志能分清。
+                    onSrLongPressIndexed = if ((command == "up" || command == "down") && screenReaderTyping) {
+                        { index: Int ->
+                            fire((if (selecting) "select_" else "") + "arrow_$command" +
+                                if (index == 0) "@long_first" else "@repeat:$index")
+                        }
+                    } else null,
                     onPastePlain = onPastePlain?.let { plain -> { plain(); refreshAfterAction() } },
                     // 长按结尾打 Tab、长按开头打 Shift+Tab（沿用旧面板段尾/段首的长按，没有实体键盘也能打 Tab）。
                     // 选择模式里开头/结尾是扩选，不接长按；读屏模式开头/结尾只做跳首尾、不挂 Tab 长按
@@ -306,9 +325,14 @@ internal fun EditorActionKey(
     enabled: Boolean = true,
     /** 读屏模式长按连发间隔（删除跟主键盘三档，方向键 200ms）。 */
     srRepeatMs: Long = 200L,
+    /** 读屏模式长按首发阈值（上下键 400ms，其余键保持 600ms）。 */
+    srLongPressInitialDelayMs: Long = 600L,
+    /** 读屏长按带序号回调（0 首发、1 起连发次数）；给了就代替普通长按连发，上下键用它带来源。 */
+    onSrLongPressIndexed: ((Int) -> Unit)? = null,
 ) {
     val action by rememberUpdatedState(onAction)
     val tabAction by rememberUpdatedState(onTab)
+    val screenReaderTyping = LocalScreenReaderTyping.current
     val fire = { if (enabled) action() }
     // 长按打 Tab 后键面短暂换成 Tab 图标和字样，明眼人一眼看得出刚才打了一个 Tab。
     var tabShown by remember { mutableStateOf(false) }
@@ -364,8 +388,13 @@ internal fun EditorActionKey(
                 longPressAction = if (enabled && repeatable) fire else null,
                 minDwellMs = 80L,
                 longPressRepeatMs = srRepeatMs,
+                longPressInitialDelayMs = srLongPressInitialDelayMs,
+                longPressActionIndexed = if (enabled && repeatable) onSrLongPressIndexed else null,
             )
             // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
+            // 语义 onClick 读屏模式保留（双击确认走这里）；下面 detectTapGestures 的
+            // 点按/长按连发只在非读屏模式挂——读屏模式抬手与长按已由 screenReaderLift
+            // 一条路处理，再挂 detectTapGestures 会重复连发、多走行（第三十一版）。
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 role = Role.Button
@@ -373,32 +402,35 @@ internal fun EditorActionKey(
                 onClick(clickLabel) { fire(); true }
                 if (hasLongPress) onLongClick(longPressLabel) { currentLongPress?.invoke(); true }
             }
-            .pointerInput(repeatable, hasLongPress, enabled) {
-                detectTapGestures(
-                    onLongPress = if (hasLongPress) ({ currentLongPress?.invoke() }) else null,
-                    onTap = if (hasLongPress) ({ fire() }) else null,
-                    onPress = {
-                        keyDown = true
-                        var repeated = false
-                        val timer = if (repeatable && enabled) scope.launch {
-                            delay(300L)
-                            repeated = true
-                            while (true) {
-                                fire()
-                                delay(70L)
+            .then(
+                if (screenReaderTyping) Modifier
+                else Modifier.pointerInput(repeatable, hasLongPress, enabled) {
+                    detectTapGestures(
+                        onLongPress = if (hasLongPress) ({ currentLongPress?.invoke() }) else null,
+                        onTap = if (hasLongPress) ({ fire() }) else null,
+                        onPress = {
+                            keyDown = true
+                            var repeated = false
+                            val timer = if (repeatable && enabled) scope.launch {
+                                delay(300L)
+                                repeated = true
+                                while (true) {
+                                    fire()
+                                    delay(70L)
+                                }
+                            } else null
+                            try {
+                                val released = tryAwaitRelease()
+                                timer?.cancel()
+                                if (released && !repeated && !hasLongPress) fire()
+                            } finally {
+                                timer?.cancel()
+                                keyDown = false
                             }
-                        } else null
-                        try {
-                            val released = tryAwaitRelease()
-                            timer?.cancel()
-                            if (released && !repeated && !hasLongPress) fire()
-                        } finally {
-                            timer?.cancel()
-                            keyDown = false
-                        }
-                    },
-                )
-            }
+                        },
+                    )
+                },
+            )
             .padding(if (plain) PaddingValues(0.dp) else scaledKeyVisualPadding(PaddingValues(2.dp)))
             .then(shadowModifier)
             .clip(visualShape ?: RoundedCornerShape(LocalKeyCornerRadius.current))

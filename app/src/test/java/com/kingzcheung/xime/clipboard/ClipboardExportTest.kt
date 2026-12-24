@@ -33,6 +33,7 @@ class ClipboardExportTest {
 
     @Test fun markdownFencesAreLongerThanAnyBackticksInside() {
         val md = export(ClipboardExportFormat.MD)
+        assertTrue(md.startsWith("# 离线输入法 剪贴板（"))
         assertTrue(md.contains("## 固定内容"))
         assertTrue(md.contains("（编码 dz）"))
         assertTrue(md.contains("````\n新的历史 ```代码```\n````"))
@@ -42,6 +43,8 @@ class ClipboardExportTest {
     @Test fun jsonHoldsTextPinnedCodeAndTime() {
         val json = JSONObject(export(ClipboardExportFormat.JSON))
         assertEquals(3, json.getInt("count"))
+        // 改名不动文件格式协议标识：JSON 的 app 字段仍是 CyIME，旧版与电脑端照常互认。
+        assertEquals("CyIME", json.getString("app"))
         val first = json.getJSONArray("items").getJSONObject(0)
         assertEquals("我的地址", first.getString("text"))
         assertTrue(first.getBoolean("pinned"))
@@ -51,6 +54,6 @@ class ClipboardExportTest {
 
     @Test fun fileNameCarriesTheFormatExtension() {
         assertTrue(ClipboardExport.fileName(ClipboardExportFormat.MD, 0).endsWith(".md"))
-        assertTrue(ClipboardExport.fileName(ClipboardExportFormat.JSON, 0).startsWith("CyIME剪贴板-"))
+        assertTrue(ClipboardExport.fileName(ClipboardExportFormat.JSON, 0).startsWith("离线输入法-剪贴板-"))
     }
 }

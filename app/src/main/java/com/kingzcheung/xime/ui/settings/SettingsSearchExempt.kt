@@ -1,14 +1,15 @@
 package com.kingzcheung.xime.ui.settings
 
 /**
- * 设置搜索的例外表（12-08）：设置页上的每一行都必须能在 [SettingsSearchIndex] 里搜到，
- * SettingsSearchCoverageTest 扫设置页源码，没进索引又不在这里的行会让测试失败。
+ * 内部跳转表的例外表（12-08 立、第三十一版删搜索框后照旧管跳转覆盖）：设置页上的每一行都必须在
+ * [SettingsSearchIndex] 里有一条（工具栏长按、说明指路才跳得到），
+ * SettingsSearchCoverageTest 扫设置页源码，没进跳转表又不在这里的行会让测试失败。
  *
  * 新加设置时正常做法是在 [SettingsSearchIndex] 补一条，不是往这里加。
- * 只有确实不该搜到的才写在这里，并写清为什么；行删了或改名了，这里对不上也会失败。
+ * 只有确实不用跳到的才写在这里，并写清为什么；行删了或改名了，这里对不上也会失败。
  */
 internal object SettingsSearchExempt {
-    /** 标题写死、故意不进搜索的行：标题 → 理由。 */
+    /** 标题写死、故意不进跳转表的行：标题 → 理由。 */
     val rows: Map<String, String> = mapOf(
         "输入偏好" to "跨端备份恢复时弹出的对话框里的选项，不在设置页上",
         "外观与显示" to "跨端备份恢复时弹出的对话框里的选项，不在设置页上",
@@ -33,7 +34,7 @@ internal object SettingsSearchExempt {
     )
 
     /**
-     * 标题是拼出来的行（键为「文件名: 源码里的表达式」）→ 这一行可能出现的全部标题，每个都要能搜到。
+     * 标题是拼出来的行（键为「文件名: 源码里的表达式」）→ 这一行可能出现的全部标题，每个都要在跳转表里。
      */
     val dynamicTitles: Map<String, () -> List<String>> = mapOf(
         "LayoutInputSettingsScreen.kt: typo.title" to { com.kingzcheung.xime.settings.SpellingPatches.Typo.entries.map { it.title } },
@@ -47,7 +48,7 @@ internal object SettingsSearchExempt {
         "GlidePractice.kt: mode.switchTitle" to { GlideContributeMode.entries.map { it.switchTitle } },
     )
 
-    /** 标题是拼出来的、故意不进搜索的行 → 理由。 */
+    /** 标题是拼出来的、故意不进跳转表的行 → 理由。 */
     val dynamicReasons: Map<String, String> = mapOf(
         "LayoutInputSettingsScreen.kt: item.title" to "模糊音每一对一行（z 和 zh…），搜「模糊音」或「zh」定位到模糊音那一组",
         "AppUpdateSettings.kt: \"改下\${editionName(other)}\"" to "版本更新里换另一种安装包的按钮，名字跟着当前版本变；搜「检查更新」到那一组",

@@ -546,7 +546,7 @@ internal fun MoreMenuCard(
                             )
                             com.kingzcheung.xime.ui.i18n.UiToast.makeText(
                                 context,
-                                "打开“CyIME 通话字幕”后回到这里",
+                                "打开“离线输入法通话字幕”后回到这里",
                                 android.widget.Toast.LENGTH_LONG,
                             ).show()
                         }
@@ -554,7 +554,7 @@ internal fun MoreMenuCard(
                     CardSwitchRow(
                         title = "离开字幕页后继续显示",
                         hint = if (controller.callCaptionEnabled) "切到其他应用仍浮在屏幕上，拖动可记位置"
-                            else "需在系统无障碍里打开“CyIME 通话字幕”，通话也可用",
+                            else "需在系统无障碍里打开“离线输入法通话字幕”，通话也可用",
                         checked = controller.floatOn && controller.callCaptionEnabled,
                         onCheckedChange = { on ->
                             controller.chooseFloat(on)

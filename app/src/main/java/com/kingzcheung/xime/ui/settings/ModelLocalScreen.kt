@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.twotone.CloudDownload
+import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -73,7 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 模型管理入口行（语音转文本页联网组下方、设置首页系统组共用，第二十八版恢复入口）：
+ * 模型管理入口行（第三十一版起只在设置首页系统组一处，语音转文本页的同名入口已删）：
  * 副标题实时算已下载个数和总大小（含已停用旧模型），算不到就不写数字。
  */
 @Composable
@@ -116,7 +118,9 @@ fun ModelLocalContent(
     var pendingUnknownDelete by remember { mutableStateOf<ModelItemState?>(null) }
     var pendingDownload by remember { mutableStateOf<ModelItemState?>(null) }
     var autoUpdate by remember { mutableStateOf(com.kingzcheung.xime.model.ModelAutoUpdater.isEnabled(context)) }
+    // 联网总开关（第三十一版从语音转文本页搬到本页顶部）：同一偏好、同一门控，只搬 UI，默认关。
     var networkEnabled by remember { mutableStateOf(SettingsPreferences.isNetworkEnabled(context)) }
+    val settingsView = LocalView.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         networkEnabled = SettingsPreferences.isNetworkEnabled(context)
         viewModel.refreshDownloadedState()
@@ -132,12 +136,13 @@ fun ModelLocalContent(
         AlertDialog(
             onDismissRequest = { pendingDownload = null },
             title = { Text("联网开关关着") },
-            text = { Text("下载「${item.model.name}」（${modelSizeText(item)}）要联网。打开联网开关后开始下载，下完记得回语音转文本页把联网开关关掉。") },
+            text = { Text("下载「${item.model.name}」（${modelSizeText(item)}）要联网。打开本页上方的联网开关后开始下载，下完记得在本页上方把联网开关关掉。") },
             confirmButton = {
                 TextButton(modifier = Modifier.testTag("model-download-open-network"), onClick = {
                     pendingDownload = null
                     SettingsPreferences.setNetworkEnabled(context, true)
                     networkEnabled = true
+                    settingsView.announceForAccessibility("联网开关已打开，开始下载，下完记得在本页上方关掉")
                     com.kingzcheung.xime.model.DefaultModelInstaller.start(context)
                     com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context)
                     viewModel.downloadModel(item.model.id)
@@ -178,7 +183,7 @@ fun ModelLocalContent(
         AlertDialog(
             onDismissRequest = { pendingUnknownDelete = null },
             title = { Text("删除文件") },
-            text = { Text("删除 ${item.unknownFiles.joinToString("、")}？它不是 CyIME 认得的版本，删除后不能恢复。") },
+            text = { Text("删除 ${item.unknownFiles.joinToString("、")}？它不是离线输入法认得的版本，删除后不能恢复。") },
             confirmButton = {
                 TextButton(modifier = Modifier.testTag("model-unknown-delete-confirm"), onClick = {
                     pendingUnknownDelete = null
@@ -233,6 +238,30 @@ fun ModelLocalContent(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
                             .semantics { liveRegion = LiveRegionMode.Assertive }
                             .testTag("model-announcement"))
+                }
+            }
+            item(key = "network-switch") {
+                SettingsSection(title = "联网") {
+                    SettingsToggleItem(
+                        icon = Icons.TwoTone.Tune,
+                        title = "联网开关",
+                        subtitle = if (networkEnabled)
+                            "开着：可以下载模型；下完请在本页关掉。关着时模型下载、更新、同步、在线翻译全不联网"
+                        else
+                            "关着：模型下载、更新、同步、在线翻译全不联网；要下载模型先打开本页这个开关，下完在本页关掉",
+                        checked = networkEnabled,
+                        onCheckedChange = { enabled ->
+                            networkEnabled = enabled
+                            SettingsPreferences.setNetworkEnabled(context, enabled)
+                            settingsView.announceForAccessibility(
+                                if (enabled) "联网开关已打开，可以下载模型，下完记得在本页关掉"
+                                else "联网开关已关闭，不联网")
+                            if (enabled) {
+                                com.kingzcheung.xime.model.DefaultModelInstaller.start(context)
+                                com.kingzcheung.xime.model.SentenceModelGuarantee.ensure(context)
+                            }
+                        },
+                    )
                 }
             }
             item(key = "speech-models") {
@@ -297,7 +326,7 @@ fun ModelLocalContent(
                     SettingsToggleItem(
                         icon = Icons.TwoTone.Update,
                         title = "自动更新模型",
-                        subtitle = "有新版本时连着 Wi-Fi 自动更新；联网开关关着时不联网",
+                        subtitle = "有新版本时连着 Wi-Fi 自动更新；本页上方联网开关关着时不联网",
                         checked = autoUpdate,
                         onCheckedChange = { enabled ->
                             autoUpdate = enabled

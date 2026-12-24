@@ -32,7 +32,7 @@ class PreparationProgressTest {
 
     @Test fun adviceNamesTheSystemSetting() {
         val xiaomi = PreparationProgress.stallAdvice(PreparationProgress.Step.COMPILE, DeviceVendor.XIAOMI, lowStorage = false)
-        assertTrue(xiaomi.any { "HyperOS" in it && "无限制" in it })
+        assertTrue(xiaomi.any { "HyperOS" in it && "无限制" in it && "应用 › 离线输入法 › 省电策略" in it })
         assertTrue(xiaomi.none { "剩余空间" in it })
         assertTrue(xiaomi.last().contains("导出日志"))
         val copy = PreparationProgress.stallAdvice(PreparationProgress.Step.COPY, DeviceVendor.SAMSUNG, lowStorage = false)
@@ -92,10 +92,10 @@ class PreparationProgressTest {
     @Test fun slowReportSaysWhereItIs() {
         val state = PreparationProgress.State(PreparationProgress.Step.COMPILE, "正在写 rime_ice.prism.bin（3 MB）",
             done = 1, total = 3, stepStartedAt = 10_000, lastChangeAt = 40_000)
-        assertEquals("CyIME 1.16.9 · 第 3/3 步 编译词库 · 词典 1/3 · 正在写 rime_ice.prism.bin（3 MB） · 共等了 1 分 35 秒 · 这一项已 1 分 0 秒没变",
+        assertEquals("离线输入法 1.16.9 · 第 3/3 步 编译词库 · 词典 1/3 · 正在写 rime_ice.prism.bin（3 MB） · 共等了 1 分 35 秒 · 这一项已 1 分 0 秒没变",
             PreparationProgress.slowReport(state, "1.16.9", since = 5_000, now = 100_000))
         // 进度记录比加载页盖上还早：这次引擎还没报过进度，不拿上一次的记录冒充。
-        assertEquals("CyIME 1.16.9 · 这次还没有进度记录 · 共等了 1 分 0 秒",
+        assertEquals("离线输入法 1.16.9 · 这次还没有进度记录 · 共等了 1 分 0 秒",
             PreparationProgress.slowReport(state, "1.16.9", since = 50_000, now = 110_000))
         assertEquals("59 秒", PreparationProgress.durationText(59))
     }

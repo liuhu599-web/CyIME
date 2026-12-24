@@ -99,7 +99,6 @@ fun SettingsMainContent(
     onNavigateToRoute: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var searchQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var entryStatus by remember { mutableStateOf(readMainEntryStatus(context)) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -159,7 +158,6 @@ fun SettingsMainContent(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { SettingsSearchField(searchQuery, { searchQuery = it }) }
             com.kingzcheung.xime.model.SentenceModelGuarantee.noticeText(sentenceModel)?.let { notice ->
                 item {
                     SettingsSection(title = stringResource(R.string.section_model_download), searchKey = "模型下载", content = {
@@ -209,14 +207,6 @@ fun SettingsMainContent(
                         com.kingzcheung.xime.update.ReleaseNotes.markSeen(context)
                     },
                 )
-            }
-            if (searchQuery.isNotBlank()) item {
-                SettingsSearchResults(searchQuery) { entry ->
-                    // 第二十七版布局管理已删（布局固定 26 键）：旧搜索词条点了不进，索引待父级统一清。
-                    if (isBlockedSettingsRoute(entry.target)) Unit
-                    else if (isKeyEditorTarget(entry.target)) openKeyEditorTarget(context, entry.target)
-                    else onNavigateToRoute(entry.target)
-                }
             }
             // 「配置选择」只在输入法还没启用或没选中时出现在最上面；两项都好了就让出第一屏（群友 12-16：引导不该常驻）。
             // 系统里被关掉、被换成别的输入法时，0.5 秒一次的状态刷新会让它自己回来。「按设备推荐配置」常年在「系统」组。
@@ -369,7 +359,7 @@ fun SettingsMainContent(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
-                    // 第二十八版：系统组补模型管理一行（语音转文本页联网组下方也有同一入口）。
+                    // 第三十一版：模型管理只留首页系统组这一处入口（语音转文本页的同名入口已删，联网开关搬进模型管理页顶部）。
                     ModelManagementEntryRow(onClick = onNavigateToModelLocal)
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 56.dp),
@@ -394,7 +384,7 @@ fun SettingsMainContent(
                     )
                     SettingsItem(
                         icon = Icons.TwoTone.Info,
-                        title = stringResource(R.string.item_about_title), searchKey = "关于 CyIME",
+                        title = stringResource(R.string.item_about_title), searchKey = "关于离线输入法",
                         subtitle = stringResource(R.string.item_about_summary),
                         onClick = onNavigateToAbout,
                         showArrow = true

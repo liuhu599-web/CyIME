@@ -54,6 +54,15 @@ class ClipboardImportTest {
         assertEquals(items.map { it.timestamp / 60_000 }, clips.map { it.timestamp / 60_000 })
     }
 
+    @Test fun legacyMarkdownTitleStillReads() {
+        // 第31版改名前导出的 Markdown 标题是「# CyIME 剪贴板」，导入端新旧双认。
+        val legacy = export(ClipboardExportFormat.MD)
+            .replaceFirst("# 离线输入法 剪贴板", "# CyIME 剪贴板")
+        val clips = ClipboardImport.parse(legacy)
+        assertEquals(items.map { it.text }, clips.map { it.text })
+        assertEquals(listOf(true, true, false, false), clips.map { it.pinned })
+    }
+
     @Test fun textComesBackAsHistoryInFileOrder() {
         val clips = ClipboardImport.parse(export(ClipboardExportFormat.TXT))
         assertEquals(items.map { it.text }, clips.map { it.text })

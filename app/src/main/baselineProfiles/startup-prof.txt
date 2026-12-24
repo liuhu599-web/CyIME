@@ -1,0 +1,31 @@
+# 第31版手工 startup profile（无真机生成条件）：
+# 覆盖装包后第一次展开键盘的热路径类加载与生命周期方法；
+# Compose 等库自带 baseline-prof.txt 由 AGP 一并合并。
+# 局限：非真机采样生成，方法级热度靠人工清单，后续有真机再用
+# baselineprofile 插件采样替换本文件。
+HSPLcom/kingzcheung/xime/XimeApplication;-><init>()V
+HSPLcom/kingzcheung/xime/XimeApplication;->onCreate()V
+HSPLcom/kingzcheung/xime/XimeApplication;->ensureUnlockedInitialized()V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;-><init>()V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreate()V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onCreateInputView()Landroid/view/View;
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onStartInput(Landroid/view/inputmethod/EditorInfo;Z)V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onStartInputView(Landroid/view/inputmethod/EditorInfo;Z)V
+HSPLcom/kingzcheung/xime/service/XimeInputMethodService;->onWindowShown()V
+Lcom/kingzcheung/xime/XimeApplication;
+Lcom/kingzcheung/xime/service/XimeInputMethodService;
+Lcom/kingzcheung/xime/service/ImeSchemaController;
+Lcom/kingzcheung/xime/service/ImeKeyRouter;
+Lcom/kingzcheung/xime/service/ImeKeyboardCallbacks;
+Lcom/kingzcheung/xime/viewmodel/KeyboardViewModel;
+Lcom/kingzcheung/xime/ui/keyboard/KeyboardViewKt;
+Lcom/kingzcheung/xime/ui/keyboard/CandidateBarKt;
+Lcom/kingzcheung/xime/ui/keyboard/ScreenReaderModeKt;
+Lcom/kingzcheung/xime/settings/SettingsPreferences;
+Lcom/kingzcheung/xime/settings/KeysConfigHelper;
+Lcom/kingzcheung/xime/ui/theme/KeyboardThemes;
+Lcom/kingzcheung/xime/util/FileLogger;
+Lcom/kingzcheung/xime/platform/AndroidPlatform;
+Lcom/kingzcheung/xime/platform/DirectBoot;
+Lcom/kingzcheung/xime/rime/RimeEngine;
+Lcom/kingzcheung/xime/rime/RimeConfigHelper;

@@ -37,6 +37,15 @@ internal object CompactMenuStyle {
     val Elevation = 6.dp
 }
 
+/**
+ * 菜单行摸到时念的话（第三十一版审计）：禁用行标签带「已停用」——只靠 clickable(enabled=false)
+ * 的灰色和 disabled 语义，天坦读屏不一定念得出停用；可见文字不变，明眼人看灰色、读屏听「已停用」。
+ */
+internal fun compactMenuRowAccessibilityLabel(label: String, supportingText: String?, enabled: Boolean): String {
+    val base = if (supportingText.isNullOrBlank()) label else "$label，$supportingText"
+    return if (enabled) base else "$base，已停用"
+}
+
 @Composable
 internal fun CompactMenuRow(
     label: String,
@@ -52,11 +61,12 @@ internal fun CompactMenuRow(
     val foreground = base.copy(alpha = base.alpha * if (enabled) 1f else .38f)
     val interaction = if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
-    // 整行一个无障碍节点：摸到念菜单名，双击同一节点执行（删除等操作靠这个，子文本不抢焦点）。
+    // 整行一个无障碍节点：摸到念菜单名（禁用带「已停用」，见 compactMenuRowAccessibilityLabel），
+    // 双击同一节点执行（删除等操作靠这个，子文本不抢焦点）。
     // 只留 contentDescription 一份：子 Text 清语义，否则合并后读屏把菜单名念两遍。
     Row(modifier.fillMaxWidth().heightIn(min = CompactMenuStyle.MinRowHeight)
         .semantics(mergeDescendants = true) {
-            contentDescription = if (supportingText.isNullOrBlank()) label else "$label，$supportingText"
+            contentDescription = compactMenuRowAccessibilityLabel(label, supportingText, enabled)
         }.then(interaction)
         .padding(horizontal = CompactMenuStyle.HorizontalPadding, vertical = CompactMenuStyle.VerticalPadding),
         verticalAlignment = Alignment.CenterVertically,

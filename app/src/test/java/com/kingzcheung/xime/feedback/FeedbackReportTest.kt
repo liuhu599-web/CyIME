@@ -54,7 +54,7 @@ class FeedbackReportTest {
 
     @Test fun shareTextReadsOnItsOwn() {
         val text = report.toShareText("1.16.0", 1_764_000_100_000)
-        assertTrue(text.startsWith("CyIME 问题反馈 K3F9QX"))
+        assertTrue(text.startsWith("离线输入法问题反馈 K3F9QX"))
         assertTrue("微信里九键打着打着候选栏不见了" in text)
         assertTrue("keyboard_theme = auto" in text)
         assertTrue("start app=com.tencent.mm" in text)

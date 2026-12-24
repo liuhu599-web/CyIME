@@ -287,6 +287,18 @@ fun Modifier.screenReaderLift(
     minDwellMs: Long = 0L,
     /** 长按连发间隔（删除键连删三档 100/200/300，默认中速 200）。 */
     longPressRepeatMs: Long = 200L,
+    /**
+     * 长按首发阈值：摸住满这么久走第一步，之后按 [longPressRepeatMs] 连发，首发后抬手不补发。
+     * 默认 600（删除连删等既有手感不变）；编辑面板上下键单独传 400（第三十一版），
+     * 不影响空格语音（[screenReaderSpace] 自己的 holdMs）和删除连删。
+     */
+    longPressInitialDelayMs: Long = 600L,
+    /**
+     * 带序号的长按连发回调：0 是首发、1 起是首发后第几次连发。给了就用它代替
+     * [longPressAction] 走连发（编辑面板上下键靠它把来源写进动作串进日志）；
+     * [longPressOnce] 时只以 0 调用一次。
+     */
+    longPressActionIndexed: ((Int) -> Unit)? = null,
     /** 停稳阈值：移动超过才重置停留计时；工具栏传宽容值，按钮内小幅移动不重置。 */
     stablePx: Float = SR_STABLE_PX,
     /** 长按只触发一次不连发（回车长按换行）；删除键连删走默认连发。 */
@@ -299,6 +311,7 @@ fun Modifier.screenReaderLift(
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
+    val currentLongIndexed = androidx.compose.runtime.rememberUpdatedState(longPressActionIndexed)
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
     return this
@@ -307,7 +320,7 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, longPressInitialDelayMs, stablePx, longPressOnce, twoStageDelete) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -324,19 +337,22 @@ fun Modifier.screenReaderLift(
                             enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             anchor = event.changes.firstOrNull()?.position
                             val long = currentLong.value
-                            if (long != null) {
+                            val longIndexed = currentLongIndexed.value
+                            if (long != null || longIndexed != null) {
                                 hoverJob?.cancel()
                                 hoverJob = SrLift.scope.launch {
-                                    delay(600)
+                                    delay(longPressInitialDelayMs)
+                                    // 首发前先置位：之后抬手 Exit 见 longFired 就不补发抬手动作。
                                     longFired = true
                                     if (longPressOnce) {
                                         srVibrate(view, light = false)
                                         playSrSound(view.context, SrSound.GESTURE)
-                                        long()
+                                        if (longIndexed != null) longIndexed(0) else long?.invoke()
                                     } else {
                                         // 两段删除：长按开始时有拼音没上屏，第一段只删拼音；
                                         // 拼音删空立刻停并朗读，编辑框文字不动，松开再按才删编辑框。
                                         var composingStage: Boolean? = null
+                                        var repeatIndex = 0
                                         while (true) {
                                             if (twoStageDelete) {
                                                 if (composingStage == null) composingStage = currentComposing.value()
@@ -345,7 +361,7 @@ fun Modifier.screenReaderLift(
                                                     break
                                                 }
                                             }
-                                            long()
+                                            if (longIndexed != null) longIndexed(repeatIndex++) else long?.invoke()
                                             delay(longPressRepeatMs)
                                         }
                                     }

@@ -139,6 +139,9 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
     /** 活动端在锚点左边、等宿主回报新位置再接回锚点的扩选还没接回。 */
     fun hasPendingAnchor(): Boolean = pendingAnchor != null
 
+    /** 等接回锚点时活动端折叠到的位置；不在等待时为 null。复探靠它判断宿主到底动没动。 */
+    fun pendingAnchorFromOffset(): Int? = if (pendingAnchor != null) pendingFrom else null
+
     /**
      * 编辑面板「开头/结尾」：跳整个编辑框的首尾（不是段首段尾）。
      *
@@ -726,13 +729,81 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         return runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull().isNullOrEmpty()
     }
 
-    /** 选择时先按住 Shift：EditText 只看 Shift 键本身设置的状态，不看方向键事件的 meta。 */
+    /**
+     * 编辑面板上下键复探确认宿主吞了第一次 DPAD 后，只补发同一方向键一次（第三十一版）。
+     * 不重走 [sendHostMove] 的折叠/锚点逻辑：第一次已处理过（选择活动端在锚点左边已折叠、
+     * 等宿主回报接回锚点），重发时锚点还没接回就不带 Shift，与首发一致；
+     * 其余选择模式照旧带 Shift。文首/文末仍不发，避免焦点跳出输入框。
+     */
+    fun resendVerticalHostKey(ic: InputConnection, direction: Int, selecting: Boolean): Boolean {
+        if (direction == 0) return false
+        bind(ic)
+        val backwards = direction < 0
+        val extracted = snapshot(ic)
+        if (extracted != null) {
+            val start = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
+            val end = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+            val position = if (selecting) active ?: end else if (backwards) start else end
+            if (atDocumentEdge(ic, position, start, end, backwards)) return false
+        } else {
+            val adjacent = runCatching {
+                if (backwards) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
+            }.getOrNull()
+            if (adjacent.isNullOrEmpty()) return false
+        }
+        val key = if (backwards) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+        return sendKeyPair(ic, key, selecting && pendingAnchor == null)
+    }
+
+    /**
+     * DPAD 首发加重发都被宿主吞掉后的最后兜底：按逻辑行（实际换行分行）setSelection 一步。
+     * 选择模式带锚点：活动端在锚点左边、选区已折叠等回报时，先把锚点接回来再算目标，
+     * 不能走 [moveVertical] 的 syncSelection——折叠选区会把锚点误认成折叠位置、选区就丢了。
+     * 读不到文字或活动端不在读到的窗口内时不动，宁可没移动也不乱设选区。
+     */
+    fun fallbackVerticalLogical(ic: InputConnection, direction: Int, selecting: Boolean): Boolean {
+        if (direction == 0) return false
+        bind(ic)
+        if (!selecting) {
+            resetSelection()
+            return moveVertical(ic, direction, selecting = false, lines = null)
+        }
+        val extracted = snapshot(ic) ?: return false
+        val pending = pendingAnchor
+        if (pending != null) {
+            anchor = pending
+            pendingAnchor = null
+            if (extracted.selectionStart != extracted.selectionEnd) {
+                syncSelection(extracted)
+            } else {
+                active = extracted.startOffset + minOf(extracted.selectionStart, extracted.selectionEnd)
+            }
+        } else {
+            syncSelection(extracted)
+        }
+        if (anchor == null) return false
+        val activeNow = active ?: return false
+        val windowEnd = extracted.startOffset + extracted.text.length
+        if (activeNow !in extracted.startOffset..windowEnd) return false
+        val target = extracted.startOffset +
+            verticalTextTarget(extracted.text, activeNow - extracted.startOffset, direction.compareTo(0))
+        if (target == activeNow) return false
+        // setSelection 内部按锚点/活动端小大顺序设置，锚点保持不变。
+        return setSelection(ic, target, selecting = true)
+    }
+
+    /**
+     * 选择时先按住 Shift：EditText 只看 Shift 键本身设置的状态，不看方向键事件的 meta。
+     * 时间戳用真实 uptime（第三十一版）：0 时间戳的事件有的宿主直接丢，
+     * 这正是第一次 DPAD 被吞、上下键没反应的嫌疑之一；与开头/结尾兜底键同一口径。
+     */
     private fun sendKeyPair(ic: InputConnection, key: Int, selecting: Boolean): Boolean {
+        val now = SystemClock.uptimeMillis()
         val meta = if (selecting) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
-        if (selecting) ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta))
-        val downAccepted = ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, key, 0, meta))
-        val upAccepted = ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, key, 0, meta))
-        if (selecting) ic.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0))
+        if (selecting) ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta))
+        val downAccepted = ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, meta))
+        val upAccepted = ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0, meta))
+        if (selecting) ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0))
         return downAccepted || upAccepted
     }
 
@@ -970,4 +1041,107 @@ internal fun verticalMoveAnnouncement(input: VerticalAnnounceInput): String {
             else -> edgeText()
         }
     }
+}
+
+/** 编辑面板上下键的触发来源，只进诊断日志（不记文字内容），用来分清抬手、长按首发与连发。 */
+internal enum class VerticalMoveSource(val logName: String) {
+    /** 读屏摸键抬手（含无障碍语义点击确认）。 */
+    LIFT("lift"),
+    /** 读屏长按满首发阈值走的第一行。 */
+    LONG_FIRST("long_first"),
+    /** 长按首发之后的连发，次数见 [VerticalEditAction.repeatCount]。 */
+    REPEAT("repeat"),
+    /** 没带来源的旧调用（非读屏点按、测试、其他入口）。 */
+    UNKNOWN("unknown"),
+}
+
+/** 解析后的编辑面板上下动作：[repeatCount] 是首发之后第几次连发（首发/抬手为 0）。 */
+internal data class VerticalEditAction(
+    val baseAction: String,
+    val direction: Int,
+    val selecting: Boolean,
+    val source: VerticalMoveSource,
+    val repeatCount: Int,
+)
+
+/**
+ * 编辑面板上下键动作串：基础动作后可带来源后缀（`arrow_up@lift`、`select_arrow_down@long_first`、
+ * `arrow_down@repeat:2`），由读屏抬手/长按路径写入，控制器解析后剥掉再走原有分发
+ * （终端等只认基础动作的路径不受影响）。不是上下动作返回 null；后缀写坏时按来源不明处理、
+ * 动作照常执行，不因日志标记丢一次移动。
+ */
+internal fun parseVerticalAction(action: String): VerticalEditAction? {
+    val base = action.substringBefore('@')
+    val direction = when (base) {
+        "arrow_up", "select_arrow_up" -> -1
+        "arrow_down", "select_arrow_down" -> 1
+        else -> return null
+    }
+    val suffix = if ('@' in action) action.substringAfter('@') else ""
+    val (source, repeatCount) = when {
+        suffix == "lift" -> VerticalMoveSource.LIFT to 0
+        suffix == "long_first" -> VerticalMoveSource.LONG_FIRST to 0
+        suffix.startsWith("repeat:") -> {
+            val count = suffix.removePrefix("repeat:").toIntOrNull()
+            if (count != null && count in 1..10_000) VerticalMoveSource.REPEAT to count
+            else VerticalMoveSource.UNKNOWN to 0
+        }
+        else -> VerticalMoveSource.UNKNOWN to 0
+    }
+    return VerticalEditAction(
+        baseAction = base,
+        direction = direction,
+        selecting = base.startsWith("select_"),
+        source = source,
+        repeatCount = repeatCount,
+    )
+}
+
+/** 上下键复探没动时的补偿决定：先补发一次 DPAD，再没动退回逻辑行 setSelection，之后不再补。 */
+internal enum class VerticalCompensation { NONE, RESEND_DPAD, LOGICAL_FALLBACK }
+
+/** 补偿判定输入，全部由控制器复探后填好；null 一律表示探不到，探不到就不补，免得重复走一行。 */
+internal data class VerticalCompensationInput(
+    /** 这一步走的是宿主 DPAD 路径（外部多行框）；内部框/单行框自己 setSelection，不补发方向键。 */
+    val hostDpad: Boolean,
+    /** 选区确认动了 true、确认没动 false、探不到 null。 */
+    val selectionChanged: Boolean?,
+    /**
+     * 选择活动端在锚点左边、选区已折叠等宿主回报且折叠位置没变：选区偏移看着变了
+     * （折叠），其实活动端一步没走，按没动算。
+     */
+    val pendingAnchorUnmoved: Boolean = false,
+    /** 活动端确认在文首（向上）/文末（向下）true、确认不在 false、探不到 null。 */
+    val atDocumentEdge: Boolean?,
+    /** 复探时还是发起移动的同一个输入会话/输入框。 */
+    val sameSession: Boolean,
+    /** 代次仍是最新：期间没有新的上下动作（长按连发每一步都换代次，旧步不许再补行）。 */
+    val generationCurrent: Boolean,
+    /** 已补偿到第几段：0 还没补、1 已补发 DPAD、2 已逻辑行兜底。 */
+    val stage: Int,
+    /** 非选择模式按下时已有选区：这一步只折叠选区、没发 DPAD，不按吞键补偿。 */
+    val collapseOnly: Boolean = false,
+    /**
+     * 这次复探等满了延迟（不是选区回报触发的提前复探）：提前复探时宿主可能还在
+     * 处理第一次 DPAD（选择折叠的回报就会提前触发），这时补发会和首发一起落地多走一行。
+     */
+    val fullDelayReprobe: Boolean = true,
+)
+
+/**
+ * 第三十一版上下键补偿决策（根因：宿主吞第一次 DPAD、旧复探只播报不重试）：
+ * 复探确认选区没变、确认不在文首/文末、同一会话、代次最新时，
+ * 第一段补发一次 DPAD，第二段退回逻辑行 setSelection；任何一项确认不了都不补，
+ * 宁可这一步没走（播报会念未能移动），也不能在宿主其实已处理时多走一行。
+ */
+internal fun verticalCompensation(input: VerticalCompensationInput): VerticalCompensation {
+    if (!input.hostDpad || input.collapseOnly) return VerticalCompensation.NONE
+    if (!input.sameSession || !input.generationCurrent) return VerticalCompensation.NONE
+    if (!input.fullDelayReprobe) return VerticalCompensation.NONE
+    if (input.stage >= 2) return VerticalCompensation.NONE
+    val unmoved = input.pendingAnchorUnmoved || input.selectionChanged == false
+    if (!unmoved) return VerticalCompensation.NONE
+    if (input.atDocumentEdge != false) return VerticalCompensation.NONE
+    return if (input.stage == 0) VerticalCompensation.RESEND_DPAD
+    else VerticalCompensation.LOGICAL_FALLBACK
 }

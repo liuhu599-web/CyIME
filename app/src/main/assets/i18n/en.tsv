@@ -95,8 +95,8 @@ color_schemes:\n  {0}:\n    name: "自定义背景 {1}"\n    keyboard_background
 图片	Images
 内容不能为空	Content can't be empty
 这条记录已不存在，修改内容仍保留在表单中	This record no longer exists; your edits are kept in the form
-CyIME剪贴板-{0}.{1}	=
-\# CyIME 剪贴板（{0} 导出，{1} 条）\n	=
+离线输入法-剪贴板-{0}.{1}	=
+\# 离线输入法 剪贴板（{0} 导出，{1} 条）\n	=
 固定内容	=
 历史记录	=
 （分组 {0}）	=
@@ -127,7 +127,7 @@ CyIME剪贴板-{0}.{1}	=
 螢幕截圖	=
 螢幕擷取畫面	=
 手机与电脑剪贴板同步失败，之后会逐渐拉长间隔自动重试。	Phone–computer clipboard sync failed. It will retry automatically at increasing intervals.
-CyIME 设备	CyIME device
+离线输入法设备	Offline IME device
 已开启，同一 Wi-Fi 的其他设备可连接本机	On. Other devices on the same Wi-Fi can connect to this phone
 无法开启本机连接，请稍后重试	Can't start the local connection. Please try again later
 未连接 Wi-Fi，无法显示二维码	Not on Wi-Fi, so the QR code can't be shown
@@ -470,7 +470,7 @@ Zipformer · 日语原版	Zipformer · Japanese original
 只中文滑行	Chinese glide only
 中文、英文都滑行	Glide for Chinese and English
 未允许相机，可稍后重试	Camera not allowed; try again later
-请先选择 CyIME 输入法	Please select CyIME as the keyboard first
+请先选择离线输入法	Please select Offline IME as the keyboard first
 移动或缩放图片，将文字放入中间框	Move or zoom the image to put the text in the center frame
 无法读取图片，请重新选择	Can't read the image. Please choose again
 正在识别…	Recognizing…
@@ -689,7 +689,7 @@ candidate_transform(T9) 连续失败 {0} 次，禁用当前实例的变换；重
 逗号	=
 句号	=
 问号	=
-CyIME 不是官方安装包，可能被人改过，请从官方下载页重装	This CyIME isn't an official build and may have been modified. Please reinstall from the official download page
+离线输入法安装包签名与发布记录不一致，可能被人改过，请确认安装包来源可靠	This Offline IME isn't an official build and may have been modified. Please reinstall from the official download page
 正在加载键盘配置...	Loading keyboard settings...
 正在准备词库，首次使用需要稍候...	Preparing the dictionary; the first time takes a moment...
 输入会话未就绪	Input session not ready
@@ -720,7 +720,7 @@ Clipboard sync plugin {0} 未声明同步协议，拒绝启动	=
 组合	Combined
 无法保存设置	Can't save the setting
 备份文件过大	Backup file is too large
-所选文件不是 CyIME 备份	The selected file isn't a CyIME backup
+所选文件不是离线输入法备份	The selected file isn't a Offline IME backup
 写入设置失败	Failed to write settings
 无法创建恢复目录	Can't create the restore folder
 无法清理旧词库文件: {0}	Can't clean up old dictionary files: {0}
@@ -809,7 +809,7 @@ Clipboard sync plugin {0} 未声明同步协议，拒绝启动	=
 旅游词汇大全	Travel terms
 日剧、动漫大全	Japanese dramas & anime
 汽车词汇大全	Automotive terms
-\# Internal compilation dependency of imported English words; not an input mode. Managed by CyIME.\nschema:\n  schema_id: {0}\n  name: 导入词库英文依赖\n  version: "1"\nengine:\n  processors: [speller, selector, express_editor]\n  segmentors: [abc_segmentor]\n  translators: [table_translator]\nspeller:\n  alphabet: "{1}"\n  algebra: []\ntranslator:\n  dictionary: {2}\n  enable_completion: false\n  enable_sentence: false\n	=
+\# Internal compilation dependency of imported English words; not an input mode. Managed by Offline IME.\nschema:\n  schema_id: {0}\n  name: 导入词库英文依赖\n  version: "1"\nengine:\n  processors: [speller, selector, express_editor]\n  segmentors: [abc_segmentor]\n  translators: [table_translator]\nspeller:\n  alphabet: "{1}"\n  algebra: []\ntranslator:\n  dictionary: {2}\n  enable_completion: false\n  enable_sentence: false\n	=
 搜狗暂时无法下载，可从来源页下载后导入	Sogou can't be downloaded right now; download it from the source page and import it
 下载内容为空	Downloaded content is empty
 词库文件过大	Dictionary file is too large
@@ -889,15 +889,15 @@ name: 雾凇拼音	=
 导入的词库「{0}」	Imported dictionary “{0}”
 （未开启）	 (off)
 我的短语	My phrases
-  description: |\n    CyIME 双拼方案（由键位表生成），词库、符号与按键排列和小鹤双拼相同。\n	=
+  description: |\n    离线输入法双拼方案（由键位表生成），词库、符号与按键排列和小鹤双拼相同。\n	=
 小鹤双拼方案缺少 schema_id	Xiaohe Shuangpin scheme is missing schema_id
 小鹤双拼方案缺少 prism	Xiaohe Shuangpin scheme is missing prism
 cyime_particle_shortcuts:\n  exact: ["{0} 来了"]	=
-{0}{1}\n{2}\nschema:\n  schema_id: {3}\n  language: zh\n  input_scheme: double_pinyin\n  name: {4}\n  version: "1"\n  description: |\n    CyIME 双拼方案（由键位表生成）的九键版本：每个字按它的两个双拼键所在的数字键输入。\n  dependencies:\n    - cyime_t9_english\n\nswitches:\n  - name: ascii_mode\n    reset: 0\n    states: [ 中文, 西文 ]\n  - name: full_shape\n    states: [ 半角, 全角 ]\n  - name: ascii_punct\n    reset: 0\n    states: [ 。，, ．， ]\n\nengine:\n  processors:\n    - t9_processor\n    - ascii_composer\n    - recognizer\n    - key_binder\n    - speller\n    - punctuator\n    - selector\n    - navigator\n    - express_editor\n  segmentors:\n    - ascii_segmentor\n    - matcher\n    - abc_segmentor\n    - punct_segmentor\n    - fallback_segmentor\n  translators:\n    - punct_translator\n    - script_translator\n    - t9_english_translator@t9_english\n  filters:\n    - cyime_candidate_policy\n    - t9_filter\n    - uniquifier\n\nspeller:\n  alphabet: zyxwvutsrqponmlkjihgfedcba9876543210{5}\n  initials: zyxwvutsrqponmlkjihgfedcba9876543210\n  delimiter: " '"\n  algebra:\n{6}\ntranslator:\n  dictionary: rime_ice\n  prism: {7}\n  max_homophones: 32\n  spelling_hints: 100\n  always_show_comments: true\n  comment_format: []\n\nt9:\n  # 左侧拼音栏的读音由输入法按本方案的两个键算（NineKeyFuzzyReadings），引擎只负责点选后锁定；\n  # 以前写 none，没开模糊音时双拼九键没有拼音栏，选不了读音（11-15）。候选上方按双拼两键一字显示拼音。\n  left_panel_mode: pinyin\n  double_pinyin: true\n  isDisplayOriginalPreedit: false\n\ncyime:\n  candidate_policy: true\n\npunctuator:\n  import_preset: default\n\nrecognizer:\n  patterns:\n    punct: "^/([0-9]|10|[A-Za-z]*?){8}"\n\nkey_binder:\n  bindings:\n    - { when: has_menu, accept: 1, send: apostrophe }\n\neditor:\n  bindings:\n    space: confirm\n\nt9_english:\n  dictionary: cyime_t9_english\n  enable_completion: false\n  enable_sentence: false\n  enable_user_dict: true\n  initial_quality: 0.2\n  comment_format: []\n  digit_suffixes: false\n  completion_limit: 3\n	=
-  description: |\n    CyIME 双拼方案（由键位表生成）的 14 键版本，词库和按键排列与 14 键小鹤双拼相同。\n	=
+{0}{1}\n{2}\nschema:\n  schema_id: {3}\n  language: zh\n  input_scheme: double_pinyin\n  name: {4}\n  version: "1"\n  description: |\n    离线输入法双拼方案（由键位表生成）的九键版本：每个字按它的两个双拼键所在的数字键输入。\n  dependencies:\n    - cyime_t9_english\n\nswitches:\n  - name: ascii_mode\n    reset: 0\n    states: [ 中文, 西文 ]\n  - name: full_shape\n    states: [ 半角, 全角 ]\n  - name: ascii_punct\n    reset: 0\n    states: [ 。，, ．， ]\n\nengine:\n  processors:\n    - t9_processor\n    - ascii_composer\n    - recognizer\n    - key_binder\n    - speller\n    - punctuator\n    - selector\n    - navigator\n    - express_editor\n  segmentors:\n    - ascii_segmentor\n    - matcher\n    - abc_segmentor\n    - punct_segmentor\n    - fallback_segmentor\n  translators:\n    - punct_translator\n    - script_translator\n    - t9_english_translator@t9_english\n  filters:\n    - cyime_candidate_policy\n    - t9_filter\n    - uniquifier\n\nspeller:\n  alphabet: zyxwvutsrqponmlkjihgfedcba9876543210{5}\n  initials: zyxwvutsrqponmlkjihgfedcba9876543210\n  delimiter: " '"\n  algebra:\n{6}\ntranslator:\n  dictionary: rime_ice\n  prism: {7}\n  max_homophones: 32\n  spelling_hints: 100\n  always_show_comments: true\n  comment_format: []\n\nt9:\n  # 左侧拼音栏的读音由输入法按本方案的两个键算（NineKeyFuzzyReadings），引擎只负责点选后锁定；\n  # 以前写 none，没开模糊音时双拼九键没有拼音栏，选不了读音（11-15）。候选上方按双拼两键一字显示拼音。\n  left_panel_mode: pinyin\n  double_pinyin: true\n  isDisplayOriginalPreedit: false\n\ncyime:\n  candidate_policy: true\n\npunctuator:\n  import_preset: default\n\nrecognizer:\n  patterns:\n    punct: "^/([0-9]|10|[A-Za-z]*?){8}"\n\nkey_binder:\n  bindings:\n    - { when: has_menu, accept: 1, send: apostrophe }\n\neditor:\n  bindings:\n    space: confirm\n\nt9_english:\n  dictionary: cyime_t9_english\n  enable_completion: false\n  enable_sentence: false\n  enable_user_dict: true\n  initial_quality: 0.2\n  comment_format: []\n  digit_suffixes: false\n  completion_limit: 3\n	=
+  description: |\n    离线输入法双拼方案（由键位表生成）的 14 键版本，词库和按键排列与 14 键小鹤双拼相同。\n	=
 14 键小鹤双拼方案缺少 schema_id	14-key Xiaohe Shuangpin scheme is missing schema_id
 14 键小鹤双拼方案缺少 prism	14-key Xiaohe Shuangpin scheme is missing prism
-  description: |\n    CyIME 双拼方案（由键位表生成）在自建布局「{0}」上的版本，词库与 26 键双拼相同。\n	=
+  description: |\n    离线输入法双拼方案（由键位表生成）在自建布局「{0}」上的版本，词库与 26 键双拼相同。\n	=
 双拼方案缺少 schema_id	Shuangpin scheme is missing schema_id
 双拼方案缺少 prism	Shuangpin scheme is missing prism
 方案名称需要 1 至 32 个字	Scheme names need 1–32 characters
@@ -1083,7 +1083,7 @@ AI 模型	AI models
 仅配置文件	Config files only
 完整备份	Full backup
 分享文件	Share file
-CyIME配置-{0}.zip	=
+离线输入法-配置-{0}.zip	=
 词库超过 25 万条，请拆分后导入	Dictionary has more than 250,000 entries; please split it before importing
 词库词条结构损坏	Dictionary entry structure is damaged
 词库没有可用词条	Dictionary has no usable entries
@@ -1171,7 +1171,7 @@ zhuan 也出“装”，zhuang 也出“专”	zhuan also gives “装”, zhuan
 文件校验失败(sha256 不匹配)，文件可能不完整	File check failed (sha256 mismatch); the file may be incomplete
 压缩包不存在，请先下载	Archive doesn't exist; download it first
 {0}(已被 {1} 使用)	{0} (used by {1})
-CyIME 内置目录(远程索引暂不可用)	CyIME built-in catalog (remote index unavailable)
+离线输入法内置目录(远程索引暂不可用)	Offline IME built-in catalog (remote index unavailable)
 当前语音服务不支持{0}，请改用本机多语言模型	The current voice service doesn't support {0}; please use the on-device multilingual model
 所选{0}语音模型尚未完整下载，请在模型管理中下载	The selected {0} voice model isn't fully downloaded; download it in model management
 当前方案未标注语言，请在「已安装的方案」里给它选语言	The current scheme has no language set; choose its language in “Installed schemes”
@@ -1277,8 +1277,8 @@ SenseVoice · 多语言	SenseVoice · Multilingual
 首选 	Top pick 
 使用 {0} 天	{0} days of use
 {0} 字	{0} chars
-我的 CyIME 打字速度(	My CyIME typing speed (
-仅含统计数字，不含输入内容 · CyIME 	Statistics only, no typed content · CyIME 
+我的离线输入法打字速度(	My Offline IME typing speed (
+仅含统计数字，不含输入内容 · 离线输入法 	Statistics only, no typed content · Offline IME 
 离线翻译模型还没下载	Offline translation model not downloaded yet
 离线翻译失败	Offline translation failed
 离线翻译出错：{0}	Offline translation error: {0}
@@ -1456,8 +1456,8 @@ M月d日 HH:mm	=
 Xime(CyIME 基于它开发)	Xime (CyIME is built on it)
 关于	About
 Cyletix 开发的 Android 输入法。拼音、九键、双拼、五笔、仓颉、注音、日语、英文都能打；词库、手写、语音、拍照识字和实时字幕都在手机上运行，不联网也能全部使用。以 GNU GPLv3 开源，致谢与许可见下方。	An Android keyboard developed by Cyletix. Type pinyin, 9-key, Shuangpin, Wubi, Cangjie, Zhuyin, Japanese and English; dictionaries, handwriting, voice, photo text recognition and live captions all run on the phone and work fully offline. Open source under GNU GPLv3; credits and licenses below.
-版本 {0} ({1})	Version {0} ({1})
-构建: {0}	Build: {0}
+第{0}版·版本{1} ({2})	Edition {0} · Version {1} ({2})
+基于CyIME {0}·构建{1}	Based on CyIME {0} · Build {1}
 查看最新版本	Check for the latest version
 Cyletix · 维护与开发	Cyletix · Maintainer & developer
 CyIME 源代码	CyIME source code
@@ -1499,7 +1499,7 @@ CyIME(由 Cyletix 维护开发)	CyIME (maintained and developed by Cyletix)
 等 Wi-Fi	Wait for Wi-Fi
 CyIME {0} 可以更新	CyIME {0} is available
 现在是 {0}，点这里到「关于」下载安装	You have {0}. Tap here to download and install it from “About”
-已更新到 CyIME {0}	Updated to CyIME {0}
+已更新到离线输入法 {0}	Updated to Offline IME {0}
 点这里看这一版改了什么	Tap here to see what changed in this version
 不再提示这一版	Don't remind me about this version
 完整版	Full
@@ -1537,7 +1537,7 @@ CyIME {0} 可以更新	CyIME {0} is available
 包含剪贴板历史	Include clipboard history
 没固定的剪贴板记录也备份	Also back up unpinned clipboard records
 操作	Actions
-CyIME备份-{0}.zip	=
+离线输入法-备份-{0}.zip	=
 导出备份	Export backup
 备份已导出	Backup exported
 (含个人词库与学习数据)	 (with personal dictionary and learning data)
@@ -1562,7 +1562,7 @@ CyIME备份-{0}.zip	=
 搜狗、QQ 输入法导出的「词 拼音」文本一般可以直接导入。	“word pinyin” text exported from Sogou or QQ input usually imports directly.
 你好 ni hao\nnihao 你好\n'shang'hai 上海\n计算机\tji suan ji\t100\nTeam Spirit	=
 Rime 词典(.dict.yaml)	Rime dictionary (.dict.yaml)
-CyIME 自己的格式，拼音按字用空格隔开：	CyIME's own format, with pinyin separated by spaces per character:
+离线输入法自己的格式，拼音按字用空格隔开：	Offline IME's own format, with pinyin separated by spaces per character:
 {"format": "cyime.dictionary.v1", "name": "我的词库",\n "language": "zh", "scheme": "pinyin",\n	=
  "language": "zh", "scheme": "pinyin",\n "entries": [{"word": "你好", "code": "ni hao"}]}	=
  "entries": [{"word": "你好", "code": "ni hao"}]}	=
@@ -2201,8 +2201,8 @@ Ctrl(左下角 !@# 键)	Ctrl (the !@# key at bottom left)
 调整尺寸	Resize
 编辑排列	Edit order
 显示键盘	Show keyboard
-选择 CyIME	Select CyIME
-启用 CyIME	Enable CyIME
+选择离线输入法	Select Offline IME
+启用离线输入法	Enable Offline IME
 打「加号」「问号」「括号」这类符号名时，在词后面多出对应的符号(+、？、（）)，词本身的位置不变。	When you type symbol names like “加号” “问号” “括号”, the matching symbol (+, ？, （）) is added after the word, without moving the word itself.
 加号	=
 打 xita、pi、alpha 这类字母名时，第 3 个候选给出希腊字母(θ、π、α)，前两个词不变。	When you type letter names like xita, pi, alpha, the 3rd candidate gives the Greek letter (θ, π, α); the first two words stay.
@@ -2263,7 +2263,7 @@ settings-fold:语言键切换方式	=
 点击下方按钮一键减速	Tap the button below to slow it down
 点了 {0} 下，什么都不会发生	Tapped {0} times; nothing will happen
 今日已有 9999 人领取！！！机不可失！！！	9,999 people claimed today!!! Don't miss out!!!
-彩蛋：这是画出来的假广告。CyIME 没有广告，这一页不联网、不收集任何东西。在「关于 CyIME」里可以关掉。	Easter egg: this is a drawn fake ad. CyIME has no ads; this page doesn't go online or collect anything. You can turn it off in “About CyIME”.
+彩蛋：这是画出来的假广告。离线输入法没有广告，这一页不联网、不收集任何东西。在「关于离线输入法」里可以关掉。	Easter egg: this is a drawn fake ad. Offline IME has no ads; this page doesn't go online or collect anything. You can turn it off in “About Offline IME”.
 跳过 {0}	Skip {0}
 ★★★ 系统紧急通知 ★★★	★★★ URGENT SYSTEM NOTICE ★★★
 恭喜您中奖了!!	Congratulations, you won!!
@@ -2900,7 +2900,7 @@ CommentDisplayCard - 显示注释	=
 主题与外观	Theme & appearance
 其他设置	Other settings
 配置选择	Setup choices
-关于 CyIME	About CyIME
+关于离线输入法	About Offline IME
 数字键盘左栏符号	Number pad left column symbols
 拖到候选选词的距离	Distance to drag onto candidates
 滑动触发距离	Swipe trigger distance
@@ -2951,7 +2951,7 @@ CommentDisplayCard - 显示注释	=
 验证码自动获取	Get verification codes automatically
 通知读取权限	Notification access
 已允许读取通知，只提取验证码，不保存通知内容；点这里可到系统设置里关闭	Notification access is on; only codes are extracted and contents aren't saved. Tap to turn it off in system settings
-点这里打开系统设置，允许 CyIME 读取通知，才能从短信通知里提取验证码	Tap to open system settings and allow CyIME to read notifications so codes can be extracted from SMS notifications
+点这里打开系统设置，允许离线输入法读取通知，才能从短信通知里提取验证码	Tap to open system settings and allow Offline IME to read notifications so codes can be extracted from SMS notifications
 开启后还没从通知或短信里读到过验证码。	No verification code has been read from notifications or SMS since enabling.
 验证码发到其他设备	Send verification codes to other devices
 剪贴板数量上限	Clipboard item limit
@@ -3218,7 +3218,7 @@ CPU 实测 	CPU benchmark
 设置向导	Setup wizard
 按顺序完成下面三项，即可开始输入。	Complete the three steps below in order to start typing.
 待启用	To enable
-在系统输入法列表中打开 CyIME，返回后会自动检查。	Turn on CyIME in the system keyboard list; it's checked automatically when you come back.
+在系统输入法列表中打开离线输入法，返回后会自动检查。	Turn on Offline IME in the system keyboard list; it's checked automatically when you come back.
 去系统设置启用	Enable in system settings
 准备输入方案	Prepare input schemes
 准备中	Preparing
@@ -3246,28 +3246,28 @@ CPU 实测 	CPU benchmark
 最近的日志：	Recent log:
 可以这样做：	What you can do:
 导出日志	Export log
-别切到别的应用，留在这一页等：切到后台时系统可能会暂停 CyIME，准备就停在那里。	Stay on this page instead of switching apps: the system may pause CyIME in the background and preparation stops there.
+别切到别的应用，留在这一页等：切到后台时系统可能会暂停离线输入法，准备就停在那里。	Stay on this page instead of switching apps: the system may pause Offline IME in the background and preparation stops there.
 看看手机剩余空间：少于 300 MB 时词库可能写不下，复制、编译都会停住，先清理空间。	Check free storage: with less than 300 MB the dictionaries may not fit and copying or compiling stops. Free up space first.
-小米 / 红米（HyperOS、MIUI）：在系统设置 › 应用 › CyIME › 省电策略里选「无限制」，并允许自启动。	Xiaomi / Redmi (HyperOS, MIUI): in Settings › Apps › CyIME › Battery saver choose "No restrictions" and allow autostart.
-在系统设置 › 应用 › CyIME 里把电池 / 耗电管理设为「允许后台运行」或「不限制」。	In Settings › Apps › CyIME set battery management to "Allow background activity" or "Unrestricted".
-在系统设置 › 应用 › CyIME › 电池里选「不限制」。	In Settings › Apps › CyIME › Battery choose "Unrestricted".
-然后点下面的「重新开始准备」：CyIME 会关掉重开再接着准备，已经编好的词库一般不用重编。	Then tap "Restart preparation" below: CyIME closes, reopens and carries on; dictionaries already built usually aren't rebuilt.
+小米 / 红米（HyperOS、MIUI）：在系统设置 › 应用 › 离线输入法 › 省电策略里选「无限制」，并允许自启动。	Xiaomi / Redmi (HyperOS, MIUI): in Settings › Apps › Offline IME › Battery saver choose "No restrictions" and allow autostart.
+在系统设置 › 应用 › 离线输入法里把电池 / 耗电管理设为「允许后台运行」或「不限制」。	In Settings › Apps › Offline IME set battery management to "Allow background activity" or "Unrestricted".
+在系统设置 › 应用 › 离线输入法 › 电池里选「不限制」。	In Settings › Apps › Offline IME › Battery choose "Unrestricted".
+然后点下面的「重新开始准备」：离线输入法会关掉重开再接着准备，已经编好的词库一般不用重编。	Then tap "Restart preparation" below: Offline IME closes, reopens and carries on; dictionaries already built usually aren't rebuilt.
 重新开始准备	Restart preparation
 还是不动，点「导出日志」发给我们，日志里有停在哪一步。	If it still doesn't move, tap "Export log" and send it to us; the log shows which step it stopped at.
 重试准备	Retry preparation
 用全拼、双拼还是五笔，26 键、14 键还是九键，完成后下一页会问你。	Full pinyin, Shuangpin or Wubi, QWERTY, 14-key or 9-key: the next page asks once this is done.
 选择其他方案(可选)	Choose other schemes (optional)
-切换到 CyIME	Switch to CyIME
+切换到离线输入法	Switch to Offline IME
 已切换	Switched
 待切换	To switch
-启用并准备完成后，在输入法选择器中选中 CyIME。	Once enabled and prepared, choose CyIME in the keyboard picker.
-去系统设置选择 CyIME	Choose CyIME in system settings
+启用并准备完成后，在输入法选择器中选中离线输入法。	Once enabled and prepared, choose Offline IME in the keyboard picker.
+去系统设置选择离线输入法	Choose Offline IME in system settings
 仍用输入法选择框	Use the keyboard picker anyway
 ✓ 设置成功，可以开始输入了	✓ All set; you can start typing
 开始使用	Get started
 完成三项后即可开始使用	Start once all three steps are done
-vivo / iQOO(OriginOS)的输入法选择框可能是空的。请点下面按钮打开系统输入法设置，在「默认输入法」(或「当前输入法」)里选 CyIME；如果打开的页面里没有，就进	On vivo / iQOO (OriginOS) the keyboard picker may be empty. Tap the button below to open the system keyboard settings and choose CyIME under “Default keyboard” (or “Current keyboard”); if it's not on that page, go to
-在「默认输入法」(或「当前输入法」)里选 CyIME；如果打开的页面里没有，就进「设置 → 系统管理(或更多设置)→ 语言与输入法 → 默认输入法」，也可以在设置顶部搜索「默认输入法」。	choose CyIME under “Default keyboard” (or “Current keyboard”); if it's not on that page, go to “Settings → System management (or More settings) → Languages & input → Default keyboard”, or search “Default keyboard” at the top of settings.
+vivo / iQOO(OriginOS)的输入法选择框可能是空的。请点下面按钮打开系统输入法设置，在「默认输入法」(或「当前输入法」)里选离线输入法；如果打开的页面里没有，就进	On vivo / iQOO (OriginOS) the keyboard picker may be empty. Tap the button below to open the system keyboard settings and choose Offline IME under “Default keyboard” (or “Current keyboard”); if it's not on that page, go to
+在「默认输入法」(或「当前输入法」)里选离线输入法；如果打开的页面里没有，就进「设置 → 系统管理(或更多设置)→ 语言与输入法 → 默认输入法」，也可以在设置顶部搜索「默认输入法」。	choose Offline IME under “Default keyboard” (or “Current keyboard”); if it's not on that page, go to “Settings → System management (or More settings) → Languages & input → Default keyboard”, or search “Default keyboard” at the top of settings.
 「设置 → 系统管理(或更多设置)→ 语言与输入法 → 默认输入法」，也可以在设置顶部搜索「默认输入法」。	“Settings → System management (or More settings) → Languages & input → Default keyboard”, or search “Default keyboard” at the top of settings.
 加一格	Add a slot
 第 {0} 格	Slot {0}
@@ -3288,7 +3288,7 @@ vivo / iQOO(OriginOS)的输入法选择框可能是空的。请点下面按钮�
 本机学习：{0} 种组合 · 累计 {1} 次	Learned on this device: {0} combinations · {1} times total
 词组搭配：{0} 种	Word combinations: {0}
 个人语料方案：{0} 条联想	Personal corpus scheme: {0} predictions
-请在系统设置中重新勾选 CyIME	Please re-enable CyIME in system settings
+请在系统设置中重新勾选离线输入法	Please re-enable Offline IME in system settings
 导出文件	Export file
 导入学习文件	Import learning file
 导入学习文件或文字	Import learning file or text
@@ -3381,9 +3381,9 @@ API 密钥	API key
 {0} 篇	{0}
 {0} 小时 {1} 分钟	{0} h {1} min
 关闭后停止计数，已有数据保留	When off, counting stops and existing data is kept
-仅含统计数字，不含输入内容 · CyIME {0}	Statistics only, no typed content · CyIME {0}
+仅含统计数字，不含输入内容 · 离线输入法 {0}	Statistics only, no typed content · Offline IME {0}
 分享打字速度	Share typing speed
-我的 CyIME 打字速度	My CyIME typing speed
+我的离线输入法打字速度	My Offline IME typing speed
 {0} · 各输入方式累计	{0} · totals by input method
 暂无数据	No data yet
 需先打开「验证码自动获取」	Turn on “Get verification codes automatically” first
@@ -3431,7 +3431,7 @@ API 密钥	API key
 下载更新失败：{0}	Update download failed: {0}
 从 {0} 下载失败：{1}	Download from {0} failed: {1}
 下载的安装包打不开，请重新下载	The downloaded installer can't be opened; please download again
-下载的文件不是 CyIME 安装包	The downloaded file isn't a CyIME installer
+下载的文件不是离线输入法安装包	The downloaded file isn't a Offline IME installer
 下载的安装包不比现在装的新，不用更新	The downloaded installer isn't newer than the installed one; no update needed
 安装包的签名和现在装的不一样，不能覆盖安装	The installer's signature differs from the installed app, so it can't install over it
 找不到系统安装程序	System installer not found
@@ -3454,7 +3454,7 @@ GitHub 暂时限制了查询次数，过一会儿再试	GitHub is temporarily li
 ，跳过 {0} 行（单字或没有拼音）	, {0} lines skipped (single characters or no pinyin)
 已导入「{0}」{1} 个词{2}，点「应用更改」后生效	Imported “{0}” with {1} words{2}; tap “Apply changes” to use it
 已导入「{0}」{1} 个词{2}，其中 {3} 个笔画编码的词只给笔画输入用，点「应用更改」后生效	Imported “{0}” with {1} words{2}; {3} of them have stroke codes and are for stroke input only. Tap “Apply changes” to use it
-CyIME 日志 - {0}	CyIME log - {0}
+离线输入法日志 - {0}	Offline IME log - {0}
 分享失败: {0}	Sharing failed: {0}
 已安装，重新启动输入法后生效	Installed; takes effect after restarting the keyboard
 模型下载完成	Model downloaded
@@ -3467,7 +3467,7 @@ CyIME 日志 - {0}	CyIME log - {0}
 安装失败：{0}	Install failed: {0}
 安装失败：未知错误	Install failed: unknown error
 内置方案不可删除	Built-in schemes can't be deleted
-CyIME 内置资源	CyIME built-in resources
+离线输入法内置资源	Offline IME built-in resources
 未获取到方案（来源：{0}），请检查网络后刷新	No schemes received (source: {0}); check your network and refresh
 未获取到方案（来源：{0}）	No schemes received (source: {0})
 刷新未获取到方案，已保留当前列表	Refresh got no schemes; the current list is kept
@@ -3549,7 +3549,7 @@ QQ 输入法 › 词库 › 导入	QQ input › Dictionary › Import
 百度手机版	Baidu (mobile)
 百度输入法手机版 › 词库 › 导入	Baidu input for mobile › Dictionary › Import
 Gboard › 词典 › 个人词典 › 导入	Gboard › Dictionary › Personal dictionary › Import
-\# CyIME 导出的词库\n---\nname: cyime_export\nversion: "1"\nsort: by_weight\n...\n	=
+\# 离线输入法导出的词库\n---\nname: cyime_export\nversion: "1"\nsort: by_weight\n...\n	=
 词库文件不见了，请重新导入	The dictionary file is missing; import it again
 微软拼音词库超过 32 MB，请拆分后导入	The Microsoft Pinyin dictionary is larger than 32 MB; split it before importing
 {0}{1}\nschema:\n  schema_id: {2}\n  name: 双拼停顿纠错索引\n  version: '1'\ntranslator:\n  dictionary: rime_ice\n  prism: {3}\n  enable_user_dict: false\n  enable_correction: true\n	=
@@ -3654,7 +3654,7 @@ Gboard 个人词典(.zip)	Gboard personal dictionary (.zip)
 {0} · 耗时增幅估计 {1} · 需下载	{0} · Est. latency increase {1} · Download needed
 {0} · 耗时增幅估计 {1} · 应用后生效	{0} · Est. latency increase {1} · Takes effect after applying
 {0} · 耗时增幅估计 {1}	{0} · Est. latency increase {1}
-CyIME词库-{0}-{1}.{2}	=
+离线输入法-词库-{0}-{1}.{2}	=
 正在上传…	Uploading…
 上传（{0}）	Upload ({0})
 勾选愿意贡献的内容，用于改进整句候选和联想。上传至魔搭时只发送勾选行中显示的数据，并附随机贡献编号。	Tick what you're willing to contribute to improve sentence candidates and prediction. Uploads to ModelScope send only the data shown in ticked rows, with a random contribution ID.
@@ -4267,9 +4267,9 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 现在选的语音模型不支持{0}，换一个支持的模型。点这里去设置	The selected voice model doesn't support {0}; choose one that does. Tap here for settings
 语音模型加载出错（{0}），文件可能坏了，删掉重新下载这个模型。点这里去设置	The voice model failed to load ({0}); its files may be damaged. Delete and download it again. Tap here for settings
 语音模型加载出错，文件可能坏了，删掉重新下载这个模型。点这里去设置	The voice model failed to load; its files may be damaged. Delete and download it again. Tap here for settings
-语音识别运行库加载不了（{0}），请重新安装 CyIME 再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded ({0}). Reinstall CyIME and try again; if it still fails, tell us your phone model
-语音识别运行库加载不了，请重新安装 CyIME 再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded. Reinstall CyIME and try again; if it still fails, tell us your phone model
-语音服务没能启动：系统可能拦了 CyIME 在后台启动，请在手机设置里允许 CyIME 自启动、后台运行后再试	The voice service couldn't start: the system may be blocking CyIME from starting in the background. Allow CyIME to auto-start and run in the background, then try again
+语音识别运行库加载不了（{0}），请重新安装离线输入法再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded ({0}). Reinstall Offline IME and try again; if it still fails, tell us your phone model
+语音识别运行库加载不了，请重新安装离线输入法再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded. Reinstall Offline IME and try again; if it still fails, tell us your phone model
+语音服务没能启动：系统可能拦了离线输入法在后台启动，请在手机设置里允许离线输入法自启动、后台运行后再试	The voice service couldn't start: the system may be blocking Offline IME from starting in the background. Allow Offline IME to auto-start and run in the background, then try again
 语音进程加载模型时退出了：可能内存不够，关掉几个应用再试；还不行就删掉重新下载语音模型。点这里去设置	The voice process quit while loading the model, possibly from low memory. Close some apps and try again; if it still fails, delete and re-download the voice model. Tap here for settings
 本地语音已关闭，又没有能用的在线语音。点这里去设置	Local voice is off and no online voice is available. Tap here for settings
 语音没能准备好：本地语音模型还没下载好，或在线语音没配置。点这里去设置	Voice isn't ready: the local voice model isn't downloaded yet, or online voice isn't set up. Tap here for settings
@@ -4477,7 +4477,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 输入法目录里有一份认不出版本的 {0}，点获取可以替换	The keyboard folder has a {0} of unknown version. Tap Get to replace it
 替换同名文件	Replace file
 输入法目录里已有一份 {0}，认不出是哪一版（可能是自己放进去的，或从别处拷来的）。替换会删掉它，换成下载的「{1}」。	The keyboard folder already has a {0} of unknown version (maybe you put it there or copied it from elsewhere). Replacing deletes it and installs the downloaded “{1}”.
-删除 {0}？它不是 CyIME 认得的版本，删除后不能恢复。	Delete {0}? It isn't a version CyIME recognizes. This can't be undone.
+删除 {0}？它不是离线输入法认得的版本，删除后不能恢复。	Delete {0}? It isn't a version Offline IME recognizes. This can't be undone.
 认不出版本	Unknown version
 和「{0}」同名，挡着它安装	Same name as “{0}”, blocking its install
 耗电 ≈0	Battery ≈0
@@ -4610,7 +4610,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 {0} 已发布，点击查看发布页	{0} released. Tap to view the release page
 {0} 暂无适用于此设备的安装包，点击查看发布页	No compatible package for {0}. Tap to view the release page
 {0}，点击重试	{0}. Tap to retry
-请允许 CyIME 安装应用，然后重新点击「检查更新」	Allow CyIME to install apps, then tap Check for updates again
+请允许离线输入法安装应用，然后重新点击「检查更新」	Allow Offline IME to install apps, then tap Check for updates again
 当前版本 {0}，另有 {1} 个历史版本。按发布时间倒序排列，点击版本号可展开详情。	Current version {0}. Tap any of the {1} intermediate releases, newest first, for details.
 当前版本 {0}，以下为本次更新内容	Current version {0}. Changes in this release
 当前版本 {0}，最新版本 {1}	Current version {0}, latest version {1}
@@ -4722,7 +4722,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 在另一台设备的剪贴板同步页点击「扫码连接」并扫描二维码。两台设备需连接同一 Wi-Fi。	On the other device, tap Scan to connect in Clipboard sync and scan the code. Both devices must use the same Wi-Fi.
 选择声母或韵母，再点击要分配的按键。	Select an initial or final, then tap the key to assign.
 删除此双拼方案？	Delete this double pinyin scheme?
-部分设备无法读取启用状态。若已在系统设置中启用 CyIME 且可正常输入，可跳过此步骤。	Some devices cannot report keyboard status. If CyIME is enabled and working, skip this step.
+部分设备无法读取启用状态。若已在系统设置中启用离线输入法且可正常输入，可跳过此步骤。	Some devices cannot report keyboard status. If Offline IME is enabled and working, skip this step.
 前往发布页查看	View release page
 仅连接指定的接口地址	Connect only to the specified endpoint
 请先在「WebDAV 同步与备份」中填写网盘地址、账号和应用密码，无需重复填写。	Enter the server address, account and app password once under WebDAV sync and backup.
@@ -4760,7 +4760,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 语音引擎启动失败。请重试，若问题仍然存在，请检查语音模型是否下载完整。{0}	Speech engine failed to start. Try again or check the model download in speech settings. {0}
 服务器已断开连接	Server disconnected
 请先停用此词库并应用更改，然后再删除	Disable this dictionary and apply changes before deleting it
-此文件不是有效的 CyIME 备份	This file is not a valid CyIME backup
+此文件不是有效的离线输入法备份	This file is not a valid Offline IME backup
 无权访问此文件夹（HTTP 403）	Access denied to this folder (HTTP 403)
 找不到指定地址，请检查服务器地址（HTTP 404）	Address not found. Check the server address (HTTP 404)
 服务器不支持此操作，请确认所填地址为 WebDAV 地址（HTTP 405）	Operation unsupported. Check the WebDAV address (HTTP 405)
@@ -4769,7 +4769,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 方案尚未生效，请稍后重试。若问题仍然存在，请在「已安装的方案」中点击「重新部署(修复)」	Scheme not yet active. Try again later or use Redeploy (repair) under Installed schemes
 无法切换到「{0}」：{1}	Cannot switch to “{0}”: {1}
 仅删除此布局，保留词库和学习记录。若正在使用此布局，将切换至中文 26 键。	Delete only this layout and keep dictionaries and learning history. If in use, switch to Chinese 26-key.
-当前安装包未经官方签名，可能已被修改。输入法可读取输入内容，请卸载此版本并从官方下载页重新安装 CyIME。	This package lacks the official signature and may have been modified. An input method can read what you type. Uninstall this version and reinstall CyIME from the official download page.
+当前安装包的签名与发布记录不一致，可能已被修改。输入法可读取输入内容，请确认这个离线输入法安装包的来源可靠后再继续使用。	This package lacks the official signature and may have been modified. An input method can read what you type. Uninstall this version and reinstall Offline IME from the official download page.
 浅色角标在键盘上隐藏，仍可输入对应符号。	Faded corner labels are hidden but their symbols remain available.
 全拼和双拼支持中英文整句输入。关闭后，仅保留中文中常用的英文词，如 ok、bug、B站。	Enter Chinese and English together in full or double pinyin. When off, only common English terms such as ok, bug and B站 are offered.
 14 键支持中英文整句输入，九键不支持。关闭后，九键和 14 键仅保留中文中常用的英文词，如 ok、bug、B站。	Mixed sentences are supported on 14 keys but not nine keys. When off, both layouts offer only common English terms such as ok, bug and B站.
@@ -4973,7 +4973,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 已导出跨端备份	Cross-device backup exported
 未全部合并，已导入的内容会保留。{0}	Partial merge. Imported items were kept. {0}
 请检查文件后重试	Check the file and try again
-请选择 CyIME 跨端 JSON 备份	Select a CyIME cross-device JSON backup
+请选择离线输入法跨端 JSON 备份	Select a Offline IME cross-device JSON backup
 正在导出选词记录…	Exporting Rime selections…
 正在合并选词记录…	Merging Rime selections…
 请先结束当前输入，等待词库准备完成后再操作	Finish composing and wait for dictionaries to be ready.
@@ -4997,7 +4997,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 将覆盖当前的自定义按键符号、滑动动作、符号栏及符号预设。词库、主题和其他设置不会改变。	This replaces your current custom key symbols, swipe actions, symbol bars and symbol presets. Dictionaries, themes and other settings stay unchanged.
 自定义按键备份已导出	Custom key backup exported
 自定义按键已恢复	Custom keys restored
-不是 CyIME 自定义按键备份	Not a CyIME custom key backup
+不是离线输入法自定义按键备份	Not a Offline IME custom key backup
 不支持此按键备份版本	Unsupported custom key backup version
 存在不匹配的自建布局，请先恢复对应手机备份	Custom layout mismatch. Restore the matching phone backup first.
 这个方案没有对应的合并键规则	This scheme has no matching merged-key rules
@@ -5107,7 +5107,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 权重 {0}	Weight {0}
 导入「{0}」	Imported “{0}”
 开启后还没收到过新短信。	No new SMS received since this was turned on.
-收到验证码后这里没有变化：请确认已允许 CyIME 读取通知，并把短信应用的通知设为显示完整内容（不要隐藏敏感内容）；通知里只显示「验证码已隐藏」时提取不到。	If this line stays the same after a code arrives, make sure CyIME may read notifications and the Messages app shows full notification content (not hidden sensitive content); a notification that only says the code is hidden can't be read.
+收到验证码后这里没有变化：请确认已允许离线输入法读取通知，并把短信应用的通知设为显示完整内容（不要隐藏敏感内容）；通知里只显示「验证码已隐藏」时提取不到。	If this line stays the same after a code arrives, make sure Offline IME may read notifications and the Messages app shows full notification content (not hidden sensitive content); a notification that only says the code is hidden can't be read.
 最近收到验证码消息：{0}，认出了验证码	Last verification message: {0}, code recognized
 最近收到验证码消息：{0}，里面没认出验证码	Last verification message: {0}, no code recognized
 最近认出验证码：{0}	Last code recognized: {0}
@@ -5237,7 +5237,7 @@ Cyletix 维护开发的开源输入法。支持全拼、双拼、九键、十四
 GNU GPLv3 及第三方开源组件许可清单	GNU GPLv3 and third-party open-source component licenses
 上游项目、词库方案与社区贡献致谢	Credits to upstream projects, dictionary schemes, and contributors
 趣味彩蛋，默认关闭；开启后启动设置页展示模拟开屏	Easter egg (off by default); shows a mock splash screen when opening Settings
-CyIME 隐私策略	CyIME Privacy Policy
+离线输入法隐私策略	Offline IME Privacy Policy
 本地处理与存储	On-device processing & storage
 可选联网服务	Optional online services
 剪贴板与跨设备同步	Clipboard & cross-device sync
@@ -5515,7 +5515,7 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 显示样式	Display style
 未分人时连贯显示，点分人自动开启	Continuous when off; selecting others enables separation
 切到其他应用仍浮在屏幕上，拖动可记位置	Stays floating over other apps; drag to set position
-需在系统无障碍里打开“CyIME 通话字幕”，通话也可用	Enable "CyIME Call Captions" in Accessibility (works for calls too)
+需在系统无障碍里打开“离线输入法通话字幕”，通话也可用	Enable "Offline IME Call Captions" in Accessibility (works for calls too)
 保存和分享	Save & share
 退出字幕	Exit captions
 
@@ -5584,9 +5584,13 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 这个包是以前导入的，当时没有存下它自带的标点表。重新安装一次，包里的方案就用它自己的标点；碰到你改过的配置会先问你。	This package was imported before CyIME kept a package's own punctuation table. Reinstall it once and its schemes will use their own punctuation; you'll be asked first if it touches settings you changed.
 重新安装	Reinstall
 不再提示	Don't remind me
-包里 default.yaml 自带的标点表没有用上（{0}），包里方案的标点照 CyIME 的	The punctuation table in the package's default.yaml wasn't used ({0}); its schemes use CyIME's punctuation
+包里 default.yaml 自带的标点表没有用上（{0}），包里方案的标点照离线输入法的	The punctuation table in the package's default.yaml wasn't used ({0}); its schemes use Offline IME's punctuation
 标点表超过 64 KB	the table is larger than 64 KB
 标点表引用了别的配置	the table references other configuration
 标点表读不出来	the table can't be read
 标点表里没有 half_shape / full_shape	the table has no half_shape or full_shape
 {0} 的标点表	{0}'s punctuation table
+离线输入法	Offline IME
+安装包签名不一致	Installer signature mismatch
+离线输入法 {0}	Offline IME {0}
+\# 离线输入法 剪贴板	=

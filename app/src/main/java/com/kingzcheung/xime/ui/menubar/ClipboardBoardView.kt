@@ -281,8 +281,8 @@ internal fun ConnectedClipboardBoard(
                 groupId != null)
         },
         onOpenSettings = {
-            context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
-                com.kingzcheung.xime.ui.settings.SettingsRoutes.ClipboardPanel))
+            com.kingzcheung.xime.service.openSettingsFromKeyboard(context,
+                com.kingzcheung.xime.ui.settings.SettingsRoutes.ClipboardPanel)
         },
         onFormOpen = { tab, adding ->
             groupStore.setReturnTab(tab.key)
@@ -367,6 +367,14 @@ internal fun clipboardCardAccessibilityLabel(card: ClipboardCard, favorite: Bool
 }
 
 internal const val CLIPBOARD_A11Y_LABEL_CHARS = 120
+
+/**
+ * 分类标签摸到时念的话（第三十一版审计）：当前分类念「全部，已选中」，只念一遍。
+ * 只写进 contentDescription、不再同时设 selected 语义属性——两者都给时读屏把「已选中」念两遍；
+ * 留标签这一份，天坦/TalkBack 都保证听得到已选中。
+ */
+internal fun clipboardCategoryAccessibilityLabel(label: String, isSelected: Boolean): String =
+    if (isSelected) "$label，已选中" else label
 
 /**
  * 双击粘贴后朗读的话（第二十七版规格）：短内容念内容，长内容念「已粘贴X字」，
@@ -1130,10 +1138,10 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
     Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(6.dp))
         .background(if (isSelected) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else Color.Transparent)
         // 摸到念标签名，当前选中念「已选中」；双击走同一节点的可点动作切换（天坦读屏无障碍动作）。
-        // 只留 contentDescription 一份：不设含标签名的 onClickLabel、子 Text 清语义，防念两遍。
+        // 只留 contentDescription 一份（见 clipboardCategoryAccessibilityLabel）：不设 selected 属性、
+        // 不设含标签名的 onClickLabel、子 Text 清语义，防「已选中」和标签名念两遍。
         .semantics(mergeDescendants = true) {
-            contentDescription = if (isSelected) "$label，已选中" else label
-            selected = isSelected
+            contentDescription = clipboardCategoryAccessibilityLabel(label, isSelected)
         }
         .clickable(role = Role.Tab) { feedback?.invoke(); onClick() }
         .padding(horizontal = 6.dp, vertical = PanelCategoryVerticalPadding), contentAlignment = Alignment.Center) {

@@ -102,7 +102,7 @@ object LanguageFeatures {
         LanguageException(LanguageFeature.TYPO_BY_KEY_DISTANCE, "日语", LayoutExceptionKind.NOT_YET,
             "要改 azooKey 库（Swift），PC 和云端都没有 Swift 6.2 安卓工具链；azooKey 自带的罗马字纠错是写死的 10 组，不按键距，不用") { t -> t.route == CandidateRoute.ENGINE && t.language == InputLanguage.JAPANESE },
         LanguageException(LanguageFeature.CONTEXT_RANK, "日语", LayoutExceptionKind.NOT_YET,
-            "azooKey 的上文只给 Zenzai 神经模型用，CyIME 不带 Zenzai") { t -> t.route == CandidateRoute.ENGINE && t.language == InputLanguage.JAPANESE },
+            "azooKey 的上文只给 Zenzai 神经模型用，离线输入法不带 Zenzai") { t -> t.route == CandidateRoute.ENGINE && t.language == InputLanguage.JAPANESE },
         LanguageException(LanguageFeature.NEXT_WORD, "日语", LayoutExceptionKind.NOT_YET,
             "日语没有前后词表；azooKey 的确定后预测要改库（Swift 工具链，同上）") { t -> t.route == CandidateRoute.ENGINE && t.language == InputLanguage.JAPANESE },
     )

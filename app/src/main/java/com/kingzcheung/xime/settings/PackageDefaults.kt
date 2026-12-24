@@ -59,11 +59,11 @@ object PackageDefaults {
         if (REFERENCE.containsMatchIn(section)) return null to "标点表引用了别的配置"
         val table = punctuatorOf(section) ?: return null to "标点表读不出来"
         if (SHAPES.none { table.child(it) is YamlMap }) return null to "标点表里没有 half_shape / full_shape"
-        return ("# CyIME 从方案包的 default.yaml 抽出的标点表，只给这个包的方案用；随包卸载。\n" + section.trimEnd() + "\n") to null
+        return ("# 离线输入法从方案包的 default.yaml 抽出的标点表，只给这个包的方案用；随包卸载。\n" + section.trimEnd() + "\n") to null
     }
 
     /** 导入结果里的一句：包自带的标点表没用上、为什么、现在用的是什么。 */
-    fun rejectNote(reason: String): String = "包里 default.yaml 自带的标点表没有用上（$reason），包里方案的标点照 CyIME 的"
+    fun rejectNote(reason: String): String = "包里 default.yaml 自带的标点表没有用上（$reason），包里方案的标点照离线输入法的"
 
     /** 本轮要写的一个方案：它的标点表改从包 [packageId] 的哪份文件（Rime 名字 [configId]）读，文件内容 [text]。 */
     internal class Source(val packageId: String, val configId: String, val text: String)

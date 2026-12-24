@@ -1358,7 +1358,7 @@ fun KeyboardView(
                             when (reason) {
                                 "no-permission" -> {
                                     quickView.announceForAccessibility(
-                                        "没有通知读取权限，正在打开系统设置，请找到 CyIME 验证码通知读取并打开允许开关")
+                                        "没有通知读取权限，正在打开系统设置，请找到离线输入法验证码通知读取并打开允许开关")
                                     com.kingzcheung.xime.clipboard.VerificationCodeNotificationAccess
                                         .openSettings(quickContext)
                                 }
@@ -4344,8 +4344,8 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
         Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
             modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
                 .then(if (opensSettings) Modifier.clickable {
-                    keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
-                        com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
+                    com.kingzcheung.xime.service.openSettingsFromKeyboard(keyboardContext,
+                        com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText)
                 } else Modifier)
                 .clearAndSetSemantics {
                     contentDescription = if (opensSettings) "$notice。双击打开语音转文本设置，下载语音模型" else notice

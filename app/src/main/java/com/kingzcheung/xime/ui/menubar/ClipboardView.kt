@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
 import com.kingzcheung.xime.clipboard.ClipboardItem
+import com.kingzcheung.xime.ui.common.compactMenuRowAccessibilityLabel
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import kotlin.math.max
 
@@ -274,14 +275,17 @@ internal fun LongPressMenuOverlay(
                     menuItems.forEachIndexed { index, entry ->
                         if (index > 0 || title != null) HorizontalDivider(Modifier.padding(horizontal = 12.dp),
                             color = cardText.copy(alpha = .10f))
-                        val tint = entry.tint ?: cardText
+                        // 禁用行明眼人看灰字、读屏听标签里的「已停用」（第三十一版审计）。
+                        val tint = (entry.tint ?: cardText).let { if (entry.enabled) it else it.copy(alpha = it.alpha * .38f) }
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .then(entry.tag?.let { Modifier.testTag(it) } ?: Modifier)
                             .background(if (index == focusedIndex) cardText.copy(alpha = .12f) else Color.Transparent)
-                            // 整行一个无障碍节点：摸到念菜单名（如删除），双击执行；不和条目双击粘贴冲突。
+                            // 整行一个无障碍节点：摸到念菜单名（如删除，禁用带「已停用」），双击执行；不和条目双击粘贴冲突。
                             // 只留 contentDescription 一份：不设同名 onClickLabel、子 Text 清语义，
                             // 否则合并后读屏把菜单名念两遍（带 onClickLabel 是三遍）。
-                            .semantics(mergeDescendants = true) { contentDescription = entry.label }
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled)
+                            }
                             .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button) {
                                 onDismiss(); entry.onClick()
                             }

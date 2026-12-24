@@ -93,7 +93,7 @@ object DictionaryExport {
 
     private fun utf16(text: String): ByteArray = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)
 
-    private fun rimeHeader() = "# CyIME 导出的词库\n---\nname: cyime_export\nversion: \"1\"\nsort: by_weight\n...\n"
+    private fun rimeHeader() = "# 离线输入法导出的词库\n---\nname: cyime_export\nversion: \"1\"\nsort: by_weight\n...\n"
 
     /** cyime.dictionary.v1：手机「导入词库」和电脑版「词库管理 › 导入词库」都认。 */
     private fun json(name: String, rows: List<Triple<String, List<String>, Int>>): String = buildString {

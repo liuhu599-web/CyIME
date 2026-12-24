@@ -536,8 +536,8 @@ fun HandwritingKeyboardLayout(
             if (formulaShown) Surface(
                 onClick = {
                     if (!formulaAvailable) {
-                        context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
-                            "model_market_detail/${FormulaRecognizer.MODEL_ID}"))
+                        com.kingzcheung.xime.service.openSettingsFromKeyboard(context,
+                            "model_market_detail/${FormulaRecognizer.MODEL_ID}")
                         return@Surface
                     }
                     session.clear()

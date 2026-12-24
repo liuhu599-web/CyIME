@@ -34,7 +34,6 @@ import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 import com.kingzcheung.xime.ui.settings.InputExperiencePart
 import com.kingzcheung.xime.ui.settings.InputExperienceSettings
-import com.kingzcheung.xime.ui.settings.searchSettings
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
@@ -58,11 +57,11 @@ import kotlin.math.roundToInt
 class BlindTypingRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun searchableSwitchIsOptInAndKeepsExistingLabels() {
+    @Test fun switchIsOptInAndKeepsExistingLabels() {
         val app = rule.activity.application
         KeyboardThemes.initFromConfig(app)
         AppFonts.initialize(app)
-        assertEquals("盲打模式", searchSettings("盲打").first().title)
+        // 第三十一版删设置搜索框：不再断言搜「盲打」，开关本身在下面照常验。
         SettingsPreferences.getPrefsPublic(app).edit()
             .putBoolean(KeyboardInputPreferences.UPPERCASE_KEY_LABELS_KEY, true)
             .putFloat(KeyboardInputPreferences.CORNER_HINT_OPACITY_KEY, .6f).apply()

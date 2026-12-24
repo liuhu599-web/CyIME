@@ -40,11 +40,11 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     // 朗读提示行：开关/权限状态一变就写一句并以 liveRegion 念出来，读屏用户不用摸着找变化。
     var announcement by remember { mutableStateOf<String?>(null) }
     fun openNotificationAccess() {
-        val guide = "正在打开系统通知读取设置，请找到 CyIME 验证码通知读取，打开允许读取通知的开关，再返回这里。"
+        val guide = "正在打开系统通知读取设置，请找到离线输入法验证码通知读取，打开允许读取通知的开关，再返回这里。"
         announcement = guide
         view.announceForAccessibility(guide)
         if (!VerificationCodeNotificationAccess.openSettings(context)) {
-            val failed = "没能打开系统设置，请手动到系统设置里搜索通知读取，允许 CyIME 读取通知。"
+            val failed = "没能打开系统设置，请手动到系统设置里搜索通知读取，允许离线输入法读取通知。"
             announcement = failed
             view.announceForAccessibility(failed)
         }
@@ -93,11 +93,11 @@ internal fun verificationCodeReceiveStatus(enabled: Boolean, status: com.kingzch
 }
 
 internal const val CODE_NOT_RECEIVED = "开启后还没从通知或短信里读到过验证码。"
-internal const val CODE_BLOCKED_HINT = "收到验证码后这里没有变化：请确认已允许 CyIME 读取通知，" +
+internal const val CODE_BLOCKED_HINT = "收到验证码后这里没有变化：请确认已允许离线输入法读取通知，" +
     "并把短信应用的通知设为显示完整内容（不要隐藏敏感内容）；通知里只显示「验证码已隐藏」时提取不到。"
 
 internal const val NOTIFICATION_ACCESS_GUIDE = "还差一步：点下面「通知读取权限」，在系统设置里找到" +
-    "「CyIME 验证码通知读取」并打开允许开关。若开关是灰的，先到系统设置的应用信息里点右上角菜单，" +
+    "「离线输入法验证码通知读取」并打开允许开关。若开关是灰的，先到系统设置的应用信息里点右上角菜单，" +
     "选「允许受限设置」，再回来打开。"
 
 /** 「验证码发到其他设备」要先有验证码、先连着设备同步；缺哪个就锁住并说明。 */
@@ -154,7 +154,7 @@ private fun VerificationCodeRows(checked: Boolean, notificationAccess: Boolean, 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             SettingsItem(Icons.TwoTone.Notifications, "通知读取权限",
                 if (notificationAccess) "已允许读取通知，只提取验证码，不保存通知内容；点这里可到系统设置里关闭"
-                else "点这里打开系统设置，允许 CyIME 读取通知，才能从短信通知里提取验证码",
+                else "点这里打开系统设置，允许离线输入法读取通知，才能从短信通知里提取验证码",
                 onClick = onOpenNotificationAccess, showArrow = true,
                 status = if (notificationAccess) "已开启" else "未开启",
                 statusTone = if (notificationAccess) SettingsStatusTone.OK else SettingsStatusTone.WARNING)

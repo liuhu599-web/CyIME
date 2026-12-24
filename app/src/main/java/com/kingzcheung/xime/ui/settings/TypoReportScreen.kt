@@ -130,6 +130,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                                 val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "离线输入法错词反馈")
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     clipData = android.content.ClipData.newRawUri(null, uri)

@@ -3427,6 +3427,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val caret = if (!autoSpace && !nextWordPick && picked != null &&
             selectedEnglishCompletion.accepts(prefix, picked, spellingSuggestions) && canSuggestEnglishNextWord(afterPick = true))
             SelectedEnglishCompletion.caret(service.currentInputConnection) else null
+        // 自学习语音纠错的学习上下文要在上屏前捕获：联想词一上屏光标就前移所选词
+        // 长度（四字词前移 4 格，超过绑定容差 2），上屏后再读光标会被误判成
+        // 光标跳走、整轮待学习作废，删 4 字错词联想选 4 字正词永远学不到。
+        val learnContext = if (picked != null && VoiceSelfLearn.hasPendingDeletion())
+            voiceLearnEditorKey() to voiceLearnCursor() else null
         val accepted = commitAssociationSelection(state, index,
             commit = { text ->
                 service.commitTextAndPredict(if (nextWordPick && autoSpace) "$text " else text, isPaste = false,
@@ -3440,7 +3445,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             suffix = if (autoSpace) " " else "")
         if (!accepted) return false
         // 自学习语音纠错：联想选词改错字同样进自学习词库（第十一版补，以前只有拼音候选选词学）。
-        picked?.let { learnVoiceCorrection(it) }
+        // 用上屏前捕获的输入框与光标做绑定校验，不用上屏后已前移的光标。
+        picked?.let { learnVoiceCorrection(it, learnContext) }
         // 第二十版：联想上屏也进候选学习计次（中文联想；英文/邮箱后缀不算）。
         if (!state.isDeletionRecovery && !emailSuffix && picked != null &&
             state.pendingEnglishText.isEmpty())
@@ -3576,18 +3582,30 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         service.currentInputEditorInfo?.let { "${it.packageName}|${it.fieldId}|${it.inputType}" }
             ?: "session:${service.uiState.value.inputSessionId}"
 
-    /** 光标绝对位置（读不到 -1）：只在有待学习删字时读，平时选词不增加开销。 */
+    /**
+     * 选词前删字处的光标绝对位置（读不到 -1）：只在有待学习删字时读，平时选词不增加开销。
+     * 限长读 ExtractedText（不无上限读全文），selectionStart 是相对返回文本的、要加
+     * startOffset 才是绝对位置。输入串显示在输入框里时拼音组合串占着光标前几格，
+     * 删字处在组合串前面，按组合串光标位置减掉校正（不然拼音选词同样被误判跳走）。
+     */
     private fun voiceLearnCursor(): Int = runCatching {
-        service.currentInputConnection
-            ?.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
-            ?.selectionStart ?: -1
+        val extracted = service.currentInputConnection?.getExtractedText(
+            android.view.inputmethod.ExtractedTextRequest().apply { hintMaxChars = 256 }, 0)
+            ?: return@runCatching -1
+        val raw = VoiceSelfLearn.absoluteCursor(extracted.startOffset, extracted.selectionStart)
+        val compositionCaret = service.inlinePinyinText()
+            ?.let { service.inlinePinyinCaret().coerceIn(0, it.length) } ?: 0
+        VoiceSelfLearn.learnCursor(raw, compositionCaret)
     }.getOrDefault(-1)
 
     /** 语音改字自学习：学到词只记日志不朗读（第十四版用户定，朗读没必要）。
-     *  带上输入框标识与光标位置做绑定校验，换框/光标跳走不误学（第三十版）。 */
-    private fun learnVoiceCorrection(word: String) {
-        if (!VoiceSelfLearn.hasPendingDeletion()) return
-        VoiceSelfLearn.learnFromCandidate(service, word, voiceLearnEditorKey(), voiceLearnCursor())
+     *  带上输入框标识与光标位置做绑定校验，换框/光标跳走不误学（第三十版）。
+     *  [captured] 是上屏前捕获的（输入框标识 to 光标），联想选词先上屏后学习时传；
+     *  拼音候选选词在上屏前调用，不传、现读。 */
+    private fun learnVoiceCorrection(word: String, captured: Pair<String, Int>? = null) {
+        if (captured == null && !VoiceSelfLearn.hasPendingDeletion()) return
+        VoiceSelfLearn.learnFromCandidate(service, word,
+            captured?.first ?: voiceLearnEditorKey(), captured?.second ?: voiceLearnCursor())
     }
 
     internal fun handleDeleteKey() {

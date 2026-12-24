@@ -62,7 +62,7 @@ internal fun LanguageKeySwitchSettings(
     val pairPartner = options.partner?.takeIf {
         options.mode == LanguageSwitchMode.SPECIFIC_PAIR && pairFirst != null && it != pairFirst && it in nativeLanguages
     } ?: InputLanguage.ENGLISH
-    // 语言一多，选语言那几列很长（用户 11-05）：默认收起，标题下一行写当前选的；设置搜索点中时自动展开。
+    // 语言一多，选语言那几列很长（用户 11-05）：默认收起，标题下一行写当前选的；内部跳转点中时自动展开。
     var expanded by rememberSaveable { mutableStateOf(false) }
     val searchRequest = SettingsSearchFocus.request
     LaunchedEffect(searchRequest) {

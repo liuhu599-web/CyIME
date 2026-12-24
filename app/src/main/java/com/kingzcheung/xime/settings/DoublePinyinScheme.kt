@@ -157,8 +157,8 @@ data class DoublePinyinScheme(
             .replaceFirst(Regex("(?m)^  schema_id: .*$"), "  schema_id: $id\n  language: zh\n  input_scheme: double_pinyin")
             .replaceFirst(Regex("(?m)^  name: .*$"), Regex.escapeReplacement("  name: ${org.json.JSONObject.quote(name)}"))
             .replaceFirst(Regex("(?m)^  description: \\|\\n(?:    .*\\n)*"),
-                if (ownLayout == null) "  description: |\n    CyIME 双拼方案（由键位表生成），词库、符号与按键排列和小鹤双拼相同。\n"
-                else "  description: |\n    CyIME 双拼方案（由键位表生成），自带键盘；词库、符号和小鹤双拼相同。\n")
+                if (ownLayout == null) "  description: |\n    离线输入法双拼方案（由键位表生成），词库、符号与按键排列和小鹤双拼相同。\n"
+                else "  description: |\n    离线输入法双拼方案（由键位表生成），自带键盘；词库、符号和小鹤双拼相同。\n")
         check(schemaBlock.contains("  schema_id: $id\n")) { "小鹤双拼方案缺少 schema_id" }
         text = text.replaceRange(header.range, schemaBlock)
         text = replaceList(text, "speller", "algebra", algebra() + separatorRules())
@@ -244,7 +244,7 @@ data class DoublePinyinScheme(
             |  name: ${org.json.JSONObject.quote(name + "九键")}
             |  version: "1"
             |  description: |
-            |    CyIME 双拼方案（由键位表生成）的九键版本：每个字按它的两个双拼键所在的数字键输入。
+            |    离线输入法双拼方案（由键位表生成）的九键版本：每个字按它的两个双拼键所在的数字键输入。
             |  dependencies:
             |    - cyime_t9_english
             |    - melt_eng
@@ -399,7 +399,7 @@ data class DoublePinyinScheme(
             .replaceFirst(Regex("(?m)^  schema_id: .*$"), "  schema_id: $k14")
             .replaceFirst(Regex("(?m)^  name: .*$"), Regex.escapeReplacement("  name: ${org.json.JSONObject.quote(name)}"))
             .replaceFirst(Regex("(?m)^  description: \\|\\n(?:    .*\\n)*"),
-                "  description: |\n    CyIME 双拼方案（由键位表生成）的 14 键版本，词库和按键排列与 14 键小鹤双拼相同。\n")
+                "  description: |\n    离线输入法双拼方案（由键位表生成）的 14 键版本，词库和按键排列与 14 键小鹤双拼相同。\n")
         check(schemaBlock.contains("  schema_id: $k14\n")) { "14 键小鹤双拼方案缺少 schema_id" }
         text = text.replaceRange(header.range, schemaBlock)
         // 每个字的两位各自可以换成合并键；词库里的单个大写字母音节与合并键的大写编码同形，14 键用不到，先删掉。
@@ -424,7 +424,7 @@ data class DoublePinyinScheme(
         val schemaBlock = header.value
             .replaceFirst(Regex("(?m)^  schema_id: .*$"), "  schema_id: $layoutVariantId")
             .replaceFirst(Regex("(?m)^  description: \\|\\n(?:    .*\\n)*"), Regex.escapeReplacement(
-                "  description: |\n    CyIME 双拼方案（由键位表生成）在自建布局「$layoutName」上的版本，词库与 26 键双拼相同。\n"))
+                "  description: |\n    离线输入法双拼方案（由键位表生成）在自建布局「$layoutName」上的版本，词库与 26 键双拼相同。\n"))
         check(schemaBlock.contains("  schema_id: $layoutVariantId\n")) { "双拼方案缺少 schema_id" }
         text = text.replaceRange(header.range, schemaBlock)
         // 原有规则一字不动，合并键的派生接在最后（作用在已经换好的双拼编码上）。
@@ -604,7 +604,7 @@ data class DoublePinyinScheme(
             return buildString {
                 append("$GENERATED_MARK$variantId\n")
                 append("schema:\n  schema_id: $variantId\n  name: $name\n  language: zh\n  input_scheme: ${scheme.id}\n")
-                append("  description: |\n    导入方案在自建布局「${layoutName.replace('\n', ' ')}」上的版本（由 CyIME 生成），词库与原方案相同。\n")
+                append("  description: |\n    导入方案在自建布局「${layoutName.replace('\n', ' ')}」上的版本（由离线输入法生成），词库与原方案相同。\n")
                 append("__include: $baseId.schema:/\n")
                 append("__patch:\n")
                 append("  - schema/schema_id: $variantId\n")

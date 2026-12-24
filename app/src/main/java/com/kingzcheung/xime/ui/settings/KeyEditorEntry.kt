@@ -35,7 +35,7 @@ import com.kingzcheung.xime.ui.i18n.Text
  * 读写同一份 KeyboardInputPreferences，一处改了别处跟着变；不许另存一份。
  */
 
-/** 页面名：键盘布局里的入口、各处指路和设置搜索都用它。 */
+/** 页面名：键盘布局里的入口和各处指路都用它。 */
 internal const val KEY_EDITOR_TITLE = "自定义按键"
 internal const val SEARCH_TARGET_KEY_EDITOR_PREFIX = "activity:key_editor:"
 

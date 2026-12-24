@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LanguageSettingsContent(onOpenDoublePinyin: () -> Unit = {},
     onOpenChineseInput: () -> Unit = {}, onOpenEnglishInput: () -> Unit = {},
+    onOpenSchema: () -> Unit = {},
     onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -194,7 +195,8 @@ fun LanguageSettingsContent(onOpenDoublePinyin: () -> Unit = {},
             }
             // 页面从上往下按做事的先后（用户 11-19：顺序诡异、找不到导入方案）：
             // 语言 → 方案（导入、已安装、双拼）→ 导入方案的语言 → 输入设置（中文、英文、语言键）。
-            // 读屏版：方案固定全拼+小鹤双拼，导入/已安装/双拼/辅助码入口删除。
+            // 读屏版：方案固定全拼+小鹤双拼，导入/辅助码入口删除；
+            // 第三十一版删设置搜索框后，「已安装的方案」补回下面输入设置组一行（启停、部署、排序从那里进），不靠搜索找。
             // 中文输出、拼音纠错、模糊音和英文输入 11-02 各收进一页（原样搬过去，名字和存的值不变），这页只留入口。
             item(key = "input-settings") {
                 SettingsSection(title = "输入设置") {
@@ -204,6 +206,8 @@ fun LanguageSettingsContent(onOpenDoublePinyin: () -> Unit = {},
                         onClick = onOpenDoublePinyin, showArrow = true)
                     SettingsItem(Icons.TwoTone.Abc, "英文输入", "自动切英文、自动加空格、邮箱后缀",
                         onClick = onOpenEnglishInput, showArrow = true)
+                    SettingsItem(Icons.TwoTone.Inventory, "已安装的方案", "启停、部署、排序已安装的输入方案",
+                        onClick = onOpenSchema, showArrow = true)
                 }
             }
             // 语言键切换方式放在输入设置后面收尾，不再夹在方案和输入设置中间。
