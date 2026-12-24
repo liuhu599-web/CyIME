@@ -2802,6 +2802,16 @@ fun KeyboardView(
                                 key == "shift" -> viewModel.toggleShift()
                                 key == "shift_single" -> viewModel.singleTapShift()
                                 key == "shift_caps" -> viewModel.doubleTapShift()
+                                // 第34版密码键盘入口（中文无拼音左键「密码」）：清拼音残留与联想区，只留工具栏。
+                                key == "password_keyboard" -> {
+                                    callbacks.onKeyPress("clear_composition", false)
+                                    callbacks.onClearAssociation?.invoke()
+                                    viewModel.enterPanel(PanelType.PASSWORD)
+                                }
+                                // 第34版：任何大写锁定状态字母直接上屏英文大写，不进 Rime 组合不出候选。
+                                key.length == 1 && key[0].isLetter() && !state.isAsciiMode &&
+                                    viewModel.shiftMode.value == com.kingzcheung.xime.viewmodel.ShiftMode.CAPS ->
+                                    callbacks.onCommitPasswordText?.invoke(key.uppercase())
                                 // 拼音留在候选栏，点符号时连同字母原样上屏（和九键一致）。
                                 key == "symbol" || key == "mode_change" || key == "mode_change_symbol" -> viewModel.showOverlay(OverlayRoute.Symbol)
                                 key == "number" || key == "mode_change_number" -> {
@@ -2822,7 +2832,7 @@ fun KeyboardView(
                                     callbacks.onKeyPress(shiftedKey, shifted)
                                     if (shift == com.kingzcheung.xime.viewmodel.ShiftMode.HELD ||
                                         !com.kingzcheung.xime.service.JapaneseTyping.usesKanaCase(state.currentSchemaId, state.isAsciiMode)) {
-                                        viewModel.onCharacterTyped()
+                                        viewModel.onCharacterTyped(shiftedKey)
                                     }
                                 }
                             }
@@ -2930,6 +2940,14 @@ fun KeyboardView(
                             is KeyboardLayoutState.Stroke -> inkAware(strokeOnKeyPress)
                             is KeyboardLayoutState.T9Pinyin -> inkAware(t9OnKeyPress)
                             is KeyboardLayoutState.Symbol -> symbolOnKeyPress
+                            // 第34版密码键盘删除/回车走服务层，返回回打字键盘，符号进符号面板。
+                            is KeyboardLayoutState.Password -> { key: String ->
+                                when (key) {
+                                    "abc" -> viewModel.exitPanel()
+                                    "symbol" -> viewModel.showOverlay(OverlayRoute.Symbol)
+                                    else -> callbacks.onKeyPress(key, false)
+                                }
+                            }
                         }
                         CompositionLocalProvider(
                             LocalSuppressCursorMove provides suppressCursorMove,
@@ -3199,6 +3217,21 @@ fun KeyboardView(
                         onKeyPressDown = callbacks.onKeyPressDown,
                         isFloatingMode = state.isFloatingMode,
                         specialKeyTextColor = specialKeyTextColor,
+                        modifier = Modifier.weight(1f).fillMaxWidth().then(panelCursorMod)
+                    )
+
+                    // 第34版密码键盘：直写上屏不进 Rime 不学习，符号面板返回回密码键盘，返回底右回打字键盘。
+                    PanelType.PASSWORD -> PasswordKeyboardLayout(
+                        onCommitText = { text -> callbacks.onCommitPasswordText?.invoke(text) },
+                        onKeyPress = { key -> callbacks.onKeyPress(key, false) },
+                        onSymbol = { viewModel.showOverlay(OverlayRoute.Symbol) },
+                        onBack = { viewModel.exitPanel() },
+                        enterKeyText = state.enterKeyText,
+                        keyBackgroundColor = keyBgColor,
+                        keyTextColor = keyTextColor,
+                        specialKeyBackgroundColor = specialKeyBgColor,
+                        specialKeyTextColor = specialKeyTextColor,
+                        keyboardBackgroundColor = keyboardBgColor,
                         modifier = Modifier.weight(1f).fillMaxWidth().then(panelCursorMod)
                     )
 
@@ -3531,7 +3564,10 @@ fun KeyboardView(
                         onKeyRelease = callbacks.onKeyRelease,
                         isFloatingMode = state.isFloatingMode,
                         onSelectExact = { symbol ->
-                            (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(symbol)
+                            // 第34版：从密码键盘进符号面板选的符号也直写不学习。
+                            if ((p.behind as? KeyboardPage.Panel)?.type == PanelType.PASSWORD)
+                                callbacks.onCommitPasswordText?.invoke(symbol)
+                            else (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(symbol)
                         },
                         onSelect = { symbol ->
                             // 删除键的清空、撤回同其他键盘（11-05「部分页面的删除键功能缺失」）；右边一列的空格、右下角回车同 26 键（12-04）。
@@ -3539,11 +3575,18 @@ fun KeyboardView(
                             if (symbol == "delete" || symbol == "clear_all" || symbol == "undo_clear" ||
                                 symbol == "enter" || symbol == "space") {
                                 callbacks.onKeyPress(symbol, false)
+                            } else if ((p.behind as? KeyboardPage.Panel)?.type == PanelType.PASSWORD) {
+                                callbacks.onCommitPasswordText?.invoke(symbol)
                             } else {
                                 callbacks.onCommitText?.invoke(symbol)
                             }
                         },
-                        onBack = { viewModel.returnToTextKeyboard() },
+                        // 第34版：从密码键盘进符号面板，返回回密码键盘；其余照旧回打字键盘。
+                        onBack = {
+                            if ((p.behind as? KeyboardPage.Panel)?.type == PanelType.PASSWORD)
+                                viewModel.closeOverlay()
+                            else viewModel.returnToTextKeyboard()
+                        },
                         onNumber = {
                             callbacks.onCommitTypedBeforeModeChange?.invoke()
                             viewModel.enterPanel(PanelType.NUMBER)

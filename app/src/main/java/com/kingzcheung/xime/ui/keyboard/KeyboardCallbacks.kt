@@ -33,6 +33,8 @@ data class KeyboardCallbacks(
     val onClearAssociation: (() -> Unit)? = null,
     val onToggleDarkMode: (() -> Unit)? = null,
     val onCommitText: ((String) -> Unit)? = null,
+    /** 第34版密码键盘直写上屏：不进 Rime、不联想、不学习（防密码进词库），邮箱框 @ 后后缀候选保留。 */
+    val onCommitPasswordText: ((String) -> Unit)? = null,
     val onDeleteText: ((Int) -> Unit)? = null,
     val onKeyboardResize: (() -> Unit)? = null,
     val onReloadConfig: (() -> Unit)? = null,

@@ -165,8 +165,8 @@ android {
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
         // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
         // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20261641
-        versionName = "1.33.0"
+        versionCode = 20261642
+        versionName = "1.34.0"
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.
@@ -180,8 +180,8 @@ android {
 
         // 构建信息
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
-        // 第33版名字版本统一：读屏自改版代数与上游 CyIME 版本，关于页/日志头用；versionName 是本应用自己的版本。
-        buildConfigField("int", "SR_EDITION", "33")
+        // 第34版名字版本统一：读屏自改版代数与上游 CyIME 版本，关于页/日志头用；versionName 是本应用自己的版本。
+        buildConfigField("int", "SR_EDITION", "34")
         buildConfigField("String", "UPSTREAM_VERSION", "\"1.16.13\"")
         buildConfigField("boolean", "BUNDLED_MODELS", (providers.gradleProperty("bundleModels").orNull == "true").toString())
         // The elder package (elder-pack-spec.md); other bundled-model builds such as the friend package keep normal behaviour.

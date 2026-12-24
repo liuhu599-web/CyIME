@@ -38,6 +38,9 @@ sealed interface KeyboardViewState {
 
     data class CommonSymbolPanel(val returnTo: MainType) : KeyboardViewState
 
+    /** 第34版密码键盘面板 */
+    data class PasswordPanel(val returnTo: MainType) : KeyboardViewState
+
     // ── Level 2: 覆盖层（叠在任意状态之上） ──
 
     data class Overlay(

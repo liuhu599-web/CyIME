@@ -256,6 +256,9 @@ internal fun rememberImeKeyboardCallbacks(
                     else service.textCommit.commitLiteralText(text, preserveWidth = true)
                 }
             },
+            onCommitPasswordText = { text ->
+                if (service.inputReadiness.ticket() != null) service.textCommit.commitPasswordText(text)
+            },
             onDeleteKaomoji = service::deleteKaomojiBeforeCursor,
             onDeleteText = { count -> service.textCommit.deleteClipboardChars(count) },
             onKeyboardResize = resize@{

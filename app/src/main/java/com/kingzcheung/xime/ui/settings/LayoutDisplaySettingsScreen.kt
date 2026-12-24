@@ -426,7 +426,7 @@ private fun FixedBottomCalibrationSettings() {
 internal val LayoutDisplayPages = listOf(
     Triple("bottom_gap", "底部留白校准", "调整键盘底排的高度"),
     Triple("candidates", "候选词", "每页候选词数、候选栏按钮"),
-    Triple("gestures", "按键与手势", "方向键连发、工具栏停留"),
+    Triple("gestures", "按键与手势", "上下左右连发、工具栏停留"),
 )
 
 /** 按键显示：字号、键帽大小写、角标与双拼键位提示、点按气泡、顶部样式和底部圆角；放在「主题与外观」。 */

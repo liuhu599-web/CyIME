@@ -552,9 +552,10 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     internal var typedCharacterCount = 0L
         private set
 
-    fun onCharacterTyped() {
+    fun onCharacterTyped(key: String = "") {
         typedCharacterCount++
-        shiftState.onCharacterTyped()
+        // 单次大写只被字母消耗（第34版）：数字符号上屏不取消单次大写。
+        shiftState.onCharacterTyped(isLetter = key.isEmpty() || (key.length == 1 && key[0].isLetter()))
     }
 
     fun setKeyboardState(state: KeyboardLayoutState) {
@@ -590,6 +591,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
             is KeyboardPage.Panel -> when (p.type) {
                 com.kingzcheung.xime.keyboard.PanelType.NUMBER -> KeyboardViewState.NumberPanel(p.returnTo)
                 com.kingzcheung.xime.keyboard.PanelType.COMMON_SYMBOL -> KeyboardViewState.CommonSymbolPanel(p.returnTo)
+                com.kingzcheung.xime.keyboard.PanelType.PASSWORD -> KeyboardViewState.PasswordPanel(p.returnTo)
             }
             is KeyboardPage.Main -> when (p.type) {
                 com.kingzcheung.xime.keyboard.MainType.FULL -> when (kb) {
@@ -599,6 +601,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                     is KeyboardLayoutState.Stroke -> KeyboardViewState.StrokeFull
                     is KeyboardLayoutState.Number -> KeyboardViewState.NumberPanel(com.kingzcheung.xime.keyboard.MainType.FULL)
                     is KeyboardLayoutState.CommonSymbol -> KeyboardViewState.CommonSymbolPanel(com.kingzcheung.xime.keyboard.MainType.FULL)
+                    is KeyboardLayoutState.Password -> KeyboardViewState.PasswordPanel(com.kingzcheung.xime.keyboard.MainType.FULL)
                     else -> KeyboardViewState.ChineseFull
                 }
                 com.kingzcheung.xime.keyboard.MainType.HANDWRITING -> KeyboardViewState.Handwriting
@@ -648,7 +651,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         val mainType = current.textMainType()
         if (_savedKbStateBeforePanel == null) {
             _savedKbStateBeforePanel = when (_keyboardState.value) {
-                KeyboardLayoutState.Number, KeyboardLayoutState.CommonSymbol, KeyboardLayoutState.Symbol -> _lastMainLayout.value
+                KeyboardLayoutState.Number, KeyboardLayoutState.CommonSymbol, KeyboardLayoutState.Symbol,
+                KeyboardLayoutState.Password -> _lastMainLayout.value
                 else -> _keyboardState.value
             }
         }
@@ -656,6 +660,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         _keyboardState.value = when (type) {
             PanelType.NUMBER -> KeyboardLayoutState.Number
             PanelType.COMMON_SYMBOL -> KeyboardLayoutState.CommonSymbol
+            PanelType.PASSWORD -> KeyboardLayoutState.Password
         }
         _syncViewState()
     }
@@ -678,9 +683,11 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         // Symbols still return to text, but only when leaving the symbol panel.
         val current = _page.value
         val behind = if (current is KeyboardPage.Overlay) current.behind else current
+        // 第34版：从密码键盘进符号面板，返回回密码键盘（behind 就是密码页），不回打字键盘。
+        val behindIsPassword = (behind as? KeyboardPage.Panel)?.type == PanelType.PASSWORD
         _page.value = KeyboardPage.Overlay(route, initialBackStack, behind,
-            returnToTextOnClose = route == OverlayRoute.Symbol ||
-                (current as? KeyboardPage.Overlay)?.returnToTextOnClose == true)
+            returnToTextOnClose = !behindIsPassword && (route == OverlayRoute.Symbol ||
+                (current as? KeyboardPage.Overlay)?.returnToTextOnClose == true))
         _syncViewState()
     }
 
@@ -815,7 +822,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
 
     /** 文字键盘（中文/英文/九键/笔画）：在数字、符号页上时是返回后回到的那个。 */
     private fun textLayoutState(): KeyboardLayoutState = when (_keyboardState.value) {
-        KeyboardLayoutState.Number, KeyboardLayoutState.CommonSymbol, KeyboardLayoutState.Symbol ->
+        KeyboardLayoutState.Number, KeyboardLayoutState.CommonSymbol, KeyboardLayoutState.Symbol,
+        KeyboardLayoutState.Password ->
             _savedKbStateBeforePanel ?: _lastMainLayout.value
         else -> _keyboardState.value
     }

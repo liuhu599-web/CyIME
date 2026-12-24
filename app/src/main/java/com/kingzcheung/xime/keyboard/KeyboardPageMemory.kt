@@ -12,6 +12,8 @@ internal fun KeyboardPage.rememberedPage(): RememberedPage? = when (this) {
     is KeyboardPage.Panel -> when (type) {
         PanelType.NUMBER -> RememberedPage.NUMBER
         PanelType.COMMON_SYMBOL -> RememberedPage.COMMON_SYMBOL
+        // 密码键盘不记：下次打开回到打字键盘，不停在密码页。
+        PanelType.PASSWORD -> null
     }
     is KeyboardPage.Overlay -> when {
         route == OverlayRoute.Symbol -> RememberedPage.SYMBOL

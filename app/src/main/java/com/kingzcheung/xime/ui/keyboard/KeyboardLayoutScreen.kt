@@ -304,6 +304,23 @@ fun KeyboardLayoutScreen(
             is KeyboardLayoutState.Symbol -> {
                 // 符号键盘已改为路由，此处不应到达
             }
+
+            is KeyboardLayoutState.Password -> {
+                // 第34版密码键盘（面板分支也渲染同一布局，这里兜底 Main+Password 路径）。
+                PasswordKeyboardLayout(
+                    onCommitText = { text -> callbacks.onCommitPasswordText?.invoke(text) },
+                    onKeyPress = onKeyPress,
+                    onSymbol = { onKeyPress("symbol") },
+                    onBack = { onKeyPress("abc") },
+                    enterKeyText = uiState.enterKeyText,
+                    keyBackgroundColor = keyBgColor,
+                    keyTextColor = keyTextColor,
+                    specialKeyBackgroundColor = specialKeyBgColor,
+                    specialKeyTextColor = specialKeyTextColor,
+                    keyboardBackgroundColor = keyboardBgColor,
+                    modifier = modifier,
+                )
+            }
         }
         }
     }

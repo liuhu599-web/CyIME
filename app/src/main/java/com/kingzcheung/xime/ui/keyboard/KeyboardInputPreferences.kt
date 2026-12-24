@@ -14,6 +14,21 @@ import com.kingzcheung.xime.settings.KeyEffectPreferences
 
 private const val DEFAULT_KEY_TEXT_SCALE = 1.2f
 
+/** 第34版工具栏停留迁移：档位 300/400/600 默认 400；旧存档 800 落 600，600/400/300 原样，无存档落 400。 */
+internal fun migrateSrToolbarDwellMs(stored: Int?): Int = when (stored) {
+    300, 400, 600 -> stored
+    800 -> 600
+    else -> 400
+}
+
+/** 第34版编辑左右连发迁移：旧统一存档落左右，档位 300/400/500 默认 400。 */
+internal fun migrateSrArrowHorizontalRepeatMs(stored: Int?): Int =
+    stored?.takeIf { it in listOf(300, 400, 500) } ?: 400
+
+/** 第34版编辑上下连发：档位 500/700/900 默认 900，新键无存档落 900（不继承旧统一档）。 */
+internal fun migrateSrArrowVerticalRepeatMs(stored: Int?): Int =
+    stored?.takeIf { it in listOf(500, 700, 900) } ?: 900
+
 internal fun normalizeHandwritingPause(value: Float): Float =
     ((value.takeIf { it.isFinite() } ?: 0.5f).coerceIn(0.1f, 2.5f) * 10).roundToInt() / 10f
 
@@ -107,14 +122,18 @@ data class KeyboardInputPreferences(
     val screenReaderTyping: Boolean = true,
     /** 读屏模式下按住空格多久开始语音录音（毫秒，震动+音效提示）。 */
     val spaceVoiceHoldMs: Int = 1000,
-    /** 读屏模式工具栏防误触停留（第33版改档）：快速 400 / 中速 600 / 慢速 800 毫秒，默认中速 600。
-     *  旧档 200/300/400 升级统一落 600（换新键 sr_toolbar_dwell_ms_v2，旧键不再读，不按位置映射）；
+    /** 读屏模式工具栏防误触停留（第34版改档）：快速 300 / 中速 400 / 慢速 600 毫秒，默认中速 400
+     *  （600 真机感觉迟钝、400 将就用）；旧存档 800 落 600、600/400/300 原样保留。
      *  候选保持 200、候选展开收起保持 300，清除全部文字取 max(所选档, 800)。 */
-    val srToolbarDwellMs: Int = 600,
+    val srToolbarDwellMs: Int = 400,
     /** 读屏模式删除键长按连删间隔：快速 100 / 中速 200 / 慢速 300 毫秒，默认中速（原来 80 太快，一不注意删完整框）。 */
     val srDeleteRepeatMs: Int = 200,
-    /** 读屏模式编辑面板方向键连发间隔：快速 300 / 中速 400 / 慢速 500 毫秒，默认中速；上、下、左、右四键共用同一设置。 */
+    /** 读屏模式编辑面板左右键连发间隔：快速 300 / 中速 400 / 慢速 500 毫秒，默认中速；首发 600 毫秒。
+     *  第34版上下左右拆开：旧统一存档 sr_arrow_repeat_ms 落到左右。 */
     val srArrowRepeatMs: Int = 400,
+    /** 读屏模式编辑面板上下键连发间隔：快速 500 / 中速 700 / 慢速 900 毫秒，默认慢速 900；首发 1000 毫秒。
+     *  上下整行朗读要留听的时间，旧统一档 500 都太快（手指稍停留跳两三格）。新键无存档落 900。 */
+    val srArrowVerticalRepeatMs: Int = 900,
     /** 字母键帽一律显示大写（只改显示，输入照旧跟 Shift）；默认关，保持小写。 */
     val uppercaseKeyLabels: Boolean = false,
     /** 像搜狗：中文时字母键显示大写，英文时照 Shift 显示（平时小写），只改显示（默认关）。 */
@@ -627,7 +646,7 @@ data class KeyboardInputPreferences(
                 com.kingzcheung.xime.settings.LetterSwipeBindings.T9,
                 SettingsPreferences.KEY_SPLIT_KEYBOARD, SettingsPreferences.KEY_SPLIT_RIGHT_G, SettingsPreferences.KEY_FILL_KEYBOARD_BLANK, SettingsPreferences.KEY_WIDE_KEYS, SettingsPreferences.KEY_EVEN_MERGED_KEYS, com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_LAYOUT_KEY, SettingsPreferences.KEY_NUMBER_ROW, SettingsPreferences.KEY_NUMBER_ROW_FULL_HEIGHT, SettingsPreferences.KEY_NUMBER_PAD_TOP_789, SettingsPreferences.KEY_SPLIT_GAP_PORTRAIT, SettingsPreferences.KEY_SPLIT_GAP_LANDSCAPE, SettingsPreferences.KEY_SPLIT_OUTER_PORTRAIT, SettingsPreferences.KEY_SPLIT_OUTER_LANDSCAPE, CHINESE_GLIDE_KEY, KEYBOARD_HANDWRITING_KEY, KEY_SLIDE_MODE_KEY, STROKE_ASSIST_SLIDE_KEY, *SlideKeyboard.entries.map { it.prefKey }.toTypedArray(), KeySlides.SETS_KEY,
                 *SlideKeyboard.entries.map { CornerModes.prefKey(it) }.toTypedArray(), CornerModes.MIGRATED_KEY, OTHER_PAGES_CORNERS_KEY, LONG_ONLY_BUBBLE_KEY, DELETE_CHINESE_GLIDE_CHARACTER_KEY, com.kingzcheung.xime.glide.ExternalGlideEncodings.KEY, GLIDE_PREVIEW_KEY, ENGLISH_AUTO_SPACE_KEY, ENGLISH_PUNCTUATION_SPACE_KEY, ENGLISH_TYPO_CORRECTION_KEY, ENGLISH_CAPITAL_I_KEY, EMAIL_SUFFIXES_KEY, ADDRESS_FIELDS_ENGLISH_KEY, SYMBOL_NAMES_KEY, CHEMICAL_FORMULAS_KEY, GREEK_LETTERS_KEY, CYLM_LONG_ALTERNATIVE_KEY,
-                "space_hold_action", "cursor_gesture_mode", "cursor_hold_seconds", "neighbor_correction", T9_TYPING_CORRECTION_KEY, com.kingzcheung.xime.settings.SpellingPatches.DOUBLE_PINYIN_CORRECTION_KEY, MIXED_INPUT_KEY, RARE_CHARACTERS_KEY, TRADITIONAL_OUTPUT_KEY, CANDIDATE_EMOJI_KEY, DATETIME_CANDIDATES_KEY, "symbol_input_mode", "symbol_long_press_seconds", "symbol_long_press_seconds_v2", LONG_PRESS_SCALES_ALL_KEY, "cursor_step_dp", "cursor_swipe_lines", "cursor_step_haptic", "cursor_step_sound", "key_text_scale", CORNER_HINT_OPACITY_KEY, HIDE_FUNCTION_KEY_HINTS_KEY, SPACE_NAME_FADE_KEY, BLIND_TYPING_KEY, "screen_reader_typing", "space_voice_hold_ms", "sr_toolbar_dwell_ms", "sr_toolbar_dwell_ms_v2", "sr_delete_repeat_ms", "sr_arrow_repeat_ms", UPPERCASE_KEY_LABELS_KEY, CHINESE_UPPERCASE_KEY_LABELS_KEY, "fixed_symbols",
+                "space_hold_action", "cursor_gesture_mode", "cursor_hold_seconds", "neighbor_correction", T9_TYPING_CORRECTION_KEY, com.kingzcheung.xime.settings.SpellingPatches.DOUBLE_PINYIN_CORRECTION_KEY, MIXED_INPUT_KEY, RARE_CHARACTERS_KEY, TRADITIONAL_OUTPUT_KEY, CANDIDATE_EMOJI_KEY, DATETIME_CANDIDATES_KEY, "symbol_input_mode", "symbol_long_press_seconds", "symbol_long_press_seconds_v2", LONG_PRESS_SCALES_ALL_KEY, "cursor_step_dp", "cursor_swipe_lines", "cursor_step_haptic", "cursor_step_sound", "key_text_scale", CORNER_HINT_OPACITY_KEY, HIDE_FUNCTION_KEY_HINTS_KEY, SPACE_NAME_FADE_KEY, BLIND_TYPING_KEY, "screen_reader_typing", "space_voice_hold_ms", "sr_toolbar_dwell_ms", "sr_toolbar_dwell_ms_v2", "sr_delete_repeat_ms", "sr_arrow_repeat_ms", "sr_arrow_vertical_repeat_ms", UPPERCASE_KEY_LABELS_KEY, CHINESE_UPPERCASE_KEY_LABELS_KEY, "fixed_symbols",
                 JAPANESE_KANJI_KEY, KOREAN_HANJA_KEY, CANTONESE_CHARACTERS_KEY,
                 "fourteen_letter_swipe", "fourteen_letter_swipe_dp", SYMBOL_SWIPE_DP_KEY, "reverse_symbol_swipe", CLEAR_ALL_WHILE_COMPOSING_KEY, CLEAR_BEFORE_CURSOR_ONLY_KEY, SWIPE_DISTANCE_DELETE_KEY, com.kingzcheung.xime.keyboard.DeleteRepeatSpeed.KEY, REVERSE_DELETE_SWIPE_KEY, CLEAR_SWIPE_PERCENT_KEY, JAPANESE_LONG_VOWEL_KEY, "syllable_split_key", "shift_syllable_split", SHIFT_TAP_LOCKS_KEY, "kana_direction_hints", "flick_direction_disc", "flick_direction_disc_v2",
                 "glide_typing", "glide_typing_v2", "letter_long_press_menu", "t9_flick_letters", "t9_glide_typing", "language_key_hold_seconds", "language_key_hold_seconds_v2", LANGUAGE_KEY_IME_PICKER_KEY, "symbol_key_hold_seconds", "t9_candidate_drag_percent", T9_MERGE_ZERO_ENTER_KEY, STROKE_MERGE_ZERO_ENTER_KEY, T9_SPACE_UP_ZERO_KEY,
@@ -923,10 +942,15 @@ data class KeyboardInputPreferences(
                 // 按住空格说话时长三档 500/1000/1500（默认 1000）；旧滑杆值就近落档，平局取慢一档防误触。
                 spaceVoiceHoldMs = listOf(500, 1000, 1500).minWithOrNull(
                     compareBy({ kotlin.math.abs(it - prefs.getInt("space_voice_hold_ms", 1000).coerceIn(300, 3000)) }, { -it })) ?: 1000,
-                // 第33版工具栏停留改档 400/600/800 默认600：只读新键，旧存档 200/300/400 一律落 600。
-                srToolbarDwellMs = prefs.getInt("sr_toolbar_dwell_ms_v2", 600).takeIf { it in listOf(400, 600, 800) } ?: 600,
+                // 第34版工具栏停留改档 300/400/600 默认400：旧存档 800 落 600，用户手动调的 400 原样保留。
+                srToolbarDwellMs = migrateSrToolbarDwellMs(
+                    if (prefs.contains("sr_toolbar_dwell_ms_v2")) prefs.getInt("sr_toolbar_dwell_ms_v2", 400) else null),
                 srDeleteRepeatMs = prefs.getInt("sr_delete_repeat_ms", 200).takeIf { it in listOf(100, 200, 300) } ?: 200,
-                srArrowRepeatMs = prefs.getInt("sr_arrow_repeat_ms", 400).takeIf { it in listOf(300, 400, 500) } ?: 400,
+                // 第34版上下左右拆开：旧统一存档落左右，上下新键无存档落 900。
+                srArrowRepeatMs = migrateSrArrowHorizontalRepeatMs(
+                    if (prefs.contains("sr_arrow_repeat_ms")) prefs.getInt("sr_arrow_repeat_ms", 400) else null),
+                srArrowVerticalRepeatMs = migrateSrArrowVerticalRepeatMs(
+                    if (prefs.contains("sr_arrow_vertical_repeat_ms")) prefs.getInt("sr_arrow_vertical_repeat_ms", 900) else null),
                 uppercaseKeyLabels = prefs.getBoolean(UPPERCASE_KEY_LABELS_KEY, false),
                 chineseUppercaseKeyLabels = prefs.getBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, false),
                 handwritingPauseSeconds = normalizeHandwritingPause(pause),
@@ -1039,6 +1063,7 @@ data class KeyboardInputPreferences(
             .also { it.putInt("sr_toolbar_dwell_ms_v2", srToolbarDwellMs) }
             .also { it.putInt("sr_delete_repeat_ms", srDeleteRepeatMs) }
             .also { it.putInt("sr_arrow_repeat_ms", srArrowRepeatMs) }
+            .also { it.putInt("sr_arrow_vertical_repeat_ms", srArrowVerticalRepeatMs) }
             .putBoolean(UPPERCASE_KEY_LABELS_KEY, uppercaseKeyLabels)
             .putBoolean(CHINESE_UPPERCASE_KEY_LABELS_KEY, chineseUppercaseKeyLabels)
             .putFloat("handwriting_pause_seconds_v2", normalizeHandwritingPause(handwritingPauseSeconds))

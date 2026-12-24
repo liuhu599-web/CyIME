@@ -6959,6 +6959,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             is com.kingzcheung.xime.keyboard.KeyboardPage.Panel -> when (page.type) {
                 com.kingzcheung.xime.keyboard.PanelType.NUMBER -> "数字键盘"
                 com.kingzcheung.xime.keyboard.PanelType.COMMON_SYMBOL -> "符号键盘"
+                com.kingzcheung.xime.keyboard.PanelType.PASSWORD -> "密码键盘"
             }
             is com.kingzcheung.xime.keyboard.KeyboardPage.Main -> when (page.type) {
                 com.kingzcheung.xime.keyboard.MainType.VOICE -> "语音键盘"

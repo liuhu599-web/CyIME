@@ -224,6 +224,24 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
     }
 
     /**
+     * 第34版密码键盘直写上屏：字母数字符号原样上屏，不进 Rime 组合、不出候选、不联想、不学习
+     * （敏感上屏跳过插件事件/打字统计/英文记忆/联想上下文，普通框手动进密码键盘也一样，防密码进词库；
+     * 数字也不记 NumberHistory、不出数字短语）。邮箱框打 @（及接着的点、横线、数字）保留邮箱后缀候选，
+     * 密码框由 offerEmailSuffixes 自己的 secret 判断挡住。排进按键队列与删除/回车保持先后。
+     */
+    internal fun commitPasswordText(text: String) {
+        if (text.isEmpty()) return
+        service.keyRouter.postRimeJob {
+            withContext(Dispatchers.Main) {
+                service.dismissPredictionsForPaste()
+                service.commitTextSilently(text, isSensitive = true)
+            }
+            if (text == "@" || text == "." || text == "-" || text.singleOrNull()?.isDigit() == true)
+                service.keyRouter.offerEmailSuffixesAfterAt()
+        }
+    }
+
+    /**
      * 上屏一个标点的那一步（含成对符号、英文自动空格、先把打着的字母原样上屏）；[commitLiteralText] 把它排进按键队列。
      * 已经在按键队列里的命令直接调用它，保持和后面按键的先后（微软双拼没在打字时点的分号键）。
      */

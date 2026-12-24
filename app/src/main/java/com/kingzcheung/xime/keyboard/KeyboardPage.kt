@@ -31,6 +31,8 @@ enum class MainType {
 enum class PanelType {
     NUMBER,
     COMMON_SYMBOL,
+    /** 第34版密码键盘：数字行+字母直写+邮箱符号，中文无拼音时左键「密码」进入，返回回打字键盘。 */
+    PASSWORD,
 }
 
 sealed interface OverlayRoute {

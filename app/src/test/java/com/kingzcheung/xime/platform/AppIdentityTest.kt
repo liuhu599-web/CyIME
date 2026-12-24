@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 第33版名字版本统一：名字、版本常量、导出日志/词库名头、Manifest 字面量一字不差。 */
+/** 第34版名字版本统一：名字、版本常量、导出日志/词库名头、Manifest 字面量一字不差。 */
 class AppIdentityTest {
 
     @Test fun nameAndVersionConstants() {
@@ -16,15 +16,15 @@ class AppIdentityTest {
         assertEquals("离线输入法设置", AppIdentity.SETTINGS_TITLE)
         assertEquals("关于离线输入法", AppIdentity.ABOUT_TITLE)
         assertEquals("离线输入法验证码通知读取", AppIdentity.NOTIFICATION_LISTENER_LABEL)
-        assertEquals("1.33.0", BuildConfig.VERSION_NAME)
-        assertEquals(20261641, BuildConfig.VERSION_CODE)
-        assertEquals(33, BuildConfig.SR_EDITION)
+        assertEquals("1.34.0", BuildConfig.VERSION_NAME)
+        assertEquals(20261642, BuildConfig.VERSION_CODE)
+        assertEquals(34, BuildConfig.SR_EDITION)
         assertEquals("1.16.13", BuildConfig.UPSTREAM_VERSION)
     }
 
     @Test fun aboutPageThreeLines() {
         assertEquals("离线输入法", AppIdentity.NAME)
-        assertEquals("第33版·版本1.33.0 (20261641)", AppIdentity.aboutVersionLine())
+        assertEquals("第34版·版本1.34.0 (20261642)", AppIdentity.aboutVersionLine())
         assertEquals("基于CyIME 1.16.13·构建abc1234", AppIdentity.aboutUpstreamLine("abc1234"))
     }
 
@@ -33,7 +33,7 @@ class AppIdentityTest {
             AppIdentity.diagnosticLogFileName("2026-12-24"))
         assertTrue(AppIdentity.isDiagnosticLogFileName("离线输入法-诊断日志-2026-12-24.log"))
         assertFalse(AppIdentity.isDiagnosticLogFileName("kime_20261224.log"))
-        assertEquals("离线输入法 1.33.0 第33版 (20261641) | Xiaomi 23127PN0CC",
+        assertEquals("离线输入法 1.34.0 第34版 (20261642) | Xiaomi 23127PN0CC",
             AppIdentity.logHeaderLine("Xiaomi 23127PN0CC"))
     }
 

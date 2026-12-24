@@ -210,15 +210,21 @@ internal fun InputExperienceSettings(
             }
             if (InputExperiencePart.SCREEN_READER in parts) {
             divider()
-            // 第33版顶部一组依次：方向键连发、工具栏停留、上滑取消（用户定，不埋深处；
-            // 设置只留名称+当前值，不写解释长句）。
-            SrTierButtons("编辑方向键连发速度", "",
+            // 第34版顶部一组依次：上下连发、左右连发、工具栏停留、上滑取消（用户定，不埋深处；
+            // 设置只留名称+当前值，不写解释长句）。上下整行朗读留听的时间，首发 1000 连发默认 900；
+            // 左右逐字首发 600 连发默认 400；工具栏停留默认 400（600 迟钝）。
+            SrTierButtons("编辑上下连发速度", "",
+                listOf(Triple(500, "快速", "500 毫秒"), Triple(700, "中速", "700 毫秒"), Triple(900, "慢速", "900 毫秒")),
+                settings.srArrowVerticalRepeatMs) {
+                settings = settings.copy(srArrowVerticalRepeatMs = it); settings.save(context)
+            }
+            SrTierButtons("编辑左右连发速度", "",
                 listOf(Triple(300, "快速", "300 毫秒"), Triple(400, "中速", "400 毫秒"), Triple(500, "慢速", "500 毫秒")),
                 settings.srArrowRepeatMs) {
                 settings = settings.copy(srArrowRepeatMs = it); settings.save(context)
             }
             SrTierButtons("工具栏停留时间", "",
-                listOf(Triple(400, "快速", "400 毫秒"), Triple(600, "中速", "600 毫秒"), Triple(800, "慢速", "800 毫秒")),
+                listOf(Triple(300, "快速", "300 毫秒"), Triple(400, "中速", "400 毫秒"), Triple(600, "慢速", "600 毫秒")),
                 settings.srToolbarDwellMs) {
                 settings = settings.copy(srToolbarDwellMs = it); settings.save(context)
             }

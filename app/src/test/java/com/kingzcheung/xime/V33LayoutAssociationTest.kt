@@ -83,7 +83,9 @@ class V33LayoutAssociationTest {
     @Test fun defaults33() {
         val p = KeyboardInputPreferences()
         assertEquals(400, p.srArrowRepeatMs)
-        assertEquals(600, p.srToolbarDwellMs)
+        // 第34版工具栏停留默认改 400（600 迟钝），上下连发默认 900。
+        assertEquals(400, p.srToolbarDwellMs)
+        assertEquals(900, p.srArrowVerticalRepeatMs)
         assertFalse(p.voiceSwipeCancel)
     }
 
@@ -97,7 +99,9 @@ class V33LayoutAssociationTest {
     @Test fun arrowRepeatFourKeysShareSetting() {
         val edit = source("com/kingzcheung/xime/ui/keyboard/EditKeyboardLayout.kt")
         if (edit.isEmpty()) return
-        assertTrue(edit.contains("\"up\", \"down\", \"left\", \"right\" ->"))
+        // 第34版上下左右拆开：上下走 srArrowVerticalRepeatMs、左右走 srArrowRepeatMs。
+        assertTrue(edit.contains("\"up\", \"down\" ->"))
+        assertTrue(edit.contains("srArrowVerticalRepeatMs"))
         assertTrue(edit.contains("srArrowRepeatMs"))
         assertTrue(edit.contains("\"delete\" -> LocalKeyboardInputPreferences.current.srDeleteRepeatMs"))
     }

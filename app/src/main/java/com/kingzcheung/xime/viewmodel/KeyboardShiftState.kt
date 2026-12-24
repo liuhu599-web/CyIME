@@ -58,9 +58,13 @@ internal class KeyboardShiftState {
         if (_mode.value == ShiftMode.HELD) beforeHold = ShiftMode.CAPS else _mode.value = ShiftMode.CAPS
     }
 
-    fun onCharacterTyped() {
+    /**
+     * 一个字符上屏后更新状态。第34版：单次大写只被字母消耗，数字符号不消耗
+     * （先点大写再打数字再打字母，字母仍大写；密码键盘同口径）。
+     */
+    fun onCharacterTyped(isLetter: Boolean = true) {
         if (_mode.value == ShiftMode.HELD) usedWhileHeld = true
-        else if (_mode.value == ShiftMode.SINGLE) reset()
+        else if (_mode.value == ShiftMode.SINGLE && isLetter) reset()
     }
 
     /**

@@ -204,16 +204,20 @@ fun EditKeyboardLayout(
                     modifier = keyModifier,
                     repeatable = repeatable,
                     enabled = enabled,
-                    // 删除连删间隔跟删除三档；上、下、左、右四方向连发共用方向键三档（第33版，
-                    // 300/400/500 默认400），不许左右单独写死。
-                    // 长按首发四方向与删除统一 600ms（第三十二版删上下键 400ms 特殊首发），
+                    // 删除连删间隔跟删除三档；第34版上下左右拆开：上下首发 1000ms、连发
+                    // 500/700/900 默认900（整行朗读留听的时间，500 都太快跳两三格）；
+                    // 左右首发 600ms、连发 300/400/500 默认400。删除首发 600ms 不变。
                     // 摸到轻震、停稳 80ms、抬手强震音效一次都在共享 screenReaderLift 里。
                     srRepeatMs = when (command) {
                         "delete" -> LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
-                        "up", "down", "left", "right" ->
+                        "up", "down" ->
+                            LocalKeyboardInputPreferences.current.srArrowVerticalRepeatMs.toLong()
+                        "left", "right" ->
                             LocalKeyboardInputPreferences.current.srArrowRepeatMs.toLong()
                         else -> 200L
                     },
+                    srLongPressInitialMs = if (command == "up" || command == "down")
+                        SR_VERTICAL_LONG_PRESS_INITIAL_MS else SR_LONG_PRESS_INITIAL_MS,
                     // 四方向长按首发强震、连发每步轻震不加音效；删除键不带。
                     srRepeatFeedback = command in setOf("up", "down", "left", "right"),
                     // 上下键长按来源进动作串：首发 long_first、之后 repeat:次数，日志能分清；
@@ -331,8 +335,10 @@ internal fun EditorActionKey(
     onTab: (EditorTab) -> Unit = {},
     clickLabel: String? = null,
     enabled: Boolean = true,
-    /** 读屏模式长按连发间隔（删除跟主键盘三档，四方向 200ms）；首发统一 600ms。 */
+    /** 读屏模式长按连发间隔（删除跟删除三档、上下 500/700/900、左右 300/400/500）。 */
     srRepeatMs: Long = 200L,
+    /** 读屏长按首发：上下 1000ms、左右与删除 600ms（第34版）。 */
+    srLongPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,
     /** 读屏长按连发震动反馈：四方向首发强震、连发轻震无音效；删除键不带。 */
     srRepeatFeedback: Boolean = false,
     /** 读屏长按带序号回调（0 首发、1 起连发次数）；给了就代替普通长按连发，上下键用它带来源。 */
@@ -402,6 +408,7 @@ internal fun EditorActionKey(
                 longPressRepeatFeedback = enabled && repeatable && srRepeatFeedback,
                 onLongPressEnd = if (enabled && repeatable) onSrLongPressEnd else null,
                 repeatGateKey = when (label) { "向上" -> "up"; "向下" -> "down"; else -> null },
+                longPressInitialMs = srLongPressInitialMs,
             )
             // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
             // 语义 onClick 读屏模式保留（双击确认走这里）；下面 detectTapGestures 的

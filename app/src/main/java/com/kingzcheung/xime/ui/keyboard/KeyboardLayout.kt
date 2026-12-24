@@ -1021,12 +1021,15 @@ fun KeyboardLayout(
                                 } else null,
                                 tapKey = CHOONPU_INPUT.takeIf { choonpuOnShift },
                                 tapLabel = CHOONPU_KEY.takeIf { choonpuOnShift },
+                                // 第34版：中文无拼音组合时左键是「密码」进密码键盘，有拼音自动变分词。
+                                passwordEntry = srMergedSplitKey,
                             )
                             }
                             }
 
-                                // 第33版：分词已并入最左状态键（有拼音念「分词」抬手插撇号，
-                                // 无拼音/英文念「切到大写/切到小写」，长按锁定大写），不再单独占位。
+                                // 第34版：分词并入最左状态键（有拼音念「分词」抬手插撇号、长按也只分词；
+                                // 中文无拼音念「密码」进密码键盘；英文念「切到大写/切到小写」、
+                                // 长按 1000ms 锁定大写），不再单独占位。
                                 val srSplitKeyWeight = 0f
                                 val bottomKeys = renderRows.getOrElse(2) { listOf("z", "x", "c", "v", "b", "n", "m") }
                                 val bottomLayout = LocalCustomLayout.current
@@ -2088,6 +2091,8 @@ internal fun ShiftCapsKeyButton(
      */
     tapKey: String? = null,
     tapLabel: String? = null,
+    /** 第34版读屏中文状态键：无拼音组合点按进密码键盘（键面/朗读「密码」），有拼音仍是分词。 */
+    passwordEntry: Boolean = false,
 ) {
     var keyDown by remember { mutableStateOf(false) }
     val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
@@ -2160,22 +2165,32 @@ internal fun ShiftCapsKeyButton(
             // 读屏模式：大小写键摸到按目标状态朗读（小写念「切到大写」、大写念「切到小写」，
             // 照中英切换逻辑，第十二版用户定，不念 Shift），抬手切换。
             .screenReaderLift(
-                if (splitLabel) composingSplitLabel else tapLabel ?:
-                    if (shiftMode == ShiftMode.OFF) "切到大写" else "切到小写",
+                when {
+                    splitLabel -> composingSplitLabel
+                    tapLabel != null -> tapLabel
+                    passwordEntry -> "密码"
+                    shiftMode == ShiftMode.OFF -> "切到大写"
+                    else -> "切到小写"
+                },
                 {
                     when {
                         tapKey != null -> onKeyPress(tapKey)
                         splitLabel -> if (splitRedundant?.invoke() != true) onKeyPress(SYLLABLE_SEPARATOR)
+                        passwordEntry -> onKeyPress("password_keyboard")
                         else -> onKeyPress(shiftTapAction(currentTapLocks, false))
                     }
                 },
-                // 第33版长按逃生口：合并键有拼音时点按是分词，长按停稳锁定/取消大写并朗读状态。
-                longPressAction = {
-                    val locking = shiftMode != ShiftMode.CAPS
-                    onKeyPress("shift_caps")
-                    view.announceForAccessibility(if (locking) "已锁定大写" else "已取消大写锁定")
+                // 第34版：有拼音长按只分词不锁定（不挂长按，抬手插分词符）；中文无拼音长按抬手进密码键盘；
+                // 英文大小写键按住满 1000ms 才锁定/取消并朗读，不到 1 秒抬手是单次大写（600 太灵敏）。
+                longPressAction = if (splitLabel || passwordEntry || tapKey != null) null else {
+                    {
+                        val locking = shiftMode != ShiftMode.CAPS
+                        onKeyPress("shift_caps")
+                        view.announceForAccessibility(if (locking) "已锁定大写" else "已取消大写锁定")
+                    }
                 },
                 longPressOnce = true,
+                longPressInitialMs = SR_CAPS_LOCK_LONG_PRESS_MS,
                 minDwellMs = 80L,
             )
             .onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }
@@ -2298,9 +2313,9 @@ internal fun ShiftCapsKeyButton(
             )
         }
         else if (LocalScreenReaderTyping.current) {
-            // 读屏模式键面写「大小写」，不写 Shift（第十二版用户定）。
-            Text("大小写", color = colors.foreground, fontSize = 14.sp, maxLines = 1,
-                modifier = Modifier.testTag("shift-key-case"))
+            // 读屏模式键面：中文无拼音写「密码」（第34版），其余写「大小写」，不写 Shift。
+            Text(if (passwordEntry) "密码" else "大小写", color = colors.foreground, fontSize = 14.sp, maxLines = 1,
+                modifier = Modifier.testTag(if (passwordEntry) "shift-key-password" else "shift-key-case"))
         } else Icon(
             imageVector = ShiftKeyIcons.forMode(shiftMode),
             contentDescription = ShiftKeyIcons.description(shiftMode),

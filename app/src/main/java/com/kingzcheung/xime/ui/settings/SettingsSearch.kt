@@ -168,9 +168,10 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 输入 › 按键与手势（第三十二版只剩读屏打字、空格长按语音时长、工具栏停留、删除连删；
         // 选词记忆与自学习词库搬到智能 › 词库 › 语音自学习，条目在下面词库组）
         SettingsSearchEntry("读屏打字模式", gestures, gesturePage, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
-        SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板 太快 400 600 800"),
+        SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板 太快 太慢 迟钝 300 400 600"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
-        SettingsSearchEntry("编辑方向键连发速度", gestures, gesturePage, "编辑 方向键 上下左右 连发 速度 光标 移动 太快 太慢"),
+        SettingsSearchEntry("编辑上下连发速度", gestures, gesturePage, "编辑 上下 方向键 连发 速度 光标 移动 整行 太快 太慢 500 700 900"),
+        SettingsSearchEntry("编辑左右连发速度", gestures, gesturePage, "编辑 左右 方向键 连发 速度 光标 移动 逐字 太快 太慢 300 400 500"),
         SettingsSearchEntry("空格长按语音时长", gestures, gesturePage, "空格 长按 语音 录音 时长 震动"),
         SettingsSearchEntry("按住空格上滑取消", gestures, gesturePage, "空格 上滑 取消 语音 松手"),
         // 外观 › 候选词

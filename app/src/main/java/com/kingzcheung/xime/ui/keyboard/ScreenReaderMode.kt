@@ -106,8 +106,14 @@ private const val SR_STABLE_PX = 24f
 /** 工具栏停留宽容阈值：照天坦滑动最小偏移 15dp（约 48px），按钮内小幅移动不重置计时。 */
 const val SR_TOOLBAR_STABLE_PX = 72f // 第33版：48→72px，按钮内漂移容忍约24dp，滑入相邻按钮才重计时
 
-/** 读屏长按首发阈值：所有键统一摸住 600ms 走第一步（第三十二版删掉编辑上下键 400ms 特殊首发）。 */
+/** 读屏长按首发阈值：默认摸住 600ms 走第一步。编辑上下键传 1000、大小写锁定传 1000（第34版）。 */
 internal const val SR_LONG_PRESS_INITIAL_MS = 600L
+
+/** 编辑上下键长按首发（第34版）：整行朗读要留听的时间，按住 1 秒才走第一行。 */
+internal const val SR_VERTICAL_LONG_PRESS_INITIAL_MS = 1000L
+
+/** 大小写锁定长按阈值（第34版）：按住至少 1 秒才锁定，600 太灵敏；不到 1 秒抬手是单次大写。 */
+internal const val SR_CAPS_LOCK_LONG_PRESS_MS = 1000L
 
 /**
  * 编辑方向键到文首/文末停连发（第33版，32版日志 repeat changed=false 连触发9次）：
@@ -358,7 +364,7 @@ fun Modifier.screenReaderLift(
     /**
      * 带序号的长按连发回调：0 是首发、1 起是首发后第几次连发。给了就用它代替
      * [longPressAction] 走连发（编辑面板上下键靠它把来源写进动作串进日志）；
-     * [longPressOnce] 时只以 0 调用一次。首发统一摸住 [SR_LONG_PRESS_INITIAL_MS]，
+     * [longPressOnce] 时只以 0 调用一次。首发摸住 [longPressInitialMs]（默认 600ms），
      * 不影响空格语音（[screenReaderSpace] 自己的 holdMs）。
      */
     longPressActionIndexed: ((Int) -> Unit)? = null,
@@ -382,6 +388,8 @@ fun Modifier.screenReaderLift(
     twoStageDelete: Boolean = false,
     /** 到边停连发的键名（编辑上/下键用 "up"/"down"）；服务层置位后连发循环停住不震。 */
     repeatGateKey: String? = null,
+    /** 长按首发阈值：默认 600ms；编辑上下键与大小写锁定传 1000ms（第34版）。 */
+    longPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -402,7 +410,7 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete) {
+        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -428,7 +436,7 @@ fun Modifier.screenReaderLift(
                             if ((long != null || longIndexed != null) && !SrLift.voiceCancelActive) {
                                 hoverJob?.cancel()
                                 hoverJob = SrLift.scope.launch {
-                                    delay(SR_LONG_PRESS_INITIAL_MS)
+                                    delay(longPressInitialMs)
                                     // 首发前先置位：之后抬手 Exit 见 longFired 就不补发抬手动作。
                                     longFired = true
                                     if (longPressOnce) {

@@ -31,6 +31,9 @@ sealed class KeyboardLayoutState {
     /** 常用符号键盘（?123 进入的符号+数字混合键盘） */
     data object CommonSymbol : KeyboardLayoutState()
 
+    /** 密码键盘（第34版：数字行+字母直写+邮箱符号，不进 Rime 不学习） */
+    data object Password : KeyboardLayoutState()
+
     /** 笔画键盘（stroke schema 专用 T9 九宫格布局） */
     data object Stroke : KeyboardLayoutState()
 
