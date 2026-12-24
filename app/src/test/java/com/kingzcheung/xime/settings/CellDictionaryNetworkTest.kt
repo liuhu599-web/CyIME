@@ -44,7 +44,8 @@ class CellDictionaryNetworkTest {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         assertFalse(prefs.contains("cell_word_auto_update_checked_at"))
         assertTrue(prefs.getBoolean(CellWordAutoUpdate.KEY_ENABLED, false))
-        assertEquals(BuildConfig.BUILD_TYPE != "offline", CellWordAutoUpdate.isEnabled(contextWithInternet(true)))
+        // 第二十七版自动更新强制关：有联网权限也不自动更新词库。
+        assertFalse(CellWordAutoUpdate.isEnabled(contextWithInternet(true)))
     }
 
     @Test fun manualCheckAndOfferBothFailBeforeRequestWithoutPermission() {
@@ -53,7 +54,8 @@ class CellDictionaryNetworkTest {
         val download = assertThrows(IOException::class.java) {
             runBlocking { CellDictionaryManager.download(context, CellDictionaryCatalog.offers.first()) }
         }
-        assertEquals(CellDictionaryManager.NETWORK_UNAVAILABLE, check.message)
+        // 第35版：联网总开关默认关，门禁先明确提示打开开关，不发请求。
+        assertEquals(CellDictionaryManager.networkGateMessage(context), check.message)
         assertEquals(check.message, download.message)
     }
 

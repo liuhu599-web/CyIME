@@ -87,10 +87,22 @@ object PasswordKeyboardLogic {
 
     /** 返回打字键盘自动清锁定与单次大写，下次进密码键盘小写起步。 */
     fun resetOnReturn(): PasswordShift = PasswordShift.OFF
+
+    /** 第35版数字长按符号门槛：按住满 2000ms 才武装符号（34版 600ms 摸键听朗读的停留就触发，2 变 @）。 */
+    const val DIGIT_LONG_PRESS_MS = 2000L
+
+    /** 数字键抬手结果：不满 2 秒上屏数字，满 2 秒原地抬手上屏符号，滑开取消不上屏。 */
+    enum class DigitRelease { DIGIT, SYMBOL, CANCEL }
+
+    fun digitRelease(heldMs: Long, slidOff: Boolean): DigitRelease = when {
+        slidOff -> DigitRelease.CANCEL
+        heldMs >= DIGIT_LONG_PRESS_MS -> DigitRelease.SYMBOL
+        else -> DigitRelease.DIGIT
+    }
 }
 
 /**
- * 第34版密码键盘：顶行数字 1–0（长按出 !@#$%^&*()），三行字母默认小写直写上屏，
+ * 第34版密码键盘：顶行数字 1–0（第35版按住满 2 秒武装符号、抬手上屏，滑开取消），三行字母默认小写直写上屏，
  * 第三行大小写 1.5 / z–m 各 1 / 删除 1.5（与拼音键盘同落点），底行邮箱符号 @ 空格点，
  * 回车自动识别（发送/搜索/回车由服务层 enter 逻辑管），返回底右回打字键盘并清大小写状态。
  * 字母数字符号走 [onCommitText] 直写（不进 Rime、不联想、不学习），删除回车走 [onKeyPress]。
@@ -145,6 +157,9 @@ fun PasswordKeyboardLayout(
         onLongPress: (() -> Unit)? = null,
         longPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,
         repeatTap: Boolean = false,
+        /** 第35版长按武装抬手执行（数字行）：到阈值只震动朗读符号名，原地抬手才上屏，滑开取消。 */
+        longPressOnRelease: Boolean = false,
+        onLongPressArm: (() -> Unit)? = null,
     ) {
         Box(
             keyModifier.fillMaxHeight().padding(2.dp)
@@ -155,20 +170,24 @@ fun PasswordKeyboardLayout(
                     action = onTap,
                     longPressAction = when {
                         repeatTap -> onTap
+                        longPressOnRelease -> onLongPressArm
                         else -> onLongPress
                     },
                     longPressOnce = !repeatTap,
                     longPressRepeatMs = deleteRepeatMs,
                     longPressInitialMs = longPressInitialMs,
                     minDwellMs = 80L,
+                    longPressReleaseAction = if (longPressOnRelease) onLongPress else null,
                 )
                 .semantics(mergeDescendants = true) {
                     contentDescription = label
                     role = Role.Button
                     onClick { onTap(); true }
                 }
-                .pointerInput(label, repeatTap, longPressInitialMs) {
-                    // 非读屏触摸：点按生效；长按到阈值触发长按动作（大小写 1000ms、数字 600ms）；
+                // 第35版同 screenReaderLift：label 不作 key，锁定后改名不重启手势、抬手不补点按。
+                .pointerInput(repeatTap, longPressInitialMs, longPressOnRelease) {
+                    // 非读屏触摸：点按生效；长按到阈值触发长按动作（大小写 1000ms）；
+                    // 数字行满 2000ms 只武装（震动朗读符号名）、原地抬手上屏符号、滑出键外抬手取消；
                     // 删除按住连删。读屏模式 hover 不走这里，与主键盘同一口径。
                     awaitPointerEventScope {
                         while (true) {
@@ -190,13 +209,26 @@ fun PasswordKeyboardLayout(
                                 job = scope.launch {
                                     delay(longPressInitialMs)
                                     longFired = true
-                                    onLongPress()
+                                    if (longPressOnRelease) {
+                                        view.performHapticFeedback(
+                                            android.view.HapticFeedbackConstants.LONG_PRESS)
+                                        onLongPressArm?.invoke()
+                                    } else {
+                                        onLongPress()
+                                    }
                                 }
                             }
                             val up = waitForUpOrCancellation()
                             job?.cancel()
-                            // 短按抬手生效一次；长按/连删已触发过的不补。
-                            if (up != null && !longFired && !repeated) onTap()
+                            if (up != null && longFired && longPressOnRelease) {
+                                // 满 2 秒原地抬手上屏符号；滑出键外抬手取消不上屏。
+                                val inside = up.position.x in 0f..size.width.toFloat() &&
+                                    up.position.y in 0f..size.height.toFloat()
+                                if (inside) onLongPress?.invoke()
+                            } else if (up != null && !longFired && !repeated) {
+                                // 短按抬手生效一次；长按/连删已触发过的不补。
+                                onTap()
+                            }
                         }
                     }
                 },
@@ -227,8 +259,17 @@ fun PasswordKeyboardLayout(
                 key(
                     face = digit, label = digit, keyModifier = Modifier.weight(1.5f),
                     onTap = { commitNonLetter(digit) },
+                    // 第35版：按住满 2 秒震动朗读符号名武装，原地抬手符号上屏，滑开取消；
+                    // 不满 2 秒抬手上屏数字，摸键听朗读停留不触发。
                     onLongPress = {
                         PasswordKeyboardLogic.digitLongSymbols[digit]?.let { commitNonLetter(it) }
+                    },
+                    longPressInitialMs = PasswordKeyboardLogic.DIGIT_LONG_PRESS_MS,
+                    longPressOnRelease = true,
+                    onLongPressArm = {
+                        PasswordKeyboardLogic.digitLongSymbols[digit]?.let {
+                            view.announceForAccessibility(keySpokenLabel(it))
+                        }
                     },
                 )
             }

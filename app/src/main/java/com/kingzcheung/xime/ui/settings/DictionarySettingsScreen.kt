@@ -76,7 +76,8 @@ import com.kingzcheung.xime.viewmodel.phrasePlace
  * 标签行可横滚、保全名不截断，选中标签自动滚入可见处；深链 dictionary?tab=… 落对应标签
  * （见 [dictionaryTabIndex]）。错词反馈一行在标签行下方常驻，不随标签切换消失。短语对所有键盘通用。
  */
-internal val DictionaryTabTitles = listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词")
+// 第35版：第三标签改名写明下载（原版分类词库下载入口就在这里，叫「导入词库」用户找不到下载处）。
+internal val DictionaryTabTitles = listOf("我的短语", "语音自学习", "下载/导入词库", "删掉的候选", "查词")
 
 /** 路由 tab 参数 → 标签下标；认不出的（旧深链、空）落第一个「我的短语」，不落错标签。 */
 internal fun dictionaryTabIndex(tab: String?): Int = when (tab) {

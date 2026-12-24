@@ -83,9 +83,9 @@ class V33LayoutAssociationTest {
     @Test fun defaults33() {
         val p = KeyboardInputPreferences()
         assertEquals(400, p.srArrowRepeatMs)
-        // 第34版工具栏停留默认改 400（600 迟钝），上下连发默认 900。
+        // 第34版工具栏停留默认改 400（600 迟钝）；第35版上下连发默认放慢到 1200。
         assertEquals(400, p.srToolbarDwellMs)
-        assertEquals(900, p.srArrowVerticalRepeatMs)
+        assertEquals(1200, p.srArrowVerticalRepeatMs)
         assertFalse(p.voiceSwipeCancel)
     }
 

@@ -34,12 +34,12 @@ class V34PasswordKeyboardTest {
         assertEquals(400, migrateSrArrowHorizontalRepeatMs(400))
         assertEquals(500, migrateSrArrowHorizontalRepeatMs(500))
         assertEquals(400, migrateSrArrowHorizontalRepeatMs(null))
-        // 上下新键无存档落 900，不继承旧统一档
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(null))
-        assertEquals(500, migrateSrArrowVerticalRepeatMs(500))
-        assertEquals(700, migrateSrArrowVerticalRepeatMs(700))
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(900))
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(400))
+        // 第35版上下放慢 900/1200/1500 默认 1200：旧档 500/700→900、900→1200、无存档→1200
+        assertEquals(1200, migrateSrArrowVerticalRepeatMs(null))
+        assertEquals(900, migrateSrArrowVerticalRepeatMs(500))
+        assertEquals(900, migrateSrArrowVerticalRepeatMs(700))
+        assertEquals(1200, migrateSrArrowVerticalRepeatMs(900))
+        assertEquals(1200, migrateSrArrowVerticalRepeatMs(400))
     }
 
     // 6 工具栏停留默认 400 档位 300/400/600，旧存档 800→600、600→600、400→400。
@@ -150,7 +150,7 @@ class V34PasswordKeyboardTest {
         val settings = source("ui/settings/InputExperienceSettings.kt")
         assertTrue(settings.contains("编辑上下连发速度"))
         assertTrue(settings.contains("编辑左右连发速度"))
-        assertTrue(settings.contains("Triple(900, \"慢速\", \"900 毫秒\")"))
+        assertTrue(settings.contains("Triple(1500, \"慢速\", \"1500 毫秒\")"))
         assertTrue(settings.contains("Triple(300, \"快速\", \"300 毫秒\"), Triple(400, \"中速\", \"400 毫秒\"), Triple(600, \"慢速\", \"600 毫秒\")"))
         val edit = source("ui/keyboard/EditKeyboardLayout.kt")
         assertTrue(edit.contains("srArrowVerticalRepeatMs"))

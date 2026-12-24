@@ -42,7 +42,7 @@
     <string name="item_key_effect_summary">按键音效和振动反馈</string>
     <string name="section_smart">智能</string>
     <string name="item_dictionary_title">词库</string>
-    <string name="item_dictionary_summary">我的短语、语音自学习、导入词库、删掉的候选、查词</string>
+    <string name="item_dictionary_summary">我的短语、语音自学习、下载/导入词库、删掉的候选、查词</string>
     <string name="item_prediction_title">智能联想</string>
     <string name="item_prediction_summary">中文联想、英文补全和下一词建议</string>
     <string name="item_speech_title">语音转文本</string>

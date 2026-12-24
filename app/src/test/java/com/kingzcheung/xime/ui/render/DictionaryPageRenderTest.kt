@@ -85,7 +85,7 @@ class DictionaryPageRenderTest {
                 DictionarySettingsContent(onBack = {}, initialTab = 1)
             }
         }
-        val titles = listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词")
+        val titles = listOf("我的短语", "语音自学习", "下载/导入词库", "删掉的候选", "查词")
         var previousLeft = -1f
         titles.forEachIndexed { index, title ->
             val node = rule.onNodeWithTag("dictionary-tab-$index")

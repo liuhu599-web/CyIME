@@ -72,6 +72,8 @@ fun keySpokenLabel(text: String): String = when (text) {
     "语言切换" -> "中英切换"
     "@" -> "艾特"
     "#" -> "井号"
+    "$" -> "美元符号"
+    "^" -> "脱字符"
     "%" -> "百分号"
     "&" -> "和号"
     "*" -> "星号"
@@ -390,6 +392,12 @@ fun Modifier.screenReaderLift(
     repeatGateKey: String? = null,
     /** 长按首发阈值：默认 600ms；编辑上下键与大小写锁定传 1000ms（第34版）。 */
     longPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,
+    /**
+     * 长按武装、抬手执行（第35版，密码键盘数字长按符号）：给了则到阈值只震动音效并调
+     * [longPressAction] 作武装回调（朗读符号名），原地抬手才执行本回调上屏；
+     * 滑到相邻键（新键 Enter 取消待执行）即滑开取消，不上屏。须与 [longPressOnce] 同用。
+     */
+    longPressReleaseAction: (() -> Unit)? = null,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -398,6 +406,7 @@ fun Modifier.screenReaderLift(
     val currentLongIndexed = androidx.compose.runtime.rememberUpdatedState(longPressActionIndexed)
     val currentRepeatFeedback = androidx.compose.runtime.rememberUpdatedState(longPressRepeatFeedback)
     val currentLongEnd = androidx.compose.runtime.rememberUpdatedState(onLongPressEnd)
+    val currentLongRelease = androidx.compose.runtime.rememberUpdatedState(longPressReleaseAction)
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
@@ -410,7 +419,11 @@ fun Modifier.screenReaderLift(
             role = Role.Button
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
-        .pointerInput(label, minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs) {
+        // 第35版修大小写锁定原地抬手被取消：pointerInput 不能以 label 为 key——锁定后朗读名
+        // 由「切到大写」变「取消大写锁定」，协程重启把 longFired/enteredAt 清零，抬手被当点按
+        // 把锁定切掉（用户须划到字母区抬手才锁住）。label 只进语义、动作走 rememberUpdatedState，
+        // 手指按住期间改名不重启手势，长按已触发的抬手不补点按，锁定保持；再点一下才取消。
+        .pointerInput(minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
@@ -489,7 +502,12 @@ fun Modifier.screenReaderLift(
                             SrRepeatEdgeGate.clear(repeatGateKey)
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
                             val longEnd = currentLongEnd.value
-                            if (longFired && !longPressOnce && longEnd != null) {
+                            val longRelease = currentLongRelease.value
+                            if (longFired && longPressOnce && longRelease != null) {
+                                // 长按已武装（密码数字满 2 秒）：原地抬手才上屏符号；
+                                // 滑到相邻键会被新键 Enter 取消待执行，滑开即取消不上屏。
+                                SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); longRelease() }
+                            } else if (longFired && !longPressOnce && longEnd != null) {
                                 // 长按松手：不补抬手动作、不加震动音效，只报最后一步序号
                                 // （上下键念最终整行）；滑到相邻键会被新键 Enter 取消。
                                 val endIndex = lastRepeatIndex

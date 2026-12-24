@@ -204,8 +204,8 @@ fun EditKeyboardLayout(
                     modifier = keyModifier,
                     repeatable = repeatable,
                     enabled = enabled,
-                    // 删除连删间隔跟删除三档；第34版上下左右拆开：上下首发 1000ms、连发
-                    // 500/700/900 默认900（整行朗读留听的时间，500 都太快跳两三格）；
+                    // 删除连删间隔跟删除三档；上下左右拆开：上下首发 1000ms、连发
+                    // 900/1200/1500 默认1200（第35版放慢，整行朗读留听的时间，900 仍嫌快）；
                     // 左右首发 600ms、连发 300/400/500 默认400。删除首发 600ms 不变。
                     // 摸到轻震、停稳 80ms、抬手强震音效一次都在共享 screenReaderLift 里。
                     srRepeatMs = when (command) {
@@ -335,7 +335,7 @@ internal fun EditorActionKey(
     onTab: (EditorTab) -> Unit = {},
     clickLabel: String? = null,
     enabled: Boolean = true,
-    /** 读屏模式长按连发间隔（删除跟删除三档、上下 500/700/900、左右 300/400/500）。 */
+    /** 读屏模式长按连发间隔（删除跟删除三档、上下 900/1200/1500、左右 300/400/500）。 */
     srRepeatMs: Long = 200L,
     /** 读屏长按首发：上下 1000ms、左右与删除 600ms（第34版）。 */
     srLongPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,

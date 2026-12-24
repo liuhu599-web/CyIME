@@ -42,7 +42,9 @@ class CellDictionaryViewModel(application: Application) : AndroidViewModel(appli
 
     fun setAutoUpdate(enabled: Boolean) {
         if (enabled && !CellDictionaryManager.canDownload(context)) {
-            state.update { it.copy(autoUpdate = false, message = CellDictionaryManager.NETWORK_UNAVAILABLE, error = true) }
+            state.update { it.copy(autoUpdate = false,
+                message = CellDictionaryManager.networkGateMessage(context)
+                    ?: CellDictionaryManager.NETWORK_UNAVAILABLE, error = true) }
             return
         }
         CellWordAutoUpdate.setEnabled(context, enabled)

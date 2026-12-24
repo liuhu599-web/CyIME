@@ -114,7 +114,7 @@ class SettingsJumpIndexTest {
 
     /** 第三十二版词库五标签：顺序、tab 参数落点、选词记忆/自学习词库搬到智能 › 词库 › 语音自学习。 */
     @Test fun dictionaryTabsAndSelfLearnMovedUnderDictionary() {
-        assertEquals(listOf("我的短语", "语音自学习", "导入词库", "删掉的候选", "查词"), DictionaryTabTitles)
+        assertEquals(listOf("我的短语", "语音自学习", "下载/导入词库", "删掉的候选", "查词"), DictionaryTabTitles)
         assertEquals(0, dictionaryTabIndex(SettingsRoutes.DictionaryTabPhrases))
         assertEquals(1, dictionaryTabIndex(SettingsRoutes.DictionaryTabSelfLearn))
         assertEquals(2, dictionaryTabIndex(SettingsRoutes.DictionaryTabImport))
@@ -127,8 +127,8 @@ class SettingsJumpIndexTest {
             assertEquals("智能 › 词库 › 我的短语", it.path)
             assertEquals("dictionary?tab=phrases", it.target)
         }
-        entry("导入词库").let {
-            assertEquals("智能 › 词库 › 导入词库", it.path)
+        entry("下载/导入词库").let {
+            assertEquals("智能 › 词库 › 下载/导入词库", it.path)
             assertEquals("dictionary?tab=import", it.target)
         }
         entry("删掉的候选").let {

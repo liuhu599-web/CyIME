@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -165,8 +167,11 @@ fun CellDictionarySettingsPanel(
             state.message?.let { message -> item(key = "message") {
                 Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
                     if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    // 第35版：状态消息加 liveRegion，下载开始/成功/失败与联网开关提示读屏主动朗读，
+                    // 不再只是列表里一行字（摸不到等于静默失败）。
                     Text(message, style = MaterialTheme.typography.bodySmall,
-                        color = if (state.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        color = if (state.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             } }
             if (rows.isEmpty()) item {
@@ -263,7 +268,8 @@ private fun DictionaryRow(
         if (installed != null) Switch(checked = selected, onCheckedChange = onSelect, enabled = !busy,
             colors = settingsSwitchColors(),
             modifier = Modifier.semantics { contentDescription = "启用${item.name}" })
-        else TextButton(onClick = onDownload, enabled = !busy) { Text("下载") }
+        else TextButton(onClick = onDownload, enabled = !busy,
+            modifier = Modifier.semantics { contentDescription = "下载${item.name}" }) { Text("下载") }
         if (onSource != null || installed != null) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "${item.name}的更多操作") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

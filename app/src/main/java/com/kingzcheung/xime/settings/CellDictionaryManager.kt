@@ -20,19 +20,35 @@ import okhttp3.Response
 
 object CellDictionaryManager {
     internal const val NETWORK_UNAVAILABLE = "此版本无法联网更新词库，可从本地导入"
-    private class NetworkDenied(cause: Throwable? = null) : IOException(NETWORK_UNAVAILABLE, cause)
+    private class NetworkDenied(message: String = NETWORK_UNAVAILABLE, cause: Throwable? = null) :
+        IOException(message, cause)
 
-    fun canDownload(context: Context): Boolean =
-        com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context) &&
-            BuildConfig.BUILD_TYPE != "offline" &&
-            context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+    /**
+     * 第35版词库下载门禁文案：联网总开关关着时明确说先开开关（开关在模型管理页顶部），
+     * 不再笼统报「此版本无法联网」让用户以为版本不支持；版本无联网/无权限才报本地导入。
+     * 返回 null 表示可下载。
+     */
+    internal fun networkGateMessage(
+        networkEnabled: Boolean, offlineBuild: Boolean, hasInternetPermission: Boolean,
+    ): String? = when {
+        !networkEnabled -> "联网开关关着，先到模型管理页顶部打开联网开关再下载词库，下完记得关掉"
+        offlineBuild || !hasInternetPermission -> NETWORK_UNAVAILABLE
+        else -> null
+    }
+
+    fun networkGateMessage(context: Context): String? = networkGateMessage(
+        com.kingzcheung.xime.settings.SettingsPreferences.isNetworkEnabled(context),
+        BuildConfig.BUILD_TYPE == "offline",
+        context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED)
+
+    fun canDownload(context: Context): Boolean = networkGateMessage(context) == null
 
     // OkHttp executes asynchronous calls on its own dispatcher thread.
     internal val permissionGuard = Interceptor { chain ->
         try {
             chain.proceed(chain.request())
         } catch (denied: SecurityException) {
-            throw NetworkDenied(denied)
+            throw NetworkDenied(cause = denied)
         }
     }
 
@@ -45,7 +61,7 @@ object CellDictionaryManager {
     fun store(context: Context) = CellDictionaryStore(File(context.filesDir, "cell-dictionaries"))
 
     suspend fun download(context: Context, offer: CellDictionaryOffer): ByteArray {
-        if (!canDownload(context)) throw NetworkDenied()
+        networkGateMessage(context)?.let { throw NetworkDenied(it) }
         return downloadBytes(Request.Builder().url(offer.downloadUrl).header("Referer", offer.sourceUrl).build(),
             ScelDictionary.MAX_BYTES, "搜狗暂时无法下载，可从来源页下载后导入")
     }
@@ -79,7 +95,7 @@ object CellDictionaryManager {
 
     /** Runs only when requested in settings. A failed check leaves the active dictionary alone. */
     suspend fun checkWordUpdates(context: Context): Boolean {
-        if (!canDownload(context)) throw NetworkDenied()
+        networkGateMessage(context)?.let { throw NetworkDenied(it) }
         val bundled = bundledUpdates(context)
         var lastError: IOException? = null
         for (base in CYIME_STORE_BASE_URLS) {
