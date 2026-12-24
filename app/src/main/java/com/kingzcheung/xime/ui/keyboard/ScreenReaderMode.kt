@@ -381,19 +381,24 @@ fun Modifier.screenReaderLift(
 }
 
 /**
- * 汉字组词解释表（assets/sr_char_explain.tsv）：如 李→木子李、王→王子的王。
+ * 汉字组词解释（第二十九版天坦解释库整条念，用户定）：
  *
- * 多音字按读音选解释（第二十八版）：旧表一字一条，行只念「行为的行」、的只念「目的」，
- * 打 hang、de 也照念错读音。表里补了三列分读音条目（字、带声调拼音、解释，同一字多行，
- * 第一行最常用），两列旧条目照常生效、只作兜底。读音来源依次是：
- * 1. 候选注释 [reading]：Rime 拼写提示给的是这个候选的完整拼音（全拼、简拼、双拼都一样，
- *    双拼注释本身就是还原后的全拼），词组逐字对位即按词定音（银行 yin hang→银行的行）；
- * 2. 输入串 [input]：注释拿不到时，单字候选且输入正好是一个完整音节才用（全拼 hang）；
- *    简拼/首字母（如 h、yh）和双拼按键对不上任何完整音节，不猜；
- * 3. 都拿不到就念该字最常用读音的解释（分读音第一行），不并列念多读音：
- *    摸读候选要短，逐字解释里再并列更啰嗦，最常用读音大概率就是要的那个。
- * 注释拼音一般不带声调，只按音节选、同音节多声调取最常用（冠 guan→冠军的冠）；
- * 注释带声调（手写读音 xíng、数字调 hang2）时再按声调细选。
+ * 单字候选整条念 assets/sr_char_explain_tiantan.tsv（天坦解释库，自用，来源见文件头），
+ * 多音字逗号并列的几个读音段都念、不按拼音截段：打 hang 或 xing 摸到「行」都念
+ * 「航列的杭,形维的陉」，「卡」念「佧车的佧,卡壳的卡」，「的」念「目弟的弟,助词的的」。
+ * 候选栏、展开区、第一候选自动朗读都走这里，口径一致；同音字朗读稿原样保留。
+ * 用户定版覆盖已写进天坦表：它→动物的它、李→木子李（他/她/天/刘/张/王与源表一致）。
+ *
+ * 两到三个字的词组仍先念词组、再逐字念对应一段，不把每个字的整条都念出来：
+ * 有分读音行的字用 assets/sr_char_explain.tsv 的 342 条带拼音行按读音选段
+ * （银行 yin hang→银行的银、银行的行），无分读音行的字取天坦表第一段
+ * （英文逗号前，如银→银行的银）。四个字以上只念词组本身（用户 2026-12-20 定）。
+ * 词组读音来源是候选注释 [reading]（Rime 给的完整拼音，逐字对位）；
+ * 拿不到读音（联想、简拼）时，有分读音行的字念最常用读音段（分读音第一行），
+ * 不猜读音、也不整条并列。注释带声调（xíng、hang2）时再按声调细选，
+ * 不带声调只按音节选、同音节多声调取最常用。
+ * [input] 单字时不再参与选段（整条念）；保留参数是为调用方不用改，
+ * 天坦表缺字时才退回旧表按读音选段兜底。联想序号前缀（如「1 张」）先剥掉再查。
  */
 object CharExplain {
     /** 一条分读音解释：[syllable] 无调拼音（ü 写 v），[tone] 1–5，0 为表里没标。 */
@@ -402,49 +407,64 @@ object CharExplain {
     internal class Table(
         private val legacy: Map<String, String>,
         private val readings: Map<String, List<Reading>>,
+        private val whole: Map<String, String> = emptyMap(),
     ) {
-        /**
-         * 单字返回组词解释；两到三个字的词组先念词组、再逐字念组词解释，
-         * 如「刘备，姓刘的刘，准备的备」，表里没有的字只念字本身。
-         * 四个字以上只念词组本身（用户 2026-12-20 定，逐字念太啰嗦）。
-         * 联想候选与拼音候选共用：联想可能带序号前缀（如「1 张」），先剥掉再查，
-         * 否则长度不为 1 会跳过解释、只念字本身。英文词、数字串不逐字解释。
-         */
+        internal fun withWhole(whole: Map<String, String>): Table = Table(legacy, readings, whole)
+
         fun explain(text: String, reading: String? = null, input: String? = null): String {
             val bare = text.trim().removePrefixNumberLabel()
             if (bare.isEmpty()) return bare
-            val syllables = syllablesOf(reading, bare.length)
-                ?: if (bare.length == 1) syllablesOf(input, 1) else null
-            if (bare.length == 1) return explainChar(bare, syllables?.firstOrNull())
+            if (bare.length == 1) {
+                // 单字整条念，不看 reading/input、不按拼音截段；天坦表没有才退回旧表选段。
+                whole[bare]?.let { return it }
+                val syllable = syllablesOf(reading, 1)?.firstOrNull()
+                    ?: syllablesOf(input, 1)?.firstOrNull()
+                return explainCharSegment(bare, syllable)
+            }
             if (bare.length > 3 || bare.none { it.isHan() }) return bare
+            val syllables = syllablesOf(reading, bare.length)
             val perChar = bare.mapIndexed { index, ch ->
-                if (ch.isHan()) explainChar(ch.toString(), syllables?.getOrNull(index)) else ch.toString()
+                if (ch.isHan()) explainCharSegment(ch.toString(), syllables?.getOrNull(index))
+                else ch.toString()
             }
             return bare + "，" + perChar.joinToString("，")
         }
 
-        private fun explainChar(char: String, syllable: Reading?): String {
+        /** 词组逐字的一段：有分读音行按读音选（拿不到读音念最常用段），无分读音行取天坦第一段。 */
+        private fun explainCharSegment(char: String, syllable: Reading?): String {
             val options = readings[char]
-            if (options.isNullOrEmpty()) return legacy[char] ?: char
-            if (syllable != null) {
-                if (syllable.tone > 0) {
-                    options.firstOrNull { it.syllable == syllable.syllable && it.tone == syllable.tone }
-                        ?.let { return it.explain }
+            if (!options.isNullOrEmpty()) {
+                if (syllable != null) {
+                    if (syllable.tone > 0) {
+                        options.firstOrNull { it.syllable == syllable.syllable && it.tone == syllable.tone }
+                            ?.let { return it.explain }
+                    }
+                    options.firstOrNull { it.syllable == syllable.syllable }?.let { return it.explain }
                 }
-                options.firstOrNull { it.syllable == syllable.syllable }?.let { return it.explain }
+                // 没读音、或读音对不上任何分读音条目（注释是形码/释义等）：念最常用读音段。
+                return options.first().explain
             }
-            // 没读音、或读音对不上这个字的任何分读音条目（注释是形码/释义等）：念最常用读音。
-            return options.first().explain
+            whole[char]?.let { return firstSegment(it) }
+            return legacy[char] ?: char
         }
+
+        /** 天坦整条的第一段：英文逗号是多音字分段符；中文逗号多是释义内标点，不当分段符。 */
+        private fun firstSegment(wholeExplain: String): String =
+            wholeExplain.split(',').firstOrNull { it.isNotBlank() }?.trim() ?: wholeExplain
     }
 
     @Volatile private var table: Table? = null
 
     private fun load(context: Context): Table {
         table?.let { return it }
-        val loaded = runCatching {
+        // 两张表分开加载：一张读失败另一张照常生效（天坦表失败退回旧表选段，反之单字整条、词组取第一段）。
+        val base = runCatching {
             context.assets.open("sr_char_explain.tsv").bufferedReader().useLines { parse(it) }
         }.getOrDefault(Table(emptyMap(), emptyMap()))
+        val whole = runCatching {
+            context.assets.open("sr_char_explain_tiantan.tsv").bufferedReader().useLines { parseWhole(it) }
+        }.getOrDefault(emptyMap())
+        val loaded = base.withWhole(whole)
         table = loaded
         return loaded
     }
@@ -470,6 +490,19 @@ object CharExplain {
             }
         }
         return Table(legacy, readings)
+    }
+
+    /** 解析天坦整条表：两列（字、整条解释），# 开头是注释行，空键/空解释不收。 */
+    internal fun parseWhole(lines: Sequence<String>): Map<String, String> {
+        val whole = HashMap<String, String>()
+        for (line in lines) {
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val fields = line.split('\t')
+            if (fields.size == 2 && fields[0].isNotEmpty() && fields[1].isNotEmpty()) {
+                whole[fields[0]] = fields[1]
+            }
+        }
+        return whole
     }
 
     fun explain(context: Context, text: String, reading: String? = null, input: String? = null): String =
@@ -545,7 +578,7 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?, firstComm
     val context = LocalContext.current
     LaunchedEffect(inputText, firstCandidate, firstComment) {
         if (inputText.isNotEmpty() && !firstCandidate.isNullOrEmpty()) {
-            // 多音字按首选的注释拼音选解释（打 hang 首选行念银行的行），注释没有再拿输入串兜底。
+            // 与摸候选同一口径：单字整条念（打 hang 首选行念「航列的杭,形维的陉」），词组逐字按注释拼音选段。
             view.announceForAccessibility(
                 CharExplain.explain(context, firstCandidate, reading = firstComment, input = inputText))
         }

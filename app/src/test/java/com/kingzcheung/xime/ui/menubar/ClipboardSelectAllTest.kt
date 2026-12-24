@@ -1,25 +1,13 @@
 package com.kingzcheung.xime.ui.menubar
 
-import com.kingzcheung.xime.clipboard.ClipboardCard
-import com.kingzcheung.xime.clipboard.ClipboardItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 用户 11-11：多选的全选圈放到每一栏，固定栏和下面那栏各选各的。 */
+/** 第二十九版真列表：多选只有一个全选圈，选当前标签全部记录；再点只取消这一批。 */
 class ClipboardSelectAllTest {
-    private fun text(id: Long) = ClipboardCard.Text(ClipboardItem(id, "记录$id", timestamp = id))
-    private val cards = listOf(text(1), text(2), text(3))
-    private val pins = setOf("text:1")
-
-    @Test fun eachSectionSelectsOnlyItsOwnRecords() {
-        assertEquals(setOf("text:1"), clipboardSectionKeys(cards, pins, fixed = true))
-        assertEquals(setOf("text:2", "text:3"), clipboardSectionKeys(cards, pins, fixed = false))
-        assertEquals(emptySet<String>(), clipboardSectionKeys(emptyList(), pins, fixed = false))
-    }
-
-    @Test fun togglingOneSectionLeavesTheOtherAlone() {
-        val recent = clipboardSectionKeys(cards, pins, fixed = false)
-        // Some records picked by hand, one of them fixed: select-all of the lower section keeps the fixed one.
+    @Test fun togglingSelectAllLeavesHandPickedOthersAlone() {
+        val recent = setOf("text:2", "text:3")
+        // Some records picked by hand outside this tab: select-all here keeps them.
         val picked = toggleClipboardSection(setOf("text:1", "text:2"), recent)
         assertEquals(setOf("text:1", "text:2", "text:3"), picked)
         // Tapping it again clears only that section.

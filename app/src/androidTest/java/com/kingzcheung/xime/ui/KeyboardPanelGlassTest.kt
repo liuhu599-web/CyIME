@@ -77,7 +77,7 @@ class KeyboardPanelGlassTest {
                                     1 -> EmojiKeyboardLayout(onEmojiSelect = {}, onBack = {}, backgroundColor = background,
                                         textColor = foreground, accentColor = Color.Blue, modifier = Modifier.fillMaxSize())
                                     2 -> ClipboardBoardView(emptyList(), emptyList(), false, false, emptySet(), false, null,
-                                        onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                                        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                                         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                                         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
                                         onPullRemote = null, modifier = Modifier.fillMaxSize())

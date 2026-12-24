@@ -34,6 +34,15 @@ data class ClipboardImage(val uri: String, val mimeType: String, val timestamp: 
     val source: String? = null, val sha256: String? = null)
 data class ImagePasteFailure(val image: ClipboardImage, val packageName: String)
 
+/**
+ * 粘贴过的图片移到最前面：只把 [uri] 那条的时间改成 [now] 并排到第一，不删任何条目；
+ * 收藏（固定/分组）的图片照样动（第二十九版收藏只作标记、不压顶）。不在历史里原样返回。
+ */
+internal fun clipboardImagesMovedToTop(history: List<ClipboardImage>, uri: String, now: Long): List<ClipboardImage> {
+    val item = history.firstOrNull { it.uri == uri } ?: return history
+    return listOf(item.copy(timestamp = maxOf(item.timestamp, now))) + history.filterNot { it.uri == uri }
+}
+
 /** One atomic render snapshot: a source toggle and its refreshed items arrive together. */
 data class ClipboardImageBoardSnapshot(
     val images: List<ClipboardImage> = emptyList(),
@@ -287,11 +296,12 @@ class ClipboardImages internal constructor(
             val source = Uri.parse(image.uri)
             val ownName = source.lastPathSegment
             if (source.authority == "${context.packageName}.fileprovider" && source.pathSegments.firstOrNull() == "clipboard_images" && ownName != null && File(directory, ownName).isFile) {
-                if (history.none { it.uri == image.uri && it.timestamp == image.timestamp }) {
-                    history = retainHistory(listOf(image) + history.filter { it.uri != image.uri })
-                    save()
-                    publish()
-                }
+                // 已在历史里的保留原记录（尤其刚粘贴置顶改过的时间，别被调用方手里的旧时间盖回去）；
+                // 复制新图走 capture，它随后按复制时刻再定时间，不受影响。
+                history.firstOrNull { it.uri == image.uri }?.let { return@withLock it }
+                history = retainHistory(listOf(image) + history.filter { it.uri != image.uri })
+                save()
+                publish()
                 return@withLock image
             }
             // 按地址加复制时间记：有的应用每次复制都用同一个地址放不同的图，只按地址认会一直拿到第一次那张（#174）。
@@ -379,16 +389,14 @@ class ClipboardImages internal constructor(
     fun cacheUsedBytes(): Long = directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() }
 
     /**
-     * 双击粘贴过的图片移到最前面（第二十七版固定行为，同文字的 moveToTop）：
-     * 只把这条历史的时间改成现在并排到最前，不删任何条目；固定的本来就在收藏里，不动顺序。
-     * 不在历史里的（原固定截图）什么都不做。
+     * 双击粘贴过的图片移到最前面（同文字的 moveToTop）：收藏图片也动，见 [clipboardImagesMovedToTop]。
+     * 不在历史里的（相册原图）这里什么都不做，粘贴成功后由 pasteClipboardImage 对缓存副本再调一次。
      */
     fun moveToTop(uri: String) {
         scope.launch { mutex.withLock {
-            val item = history.firstOrNull { it.uri == uri } ?: return@withLock
-            if ("image:$uri" in pinnedKeys()) return@withLock
-            val moved = item.copy(timestamp = System.currentTimeMillis())
-            history = listOf(moved) + history.filterNot { it.uri == uri }
+            val moved = clipboardImagesMovedToTop(history, uri, now())
+            if (moved === history) return@withLock
+            history = moved
             save()
             publish()
         } }

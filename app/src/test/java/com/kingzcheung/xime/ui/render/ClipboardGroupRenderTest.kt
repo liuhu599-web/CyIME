@@ -11,9 +11,6 @@ import com.kingzcheung.xime.ui.theme.XimeTheme
 import com.kingzcheung.xime.ui.settings.ClipboardGroupSettingsContent
 import androidx.compose.ui.test.onNodeWithText
 import com.kingzcheung.xime.clipboard.clipboardTabs
-import com.kingzcheung.xime.clipboard.ClipboardGroupStore
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -64,9 +61,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * 剪贴板自定义分组：分类栏里自带分类后面的分组、分组页的内容，以及长按记录后的「放入分组」菜单。
- * 手机和平板宽度、深浅色、玻璃各一张；记录全是假数据。
- * 只在设置了环境变量 CYIME_RENDER_OUT=<目录> 时出图（平时跳过）。
+ * 剪贴板面板只剩全部/收藏后的行为：原分组数据算收藏、旧标签位置回落全部、纯时间序、
+ * 长按菜单无分组入口、粘贴后重开从头。手机和平板宽度、深浅色、玻璃各一张出图；
+ * 记录全是假数据。出图只在设置了环境变量 CYIME_RENDER_OUT=<目录> 时跑（平时跳过 renderGroups）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "w1400dp-h1600dp-hdpi")
@@ -84,53 +81,42 @@ class ClipboardGroupRenderTest {
         hidden = setOf(ClipboardFilter.EMAIL),
     )
 
-    @Test fun dragGroupAheadOfTextThenRenameAndDeleteByButton() {
-        val store = ClipboardGroupStore.getInstance(rule.activity)
-        store.add("收藏", listOf("text:7"))
-        val id = store.state.value.groups.single().id
+    /** 第二十七版分组已停用：设置页只剩停用说明，没有拖动排序/改名/删除入口，标签只剩全部/收藏。 */
+    @Test fun groupSettingsPageOnlyShowsDiscontinuedNotice() {
         rule.setContent { XimeTheme(darkTheme = true) { ClipboardGroupSettingsContent(onBack = {}) } }
-        val from = rule.onNodeWithTag("clipboard-order:group:$id").fetchSemanticsNode().boundsInRoot.center
-        val to = rule.onNodeWithTag("clipboard-order:TEXT").fetchSemanticsNode().boundsInRoot.center
-        rule.onRoot().performTouchInput {
-            down(from)
-            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 50)
-            for (i in 1..12) moveTo(from + (to - from) * (i / 12f))
-            up()
-        }
-        rule.waitForIdle()
-        assertEquals(listOf("ALL", "group:$id", "TEXT"), clipboardTabs(store.state.value).take(3).map { it.key })
-        rule.onNodeWithContentDescription("改名").performClick()
-        rule.onNodeWithTag("clipboard-group-name").performTextReplacement("常用")
-        rule.onNodeWithTag("clipboard-group-name-save").performClick()
-        assertEquals("常用", clipboardTabs(store.state.value)[1].label)
-        assertEquals(id, store.state.value.members["text:7"])
-        rule.onNodeWithContentDescription("删除").performClick()
-        rule.onNodeWithText("取消").performClick()
-        assertEquals(id, store.state.value.groups.single().id)
-        rule.onNodeWithContentDescription("删除").performClick()
-        rule.onNodeWithTag("clipboard-group-delete-confirm").performClick()
-        rule.waitForIdle()
-        assertEquals("TEXT", clipboardTabs(store.state.value)[1].key)
+        rule.onNodeWithText("剪贴板分组已停用", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-order:TEXT").assertDoesNotExist()
+        rule.onNodeWithContentDescription("改名").assertDoesNotExist()
+        rule.onNodeWithContentDescription("删除").assertDoesNotExist()
+        // 原分组数据还在也不成页：不管存了什么分组，面板标签恒为全部/收藏。
+        assertEquals(listOf("ALL", "FAVORITES"), clipboardTabs(groups).map { it.key })
     }
 
-    @Test fun boardShowsAnInterleavedGroupAheadOfBuiltInFilters() {
+    /** 只剩全部/收藏：存着的原分组和旧分类顺序都不成标签；原分组成员在收藏里，全部里按时间排。 */
+    @Test fun boardShowsOnlyAllAndFavoritesTabs() {
         KeyboardThemes.initFromConfig(rule.activity)
         val moved = groups.reordered(listOf("group:g2", "IMAGE", "TEXT", "group:g1"))
         rule.setContent { ClipboardGroupTestBoard(800, text, pins, moved, "ALL") }
-        val centers = listOf("ALL", "group:g2", "IMAGE", "TEXT", "group:g1").map {
+        val centers = listOf("ALL", "FAVORITES").map {
             rule.onNodeWithTag("clipboard-filter:$it").fetchSemanticsNode().boundsInRoot.center.x
         }
         assertTrue(centers.zipWithNext().all { (a, b) -> a < b })
-        rule.onNodeWithTag("clipboard-filter:group:g2").performClick()
+        listOf("group:g2", "group:g1", "IMAGE", "TEXT", "UNGROUPED").forEach {
+            rule.onNodeWithTag("clipboard-filter:$it").assertDoesNotExist()
+        }
+        // 全部纯按使用时间：最近复制的 11 在第一行，收藏的 1 不压顶。
+        rule.onNodeWithTag("clipboard-card:text:11").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").performClick()
+        // 原分组 g2 的成员 3 在收藏里；没收藏的历史 11 不在。
         rule.onNodeWithTag("clipboard-card:text:3").assertExists()
-        rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card:text:11").assertDoesNotExist()
     }
 
-    @Test fun moreButtonAsksBeforeDeletingOnlyThatRecord() {
+    @Test fun longPressMenuAsksBeforeDeletingOnlyThatRecord() {
         var removed = emptyList<String>()
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL",
-            onPaste = { error("菜单不能触发粘贴") }, remove = { removed = it }) }
-        rule.onNodeWithTag("clipboard-card-more:text:11").performTouchInput { click() }
+            onPaste = { _, _ -> error("菜单不能触发粘贴") }, remove = { removed = it }) }
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
         rule.onNodeWithText("删除").assertIsDisplayed().performTouchInput { click() }
         assertTrue(removed.isEmpty())
         rule.onNodeWithTag("clipboard-confirm-delete").performTouchInput { click() }
@@ -138,23 +124,30 @@ class ClipboardGroupRenderTest {
         assertEquals(listOf("text:11"), removed)
     }
 
-    @Test fun restoredGroupIsVisibleInTheScrollableHeader() {
+    /** 旧版本存下的分组位置恢复时分组标签已不存在：回落全部，原分组成员照样在全部里。 */
+    @Test fun restoredGroupTabFallsBackToAll() {
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, null,
             resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0)) }
-        rule.onNodeWithTag("clipboard-filter:group:g2").assertIsSelected().assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-card:text:3").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-filter:group:g2").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected().assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-card:text:11").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").performClick()
+        rule.onNodeWithTag("clipboard-card:text:3").assertExists()
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-restored-group.png")) }
     }
 
-    @Test fun moreButtonDoesNotPasteAndMultiSelectHidesIt() {
+    @Test fun longPressMenuDoesNotPasteAndMultiSelectHidesMoreButton() {
         var pastes = 0
-        rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL", onPaste = { pastes++ }) }
-        rule.onNodeWithTag("clipboard-card-more:text:1").performTouchInput { click() }
-        rule.onNodeWithTag("clipboard-item-group").assertExists()
-        rule.onNodeWithText("多选").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL", onPaste = { _, _ -> pastes++ }) }
+        // 纯时间序：第一行是最近复制的 11，收藏的 1 不压顶（不在首屏）。
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        // 长按菜单只剩收藏/删除/朗读/编辑/分词/片段/多选，分组入口已删。
+        rule.onNodeWithTag("clipboard-item-favorite").assertExists()
+        rule.onNodeWithTag("clipboard-item-group").assertDoesNotExist()
+        rule.onNodeWithText("多选").performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithTag("clipboard-exit-selection").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-card-more:text:1").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-card:text:1").performClick()
+        rule.onNodeWithTag("clipboard-card-more:text:11").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card:text:11").performClick()
         assertEquals(0, pastes)
     }
 
@@ -178,18 +171,20 @@ class ClipboardGroupRenderTest {
         rule.setContent {
             XimeTheme(darkTheme = true) {
                 ConnectedClipboardBoard(manager.clipboardItems.collectAsState().value, false, false,
-                    onBack = {}, onQuickSend = {}, onSelectText = {}, onRemoveText = {}, onAddQuick = {},
+                    onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onRemoveText = {}, onAddQuick = {},
                     onSplit = { _, _ -> }, onImageSelect = {}, onImageShare = { _, _ -> }, onSystemPaste = {},
                     onPullRemote = null, modifier = Modifier.width(360.dp).height(220.dp))
             }
         }
         rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
-        rule.onNodeWithText(sample).assertIsDisplayed()
+        // 整行一个无障碍节点，标签就是内容；行内子文本不单独成节点。
+        rule.onNodeWithContentDescription(sample).assertIsDisplayed()
         assertEquals(null, manager.pendingBoardCopy.value)
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-system-copy.png")) }
     }
 
-    @Test fun freshCopyEscapesRestoredImageTabEvenWhenRoomArrivesLater() {
+    /** 旧图片标签位置恢复时回落全部（图片也混在全部里一行一条）；迟到的新复制到了一样在全部第一行定位。 */
+    @Test fun freshCopyShowsInAllWhenRestoredImageTabIsGone() {
         val items = mutableStateOf(text)
         val remaining = mutableStateOf<Long?>(2000L)
         rule.setContent {
@@ -197,14 +192,13 @@ class ClipboardGroupRenderTest {
                 resume = ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0),
                 newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
         }
-        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
         rule.runOnIdle { items.value = listOf(ClipboardItem(999, "刚复制的普通文字", timestamp = 2000L)) + text }
         rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
         rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
         assertEquals(null, remaining.value)
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-new-copy.png")) }
-        rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().assertIsDisplayed().performTouchInput { click() }
-        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
     }
 
     @Test fun userChosenTabWinsOverDelayedCopy() {
@@ -213,53 +207,68 @@ class ClipboardGroupRenderTest {
             ClipboardGroupTestBoard(360, text, pins, groups, null,
                 resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0), newCopyAt = copyAt.value)
         }
-        rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        // 旧分组位置回落全部；用户主动切到收藏后，迟到的普通复制不把人拽回全部。
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
         rule.runOnIdle { copyAt.value = text.last().timestamp }
-        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
+        rule.onNodeWithTag("clipboard-card:text:14").assertDoesNotExist()
     }
 
-    @Test fun reopenAtSameRecordAfterPasteNewCopiesAndPageReload() {
+    /**
+     * 没粘贴就关：重开恢复到离开的那条（旧锚点照旧）。
+     * 粘贴后关（第二十九版新规格）：不再存旧锚点，粘贴的那条按使用时间移到最前，
+     * 重开从头看、第一行就是刚粘贴的，不再回到深处原位。
+     */
+    @Test fun reopenRestoresPlaceUnlessPastedThenStartsAtFirstRow() {
         val history = (1L..380L).map { ClipboardItem(it, "历史消息 $it", timestamp = 1000L - it) }
         val visible = mutableStateOf(true)
         val items = mutableStateOf(history)
-        val remaining = mutableStateOf<Long?>(2000L)
+        val resume = mutableStateOf<ClipboardBoardPosition?>(null)
         var saved: ClipboardBoardPosition? = null
+        var saveCalls = 0
         var paste = ""
         rule.setContent {
             if (visible.value) ClipboardGroupTestBoard(360, items.value, emptySet(), groups, null,
-                onPaste = { paste = it; visible.value = false }, resume = saved, save = { saved = it },
-                list = true, total = 381, newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
+                onPaste = { text, _ -> paste = text; visible.value = false }, resume = resume.value,
+                save = { saved = it; saveCalls++ }, list = true, total = 381)
         }
-        rule.onNodeWithTag("clipboard-filter:UNGROUPED").performClick()
-        rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-records").performScrollToIndex(330)
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-records").performScrollToIndex(333)
         rule.waitForIdle()
         val key = rule.onNodeWithTag("clipboard-card:text:334")
         key.assertIsDisplayed()
         val top = key.fetchSemanticsNode().boundsInRoot.top
+        // 没粘贴关掉：存下深处锚点，重开回到同一条同一位置。
+        rule.runOnIdle { visible.value = false }
+        rule.waitForIdle()
+        assertEquals("ALL", saved?.tabKey)
+        assertEquals("text:334", saved?.anchor)
+        assertTrue(saved.toString(), (saved?.index ?: 0) >= 300)
+        rule.runOnIdle { resume.value = saved; visible.value = true }
+        rule.waitForIdle()
+        key.assertIsDisplayed()
+        assertEquals(top, key.fetchSemanticsNode().boundsInRoot.top, 2f)
+        // 粘贴这条后关掉：面板不再存旧锚点（生产里 manager 同时清掉已存位置）。
+        val savesBeforePaste = saveCalls
         key.performClick()
         rule.waitForIdle()
         assertEquals("历史消息 334", paste)
-        assertEquals("UNGROUPED", saved?.tabKey)
-        assertTrue(saved.toString(), (saved?.index ?: 0) >= 300)
-        rule.runOnIdle { items.value = history.take(300); visible.value = true }
+        assertEquals(savesBeforePaste, saveCalls)
+        // 粘贴置顶后的数据重开：从头看，第一行就是刚粘贴的 334，原来第一条 1 排它下面。
+        rule.runOnIdle {
+            items.value = history.map { if (it.id == 334L) it.copy(timestamp = 2000L) else it }
+            resume.value = null
+            visible.value = true
+        }
         rule.waitForIdle()
-        rule.runOnIdle { items.value = listOf(ClipboardItem(999, "新复制的内容", timestamp = 2000L)) + history }
-        rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-filter:UNGROUPED").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
         key.assertIsDisplayed()
-        assertEquals(top, key.fetchSemanticsNode().boundsInRoot.top, 2f)
+        val first = rule.onNodeWithTag("clipboard-card:text:1")
+        first.assertIsDisplayed()
+        assertTrue(key.fetchSemanticsNode().boundsInRoot.top < first.fetchSemanticsNode().boundsInRoot.top)
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-reopen.png")) }
-        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed()
-        rule.runOnIdle { visible.value = false }
-        rule.waitForIdle()
-        assertEquals(2000L, remaining.value)
-        rule.runOnIdle { visible.value = true }
-        key.assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-latest").assertDoesNotExist()
-        assertEquals(null, remaining.value)
     }
 
     @Test fun renderGroups() {
@@ -273,7 +282,7 @@ class ClipboardGroupRenderTest {
                     for (width in listOf(360, 800)) for (dark in listOf(true, false)) for (glass in listOf(false, true)) {
                         Row(Modifier.padding(vertical = 2.dp)) {
                             Label(width, dark, glass)
-                            Board(width, dark, glass, "group:g1")
+                            Board(width, dark, glass, "FAVORITES")
                         }
                     }
                 } else {
@@ -289,49 +298,35 @@ class ClipboardGroupRenderTest {
             rule.runOnIdle { frame.intValue = index }
             rule.waitForIdle()
             saveBoard(File(out, "clipboard-all-$index.png"))
-            if (index == 1) rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
-            else rule.onNodeWithTag("clipboard-card-more:text:1").performTouchInput { click() }
+            // 纯时间序第一行是最近复制的 11；长按菜单已无分组入口。
+            rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
             rule.waitForIdle()
             save(File(out, "clipboard-groups-item-menu-$index.png"))
-            rule.onNodeWithTag("clipboard-item-group").performClick()
-            rule.waitForIdle()
-            save(File(out, "clipboard-groups-choose-$index.png"))
-            rule.onNodeWithTag("clipboard-group-menu-dismiss").performClick()
+            rule.onNodeWithTag("clipboard-item-menu-dismiss").performClick()
             rule.waitForIdle()
         }
     }
 
-    @Test fun phrasesButtonWithoutGroupsShowsCreateGroupNotice() {
-        var manageCalls = 0
-        val emptyGroups = mutableStateOf(ClipboardGroupState())
-        val phrasesMissing = mutableStateOf(true)
+    /** 常用语入口第二十七版直接落在「收藏」标签：没有分组也不弹新建分组提示，收藏记录照常显示。 */
+    @Test fun phrasesOpenFavoritesWithoutGroupsOrCreateNotice() {
         rule.setContent {
             MaterialTheme {
                 ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
-                    onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                    onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                     onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                     onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
                     onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
-                    groups = emptyGroups.value, phrasesMissingGroup = phrasesMissing.value,
-                    onManageGroups = { if (it == null) manageCalls++ },
+                    groups = ClipboardGroupState(), initialTabKey = "FAVORITES",
                     modifier = Modifier.width(360.dp).height(260.dp))
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-phrases-no-group").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-phrases-create-group").performClick()
-        assertEquals(1, manageCalls)
-
-        // 普通剪贴板入口打开（phrasesMissingGroup = false）或已有分组时，不显示该提示。
-        rule.runOnIdle { phrasesMissing.value = false }
-        rule.waitForIdle()
         rule.onNodeWithTag("clipboard-phrases-no-group").assertDoesNotExist()
-        rule.runOnIdle {
-            phrasesMissing.value = true
-            emptyGroups.value = groups
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-phrases-no-group").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-phrases-create-group").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
+        // 收藏的常用语在，普通历史不在这一页。
+        rule.onNodeWithTag("clipboard-card:text:1").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-card:text:11").assertDoesNotExist()
     }
 
     @androidx.compose.runtime.Composable
@@ -372,7 +367,7 @@ class ClipboardGroupRenderTest {
 
 @androidx.compose.runtime.Composable
 internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins: Set<String>, groups: ClipboardGroupState,
-    tab: String?, onPaste: (String) -> Unit = {}, resume: ClipboardBoardPosition? = null,
+    tab: String?, onPaste: (String, Long) -> Unit = { _, _ -> }, resume: ClipboardBoardPosition? = null,
     save: ((ClipboardBoardPosition) -> Unit)? = null, list: Boolean = false, total: Int = -1,
     newCopyAt: Long? = null, onCopyLocated: (Long) -> Unit = {}, remove: (List<String>) -> Unit = {}) {
     ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
@@ -380,8 +375,9 @@ internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins
         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = { cards -> remove(cards.map { it.key }) },
         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
         onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
-        groups = groups, initialTabKey = tab, onManageGroups = {},
+        // 同生产路径：不传 onManageGroups，长按菜单里没有分组入口。
+        groups = groups, initialTabKey = tab,
         initialPosition = resume, newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,
-        onRememberPosition = save, listLayout = list, unpinnedTextTotal = total,
+        onRememberPosition = save, unpinnedTextTotal = total,
         modifier = Modifier.width(width.dp).height(220.dp))
 }

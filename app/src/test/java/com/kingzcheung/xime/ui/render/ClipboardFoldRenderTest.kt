@@ -16,8 +16,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
@@ -37,8 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * 剪贴板固定内容折叠时的「展开 N 条」与工具栏「固定 N」，用真实 ClipboardBoardView 在电脑上渲染。
- * 手机和平板宽度、深浅色、玻璃各一张；固定内容全是假数据。
+ * 剪贴板真列表（收藏星标、不压顶、按使用时间排）用真实 ClipboardBoardView 在电脑上渲染。
+ * 手机和平板宽度、深浅色、玻璃各一张；内容全是假数据。
  * 只在设置了环境变量 CYIME_RENDER_OUT=<目录> 时出图（平时跳过）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +49,7 @@ class ClipboardFoldRenderTest {
         val out = System.getenv("CYIME_RENDER_OUT")
         assumeTrue(!out.isNullOrEmpty())
         KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
-        val pinned = (1L..12L).map { ClipboardItem(it, "示例固定内容 $it", timestamp = 100 - it, isPinned = true) }
+        val pinned = (1L..12L).map { ClipboardItem(it, "示例收藏内容 $it", timestamp = 100 - it, isPinned = true) }
         val history = pinned + (21L..24L).map { ClipboardItem(it, "最近复制的示例文字 $it", timestamp = 1000 - it) }
         val pins = pinned.mapTo(mutableSetOf()) { "text:${it.id}" }
         rule.setContent {
@@ -64,7 +62,7 @@ class ClipboardFoldRenderTest {
                             KeyboardInputPreferences(frostedGlass = FrostedGlassConfig.defaults(dark, enabled = glass))) {
                             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                                 ClipboardBoardView(history, emptyList(), false, false, pins, false, null,
-                                    onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                                    onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                                     onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                                     onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
                                     onPullRemote = null,
@@ -77,12 +75,7 @@ class ClipboardFoldRenderTest {
         }
         rule.waitForIdle()
         File(out!!).mkdirs()
-        save(File(out, "clipboard-fold-collapsed.png"))
-        // 展开后两处都变成「收起」。
-        val dividers = rule.onAllNodesWithTag("clipboard-pins-divider").fetchSemanticsNodes().size
-        repeat(dividers) { rule.onAllNodesWithTag("clipboard-pins-divider")[it].performClick() }
-        rule.waitForIdle()
-        save(File(out, "clipboard-fold-expanded.png"))
+        save(File(out, "clipboard-list.png"))
     }
 
     private fun save(file: File) {

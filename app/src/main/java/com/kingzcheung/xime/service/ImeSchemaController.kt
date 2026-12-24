@@ -500,24 +500,53 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         return null
     }
 
-    /** 全文快照：先问宿主 ExtractedText，不完整时用光标前后各一段拼；都读不到返回 null。 */
+    /**
+     * 全文快照：先问宿主 ExtractedText，再用光标前后各一段拼接核对/补全；都读不到返回 null。
+     * 拼接段比自称完整的 ExtractedText 还长时，说明那只是光标附近的窗口冒充全文
+     * （getSurroundingText 合成的窗口 partial 偏移恒为 -1、起点为 0 时就会这样），
+     * 改用拼接段并按两侧是否读满上限标文首/文末完整性，统计才不会把窗口当全文瞎报。
+     * 选区一律是相对快照文本的本地偏移（见 EditorCursor.TextSnapshot）。
+     */
     private fun readEditSnapshot(ic: InputConnection): EditorCursor.TextSnapshot? {
         internalEditorText()?.let { (text, start, end) ->
-            return EditorCursor.TextSnapshot(text.toString(), start, end, complete = true)
+            return EditorCursor.TextSnapshot(
+                text.toString(), start, end, complete = true, windowStartOffset = 0,
+            )
         }
         if (service.uiState.value.inputTarget.isInternal) return null
         val extracted = editorCursor.textSnapshot(ic)
-        if (extracted?.complete == true) return extracted
         val before = runCatching { ic.getTextBeforeCursor(EDIT_SNAPSHOT_LIMIT, 0) }.getOrNull()
         val selected = runCatching { ic.getSelectedText(0) }.getOrNull()
         val after = runCatching { ic.getTextAfterCursor(EDIT_SNAPSHOT_LIMIT, 0) }.getOrNull()
         if (before != null && selected != null && after != null) {
-            return EditorCursor.TextSnapshot(
-                text = before.toString() + selected + after,
+            var headComplete = before.length < EDIT_SNAPSHOT_LIMIT
+            var tailComplete = after.length < EDIT_SNAPSHOT_LIMIT
+            val splicedText = before.toString() + selected + after
+            // 与 ExtractedText 的绝对位置交叉核对：宿主若把 getTextBefore/After 静默截得
+            // 比请求还短，拼接段会误以为读到了文首/文末，行号就瞎报了；矛盾时降级不完整。
+            if (extracted != null && extracted.windowStartOffset >= 0) {
+                if (headComplete && extracted.absoluteSelectionStart != before.length) {
+                    headComplete = false
+                }
+                if (tailComplete && extracted.tailComplete &&
+                    splicedText.length < extracted.windowStartOffset + extracted.text.length
+                ) {
+                    tailComplete = false
+                }
+            }
+            val spliced = EditorCursor.TextSnapshot(
+                text = splicedText,
                 selectionStart = before.length,
                 selectionEnd = before.length + selected.length,
-                complete = before.length < EDIT_SNAPSHOT_LIMIT && after.length < EDIT_SNAPSHOT_LIMIT,
+                complete = headComplete && tailComplete,
+                headComplete = headComplete,
+                tailComplete = tailComplete,
+                windowStartOffset = if (headComplete) 0 else -1,
             )
+            if (extracted?.complete != true || spliced.text.length > extracted.text.length) {
+                return spliced
+            }
+            return extracted
         }
         return extracted
     }
@@ -1002,30 +1031,24 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         )
     }
 
-    /** 统计：共 X 个字符加光标位置（第 N 个插入点/开头/结尾，有选区念已选取 X 字或已全选）。 */
+    /**
+     * 统计：共 X 字、共 Y 行加光标行列（有选区念已选取 Z 字和选区所在行），文案与
+     * 不完整快照/密码框的降级口径都在纯函数 [editorStatisticsAnnouncement] 里。
+     * 密码框只念字符数、不念位置，读不到维持「读不到编辑框内容」。
+     */
     private fun announceStatistics(ic: InputConnection) {
         val snapshot = readEditSnapshot(ic)
-        if (snapshot == null) {
-            announceEditFeedback("读不到编辑框内容")
-            return
+        val window = snapshot?.let {
+            EditorTextWindow(
+                text = it.text,
+                selectionStart = it.selectionStart,
+                selectionEnd = it.selectionEnd,
+                headComplete = it.headComplete,
+                tailComplete = it.tailComplete,
+                windowStartOffset = it.windowStartOffset,
+            )
         }
-        val total = charCount(snapshot.text)
-        val totalText = if (snapshot.complete) "共${total}个字符" else "共至少${total}个字符"
-        val start = minOf(snapshot.selectionStart, snapshot.selectionEnd).coerceIn(0, snapshot.text.length)
-        val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd).coerceIn(0, snapshot.text.length)
-        val selectedCount = charCount(snapshot.text.substring(start, end))
-        when {
-            selectedCount > 0 && start == 0 && end == snapshot.text.length && snapshot.complete ->
-                announceEditFeedback("$totalText，已全选")
-            selectedCount > 0 -> announceEditFeedback("$totalText，已选取${selectedCount}字")
-            start == 0 -> announceEditFeedback("$totalText，光标在开头")
-            end == snapshot.text.length && snapshot.complete ->
-                announceEditFeedback("$totalText，光标在结尾")
-            else -> {
-                val position = charCount(snapshot.text.substring(0, start))
-                announceEditFeedback("$totalText，光标在第${position + 1}个插入点")
-            }
-        }
+        announceEditFeedback(editorStatisticsAnnouncement(window, secret = editSecret()))
     }
 
     /** 朗读键：有选区念选中文本，否则念全文；空文本念内容为空，读不到降级说明。 */
@@ -1070,9 +1093,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 val after = readEditSnapshot(ic)
                 when {
                     after == null -> announceEditFeedback(doneText)
+                    // 快照选区是窗口内本地偏移，撤销对比按绝对偏移比，窗口起点挪了不误判成有变化。
                     after.text == before.text &&
-                        after.selectionStart == before.selectionStart &&
-                        after.selectionEnd == before.selectionEnd -> {
+                        after.absoluteSelectionStart == before.absoluteSelectionStart &&
+                        after.absoluteSelectionEnd == before.absoluteSelectionEnd -> {
                         if (redo) redoExhausted = true else undoExhausted = true
                         announceEditFeedback(if (redo) "没有可恢复的内容" else "没有可撤销的内容")
                     }
@@ -1424,9 +1448,14 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     /** 粘贴：先交给应用，应用不接或没粘上时输入法读剪贴板上屏，见 [EditorPaste]。键盘自己的输入框照旧交给它自己。 */
     private fun pasteClipboard(connection: InputConnection, plain: Boolean): Boolean {
         service.dismissPredictionsForPaste()
+        // 编辑面板/工具栏粘贴系统剪贴板：粘上后按文本匹配把历史里那条补置顶（拿不到记录 id 的路）。
+        val clipText = service.clipboardTextForPaste()
         if (service.uiState.value.inputTarget.isInternal) {
             val accepted = connection.performContextMenuAction(if (plain) android.R.id.pasteAsPlainText else android.R.id.paste)
-            if (accepted) service.hideClipboardSuggestionsAfterPaste()
+            if (accepted) {
+                service.hideClipboardSuggestionsAfterPaste()
+                clipText?.let { service.clipboardManager.moveToTopByText(it) }
+            }
             return accepted
         }
         val session = service.uiState.value.inputSessionId
@@ -1434,7 +1463,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             service.currentInputConnection === connection && service.uiState.value.inputSessionId == session &&
                 !service.uiState.value.inputTarget.isInternal && !service.candidateState.value.isComposing
         }
-        if (pasted) service.hideClipboardSuggestionsAfterPaste()
+        if (pasted) {
+            service.hideClipboardSuggestionsAfterPaste()
+            clipText?.let { service.clipboardManager.moveToTopByText(it) }
+        }
         else if (plain) Toast.makeText(service, "剪贴板里没有文字", Toast.LENGTH_SHORT).show()
         return pasted
     }

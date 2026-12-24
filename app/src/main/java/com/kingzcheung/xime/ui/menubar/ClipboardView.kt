@@ -65,7 +65,8 @@ fun ClipboardView(
     keyTextColor: Color,
     keyBgColor: Color,
     viewModel: KeyboardViewModel,
-    onSelectItem: (String) -> Unit,
+    /** 双击一条上屏（text, 记录 id）：粘贴后按 id 置顶。 */
+    onSelectItem: (String, Long) -> Unit,
     onSplitWords: (String, Long) -> Unit,
     onBack: (() -> Unit)? = null,
     onClipboardTabChange: ((Int) -> Unit)? = null,
@@ -85,8 +86,8 @@ fun ClipboardView(
     onOpenSearch: (() -> Unit)? = null,
     onTranslateText: ((String) -> Unit)? = null,
     phrases: Boolean = false,
-    /** 点记录下的一小块上屏：(那一段, 原来那条记录)；null 不画小块。 */
-    onSelectPart: ((String, String) -> Unit)? = null,
+    /** 长按菜单里点片段上屏：(那一段, 原来那条记录原文, 原记录 id)；null 菜单里没有片段。 */
+    onSelectPart: ((String, String, Long) -> Unit)? = null,
     /** 按键音与振动反馈（与主键盘、表情面板一致）。 */
     onFeedback: (() -> Unit)? = null,
 ) {

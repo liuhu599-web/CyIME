@@ -77,7 +77,7 @@ class ClipboardSearchMotionRenderTest {
 
     @Composable
     private fun Board(modifier: Modifier) = ClipboardBoardView(items, emptyList(), false, false, setOf("text:1"), false, null,
-        onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
+        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
         onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
         onPullRemote = null, searchQuery = null, searchChip = false, modifier = modifier)
 

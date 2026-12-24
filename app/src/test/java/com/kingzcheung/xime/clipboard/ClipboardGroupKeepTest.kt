@@ -118,13 +118,13 @@ class ClipboardGroupKeepTest {
             val reopened = clipboardTabs(store.state.value).single { it.key == "FAVORITES" }
             val items = rows.map { ClipboardItem(it.id, it.text, timestamp = it.timestamp, isPinned = it.isPinned, grouped = it.grouped) }
             val pins = clipboardPinnedKeys(items, emptySet())
-            val shown = clipboardCards(items, emptyList(), ClipboardFilter.ALL, pins).filter {
+            val shown = clipboardCards(items, emptyList(), ClipboardFilter.ALL).filter {
                 clipboardMatches(it, reopened, store.state.value, pins)
             }
             assertEquals(3, shown.size)
-            val content = clipboardBoardContent(shown, pins, columns = 1, pinsExpanded = true)
-            assertEquals(listOf("新收藏", "历史内容"), content.pinned.map { (it as ClipboardCard.Text).item.text })
-            assertEquals(listOf("其他分组"), content.recent.map { (it as ClipboardCard.Text).item.text })
+            // 收藏页纯按使用时间排（其他分组 500 > 新收藏 400 > 历史内容 300），收藏不分栏压顶。
+            assertEquals(listOf("其他分组", "新收藏", "历史内容"),
+                shown.map { (it as ClipboardCard.Text).item.text })
         } finally {
             store.delete(favorites)
             store.delete(other)

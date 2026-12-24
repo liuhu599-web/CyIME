@@ -150,7 +150,7 @@ class GithubIssueBatch1209Test {
                     keyTextColor = Color.White,
                     keyBgColor = Color.DarkGray,
                     viewModel = vm,
-                    onSelectItem = {},
+                    onSelectItem = { _, _ -> },
                     onSplitWords = { _, _ -> },
                     phrases = phrasesMode,
                     modifier = Modifier.requiredSize(380.dp, 320.dp),

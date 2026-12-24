@@ -62,7 +62,7 @@ class ClipboardCloseAfterPasteTest {
                     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                         var on by remember { mutableStateOf(true) }
                         ClipboardBoardView(items, emptyList(), false, false, emptySet(), false, null,
-                            onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {}, onSplit = { _, _ -> },
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> },
                             onAddQuick = {}, onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
                             onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                             closeAfterPaste = on, onCloseAfterPasteChange = { on = it; changes += it },
@@ -93,7 +93,7 @@ class ClipboardCloseAfterPasteTest {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 ClipboardBoardView(listOf(ClipboardItem(1, "明天下午三点开会", timestamp = 1)), emptyList(), false, false,
                     emptySet(), false, null,
-                    onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {}, onSplit = { _, _ -> },
+                    onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> },
                     onAddQuick = {}, onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
                     onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                     onOpenSettings = { opened++ })

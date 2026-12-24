@@ -39,6 +39,10 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         val content = InputContentInfo(uri, android.content.ClipDescription("图片", arrayOf(cached.mimeType)), null)
         val accepted = ImagePasteProtocol.commit(connection, editor, content)
         if (accepted) {
+            // 图片粘贴置顶（面板双击、候选栏、搜索、实体键盘 Ctrl+V 都走这里）：缓存副本那条排第一，
+            // 收藏图片也动；面板重开从头看，不恢复旧锚点。
+            service.clipboardManager.images.moveToTop(cached.uri)
+            service.clipboardManager.clearBoardPosition()
             service.clipboardManager.images.dismissPreview(image.uri)
             service.clipboardManager.images.dismissPreview(cached.uri)
         }
@@ -136,8 +140,12 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
     }
     
 
-    /** [source] 是这一项来自的剪贴板原文（候选栏的干净链接、BV 号来自带链接的那条）；默认就是 [text]。 */
-    internal fun selectClipboardItem(text: String, source: String = text) {
+    /**
+     * [source] 是这一项来自的剪贴板原文（候选栏的干净链接、BV 号、片段、分词都来自带原文的那条）；默认就是 [text]。
+     * [recordId] 是原文那条记录的 id（面板/搜索/片段/分词/候选栏建议都传）：粘贴按 id 置顶，
+     * 收藏条也动、重复文本只动这一条；0 = 拿不到 id（验证码、旧入口），按文本匹配补置顶。
+     */
+    internal fun selectClipboardItem(text: String, source: String = text, recordId: Long = 0) {
         if (service.candidateState.value.isComposing) {
             service.keyRouter.postRimeJob {
                 service.keyRouter.endQueuedComposition()
@@ -147,8 +155,11 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             }
         }
         // 标记为已消费：候选栏/剪贴板点选上屏后不再重复出现在候选栏
-        service.clipboardManager.markConsumed(source)
-        if (com.kingzcheung.xime.ui.menubar.clipboardMovesPastedToTop(service)) service.clipboardManager.moveToTop(source)
+        if (recordId > 0) service.clipboardManager.markConsumedById(recordId, source)
+        else service.clipboardManager.markConsumed(source)
+        // 粘贴置顶固定开（第二十九版）：有 id 按 id，没有按原文文本匹配。
+        if (recordId > 0) service.clipboardManager.moveToTop(recordId)
+        else service.clipboardManager.moveToTopByText(source)
         if (com.kingzcheung.xime.clipboard.clipboardPasteMode(source, service.clipboardManager.quickSendItems.value,
                 service.clipboardManager.clipboardItems.value) ==
             com.kingzcheung.xime.clipboard.ClipboardPasteMode.PRIVATE) {

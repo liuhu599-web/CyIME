@@ -1175,14 +1175,47 @@ class ClipboardManager private constructor(private val context: Context) {
     }
 
     /**
-     * 「粘贴后移到最前」（#299）：这段文字最新的那条历史记录时间改成现在，排回最前。
-     * 固定的不动（固定的本来就排在最前，顺序是用户排的）；没有这条记录时什么都不做。
+     * 「粘贴后移到最前」第二十九版：按记录 id 直接更新时间戳，刚粘贴的排第一行。
+     * 收藏条照样动（收藏只作标记、不压顶）；重复文本只动粘贴的那一条；
+     * 直接写库，不受面板已读历史窗口限制。刚粘贴过就清掉面板旧锚点，重开从头看。
      */
-    fun moveToTop(text: String, now: Long = System.currentTimeMillis()) {
+    fun moveToTop(id: Long, now: Long = System.currentTimeMillis()) {
+        if (id <= 0) return
+        clearBoardPosition()
+        scope.launch { dao.updateTimestamp(id, now) }
+    }
+
+    /**
+     * 拿不到记录 id 的粘贴（编辑面板/工具栏粘贴系统剪贴板、候选栏旧入口）按文本匹配补置顶：
+     * 直接查库（不受历史窗口限制），收藏/分组记录也在内；查不到（没记进历史的复制）什么都不做。
+     * 同文既有收藏又有历史时动历史那条（findSameText 的既有顺序），
+     * 排到最前的文字一样；要精确动收藏那条走带 id 的 [moveToTop]。
+     */
+    fun moveToTopByText(text: String, now: Long = System.currentTimeMillis()) {
+        if (text.isEmpty()) return
+        clearBoardPosition()
         scope.launch {
-            val item = _clipboardItems.value.filter { it.text == text && !it.isPinned }.maxByOrNull { it.timestamp } ?: return@launch
+            val item = dao.findSameText(text) ?: return@launch
             dao.updateTimestamp(item.id, now)
         }
+    }
+
+    /**
+     * 取消收藏/移出分组后立刻清掉数据库里的 grouped 标记（收藏页和星标马上跟着变，
+     * 不等下次进程恢复收藏时才清）；放进分组则立刻打上。只动标记，不删记录、不改时间。
+     */
+    fun setGroupedMark(ids: List<Long>, grouped: Boolean) {
+        if (ids.isEmpty()) return
+        scope.launch {
+            ids.chunked(500).forEach { if (grouped) dao.markGrouped(it) else dao.unmarkGrouped(it) }
+        }
+    }
+
+    /** 按 id 标记已消费（候选栏不再显示）；[text] 只用来对上短信验证码建议条。 */
+    fun markConsumedById(id: Long, text: String) {
+        if (_verificationCode.value?.text == text) _verificationCode.value = null
+        if (id <= 0) return
+        scope.launch { dao.markConsumed(id) }
     }
 
     fun copyImageToSystemClipboard(imagePath: String, label: String = "emoji_image"): Boolean {

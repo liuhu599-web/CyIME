@@ -200,8 +200,8 @@ data class KeyboardCallbacks(
     val onClipboard: (() -> Unit)? get() = clipboard.onClipboard
     val onDismissClipboardPreview: (() -> Unit)? get() = clipboard.onDismissClipboardPreview
     val onDismissInlineSuggestions: (() -> Unit)? get() = clipboard.onDismissInlineSuggestions
-    val onClipboardSelect: ((String) -> Unit)? get() = clipboard.onClipboardSelect
-    val onClipboardPartSelect: ((String, String) -> Unit)? get() = clipboard.onClipboardPartSelect
+    val onClipboardSelect: ((String, Long) -> Unit)? get() = clipboard.onClipboardSelect
+    val onClipboardPartSelect: ((String, String, Long) -> Unit)? get() = clipboard.onClipboardPartSelect
     val onClipboardRecordCommitted: (() -> Unit)? get() = clipboard.onClipboardRecordCommitted
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? get() = clipboard.onClipboardImageSelect
     val onClipboardImageShare: ((com.kingzcheung.xime.clipboard.ClipboardImage, String?) -> Unit)? get() = clipboard.onClipboardImageShare
@@ -211,7 +211,7 @@ data class KeyboardCallbacks(
     val onClipboardSearchOpen: (() -> Unit)? get() = clipboard.onClipboardSearchOpen
     val onClipboardSearchClose: (() -> Unit)? get() = clipboard.onClipboardSearchClose
     val onClipboardSearchSubmit: (() -> Unit)? get() = clipboard.onClipboardSearchSubmit
-    val onClipboardSearchSelect: ((String) -> Unit)? get() = clipboard.onClipboardSearchSelect
+    val onClipboardSearchSelect: ((String, Long) -> Unit)? get() = clipboard.onClipboardSearchSelect
     val onClipboardSearchImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? get() = clipboard.onClipboardSearchImageSelect
     val onEmojiSearchOpen: (() -> Unit)? get() = clipboard.onEmojiSearchOpen
     val onEmojiSearchSelect: ((String) -> Unit)? get() = clipboard.onEmojiSearchSelect
@@ -424,9 +424,10 @@ data class ClipboardCallbacks(
     val onDismissClipboardPreview: (() -> Unit)? = null,
     /** 密码框、账号框顶上自动填充建议栏的「<」：收起这次的建议，回到工具栏。 */
     val onDismissInlineSuggestions: (() -> Unit)? = null,
-    val onClipboardSelect: ((String) -> Unit)? = null,
-    /** 剪贴板分词面板里选好的几段上屏（text, 原来那条剪贴板）：按粘贴上屏，不算打字。 */
-    val onClipboardPartSelect: ((String, String) -> Unit)? = null,
+    /** 面板双击一条上屏（text, 记录 id）：粘贴后该条按 id 移到最前，id 为 0 按文本匹配。 */
+    val onClipboardSelect: ((String, Long) -> Unit)? = null,
+    /** 片段/分词选好的一段上屏（text, 原来那条剪贴板原文, 原记录 id）：按粘贴上屏、不算打字，原记录置顶。 */
+    val onClipboardPartSelect: ((String, String, Long) -> Unit)? = null,
     /** A clipboard record (text or picture) was put into the text from the clipboard board. */
     val onClipboardRecordCommitted: (() -> Unit)? = null,
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,
@@ -438,7 +439,8 @@ data class ClipboardCallbacks(
     val onClipboardSearchOpen: (() -> Unit)? = null,
     val onClipboardSearchClose: (() -> Unit)? = null,
     val onClipboardSearchSubmit: (() -> Unit)? = null,
-    val onClipboardSearchSelect: ((String) -> Unit)? = null,
+    /** 搜索结果双击上屏（text, 记录 id）：同面板粘贴，按 id 置顶。 */
+    val onClipboardSearchSelect: ((String, Long) -> Unit)? = null,
     val onClipboardSearchImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,
     /** 表情搜索：同一个搜索框（打开、关闭、回车同剪贴板搜索），[onEmojiSearchSelect] 上屏点中的表情。 */
     val onEmojiSearchOpen: (() -> Unit)? = null,

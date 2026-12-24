@@ -45,7 +45,7 @@ class ClipboardPinnedMotionTest {
                     Box(Modifier.requiredSize(360.dp, 400.dp)) {
                         ClipboardBoardView(history, emptyList(), false, false,
                             records.mapTo(mutableSetOf()) { "text:${it.id}" }, false, null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { pasted++ }, onSelectImage = {},
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> pasted++ }, onSelectImage = {},
                             onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                             onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
                             onPullRemote = null)

@@ -2380,7 +2380,7 @@ fun KeyboardView(
                     },
                     onInputTextClick = {
                         if (candidateState.value.inputText.isNotEmpty()) {
-                            callbacks.onClipboardSelect?.invoke(candidateState.value.inputText)
+                            callbacks.onClipboardSelect?.invoke(candidateState.value.inputText, 0)
                         }
                     },
                     onAssociationSelect = select@{ index ->
@@ -3394,13 +3394,13 @@ fun KeyboardView(
                         keyTextColor = keyTextColor,
                         keyBgColor = keyBgColor,
                         viewModel = viewModel,
-                        onSelectItem = { text ->
+                        onSelectItem = { text, id ->
                             callbacks.onClipboardRecordCommitted?.invoke()
-                            callbacks.onClipboardSelect?.invoke(text)
+                            callbacks.onClipboardSelect?.invoke(text, id)
                             // The board's "close after paste" switch (also in settings); off keeps it open.
                             if (com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(keyboardContext)) viewModel.leaveClipboard()
                         },
-                        onSplitWords = { text, _ -> viewModel.pushOverlay(OverlayRoute.SplitWords(text)) },
+                        onSplitWords = { text, id -> viewModel.pushOverlay(OverlayRoute.SplitWords(text, id)) },
                         onBack = { viewModel.leaveClipboard() },
                         onClipboardTabChange = { viewModel.pushOverlay(OverlayRoute.Clipboard(it)) },
                         bottomPaddingDp = renderedBottomPaddingDp,
@@ -3433,9 +3433,9 @@ fun KeyboardView(
                         },
                         phrases = p.route.phrases,
                         // 记录下的小块（他 12-13）：和整条一样按粘贴上屏、听「上屏后自动关闭」，带着原文判断固定/分组的私密上屏。
-                        onSelectPart = callbacks.onClipboardPartSelect?.let { select -> { part: String, source: String ->
+                        onSelectPart = callbacks.onClipboardPartSelect?.let { select -> { part: String, source: String, id: Long ->
                             callbacks.onClipboardRecordCommitted?.invoke()
-                            select(part, source)
+                            select(part, source, id)
                             if (com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(keyboardContext)) viewModel.leaveClipboard()
                         } },
                         onFeedback = toolbarFeedback,
@@ -3569,7 +3569,7 @@ fun KeyboardView(
                         onNavigateToQuickSend = { viewModel.pushOverlay(OverlayRoute.Clipboard(1)) },
                         // 分词面板的字来自剪贴板：按粘贴上屏，不算打出来的字（11-27 打字统计一天 1.5 万字）。
                         onConfirmText = { text ->
-                            callbacks.onClipboardPartSelect?.invoke(text, p.route.text) ?: callbacks.onCommitText?.invoke(text)
+                            callbacks.onClipboardPartSelect?.invoke(text, p.route.text, p.route.recordId) ?: callbacks.onCommitText?.invoke(text)
                         },
                         bottomPaddingDp = renderedBottomPaddingDp,
                         modifier = panelMaterial.fillMaxWidth().fillMaxHeight()
@@ -4154,7 +4154,7 @@ private fun ClipboardSearchResults(
     com.kingzcheung.xime.ui.menubar.ConnectedClipboardBoard(
         items, initialImages = false, expanded = false,
         onBack = {}, onQuickSend = {},
-        onSelectText = { text -> callbacks.onClipboardSearchSelect?.invoke(text) },
+        onSelectText = { text, id -> callbacks.onClipboardSearchSelect?.invoke(text, id) },
         onRemoveText = onRemoveText, onAddQuick = {}, onSplit = { _, _ -> },
         onImageSelect = { image -> callbacks.onClipboardSearchImageSelect?.invoke(image) },
         onImageShare = { _, _ -> }, onSystemPaste = {}, onPullRemote = null,

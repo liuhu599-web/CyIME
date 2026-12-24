@@ -87,7 +87,7 @@ class LayoutGeometryGateTest {
         rule.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
             MaterialTheme { Box(Modifier.requiredSize(size.value.first.dp, size.value.second.dp).testTag("clipboard-host")) {
                 ClipboardView(listOf(ClipboardItem(1, "保留的内容")), emptyList(), 0,
-                    Color.LightGray, Color.Black, Color.White, vm, {}, { _, _ -> })
+                    Color.LightGray, Color.Black, Color.White, vm, { _, _ -> }, { _, _ -> })
             } }
         } }
         for (v in listOf(280 to 140, 360 to 200, 800 to 180)) {

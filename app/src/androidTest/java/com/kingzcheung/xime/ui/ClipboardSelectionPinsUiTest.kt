@@ -60,7 +60,7 @@ class ClipboardSelectionPinsUiTest {
                             failure = null,
                             onBack = {},
                             onQuickSend = {},
-                            onSelectText = { pasted = it },
+                            onSelectText = { text, _ -> pasted = text },
                             onSelectImage = {},
                             onSplit = { _, _ -> },
                             onAddQuick = {},
@@ -107,7 +107,7 @@ class ClipboardSelectionPinsUiTest {
             ClipboardItem(3, "最近", timestamp = 3),
         ))
         selectByLongPress(1)
-        rule.onNodeWithTag("clipboard-pin").assertContentDescriptionEquals("取消固定所选").performClick()
+        rule.onNodeWithTag("clipboard-pin").assertContentDescriptionEquals("取消收藏所选").performClick()
         rule.runOnIdle {
             assertEquals(setOf("text:2"), pins)
             assertEquals("", pasted)
@@ -115,22 +115,16 @@ class ClipboardSelectionPinsUiTest {
         }
     }
 
-    @Test fun selectAllRevealsCollapsedPinsAndCanBeClearedWithoutDeleting() {
+    @Test fun selectAllTakesEveryRecordAndCanBeClearedWithoutDeleting() {
         show(pinnedAndRecent(pinCount = 8))
         selectByLongPress(1)
-        // Each section has its own select-all row (user 11-11); the fixed one opens folded pins.
-        rule.onNodeWithTag("clipboard-select-fixed").performClick()
-        rule.onNodeWithText("已选 8").assertExists()
+        // True list: one select-all row for the whole tab, favorites are not a section.
+        rule.onNodeWithTag("clipboard-select-all").performClick()
+        rule.onNodeWithText("已选 9").assertExists()
         rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-card:text:8"))
         rule.onNodeWithTag("clipboard-card:text:8").assertIsDisplayed().assertIsSelected()
-        rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-select-recent"))
-        rule.onNodeWithTag("clipboard-select-recent").performClick()
-        rule.onNodeWithText("已选 9").assertExists()
-        // Clearing one section leaves the other.
-        rule.onNodeWithTag("clipboard-select-recent").performClick()
-        rule.onNodeWithText("已选 8").assertExists()
-        rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-select-fixed"))
-        rule.onNodeWithTag("clipboard-select-fixed").performClick()
+        rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-select-all"))
+        rule.onNodeWithTag("clipboard-select-all").performClick()
         rule.onNodeWithText("已选 0").assertExists()
         rule.onNodeWithTag("clipboard-pin").assertIsNotEnabled()
         rule.onNodeWithTag("clipboard-delete").assertIsNotEnabled()
@@ -180,8 +174,7 @@ class ClipboardSelectionPinsUiTest {
         show(pinnedAndRecent(pinCount = 1), width = 360, height = 240)
         val before = rule.onNodeWithTag("clipboard-card:text:1").fetchSemanticsNode().boundsInRoot.height
         selectByLongPress(1)
-        rule.onNodeWithTag("clipboard-select-fixed").performClick()
-        rule.onNodeWithTag("clipboard-select-recent").performClick()
+        rule.onNodeWithTag("clipboard-select-all").performClick()
         rule.onNodeWithTag("clipboard-exit-selection").performClick()
         val after = rule.onNodeWithTag("clipboard-card:text:1").fetchSemanticsNode().boundsInRoot.height
         val region = rule.onNodeWithTag("clipboard-records-region").fetchSemanticsNode().boundsInRoot

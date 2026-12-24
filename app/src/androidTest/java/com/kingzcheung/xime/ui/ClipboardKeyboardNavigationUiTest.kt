@@ -28,7 +28,7 @@ class ClipboardKeyboardNavigationUiTest {
                 MaterialTheme { Box(Modifier.requiredSize(360.dp, 360.dp)) {
                     ClipboardBoardView(List(12) { ClipboardItem(it.toLong(), "记录$it", timestamp = 20L - it) },
                         emptyList(), initialImages = false, expanded = false, pins = emptySet(), photoAccess = false,
-                        failure = null, onBack = {}, onQuickSend = {}, onSelectText = { pasted = it },
+                        failure = null, onBack = {}, onQuickSend = {}, onSelectText = { text, _ -> pasted = text },
                         onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null)
                 } }

@@ -220,7 +220,7 @@ class ClipboardGridStabilityTest {
                                     Spacer(Modifier.height(44.dp))
                                     ClipboardBoardView(text, images, false, expanded.value, pins,
                                         photoAccess = false, failure = null, onBack = {}, onQuickSend = {},
-                                        onSelectText = { fail("geometry operations must not paste") },
+                                        onSelectText = { _, _ -> fail("geometry operations must not paste") },
                                         onSelectImage = { fail("geometry operations must not paste") },
                                         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                                         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },

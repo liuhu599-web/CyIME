@@ -614,8 +614,8 @@ internal fun rememberImeKeyboardCallbacks(
                         )
                     }
                 },
-                onClipboardSelect = { text -> service.textCommit.selectClipboardItem(text) },
-                onClipboardPartSelect = { text, source -> service.textCommit.selectClipboardItem(text, source) },
+                onClipboardSelect = { text, id -> service.textCommit.selectClipboardItem(text, recordId = id) },
+                onClipboardPartSelect = { text, source, id -> service.textCommit.selectClipboardItem(text, source, id) },
                 onClipboardRecordCommitted = { service.feedbackManager.clipboardCommitFeedback(view) },
                 onClipboardImageSelect = { image ->
                     service.serviceScope.launch {
@@ -670,7 +670,7 @@ internal fun rememberImeKeyboardCallbacks(
                 onOpenTranslateSettings = { service.openTranslateSettings() },
                 onClipboardSearchClose = { service.closeClipboardSearch(openBoard = true) },
                 onClipboardSearchSubmit = { service.submitClipboardSearch() },
-                onClipboardSearchSelect = { text -> service.selectClipboardSearchResult(text, view) },
+                onClipboardSearchSelect = { text, id -> service.selectClipboardSearchResult(text, id, view) },
                 onEmojiSearchOpen = { service.openClipboardSearch(emoji = true) },
                 onEmojiSearchSelect = { emoji -> service.selectEmojiSearchResult(emoji) },
                 onClipboardSearchImageSelect = { image ->

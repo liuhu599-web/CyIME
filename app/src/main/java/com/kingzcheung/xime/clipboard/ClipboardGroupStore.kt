@@ -79,12 +79,20 @@ class ClipboardGroupStore private constructor(context: Context) {
 
     fun delete(id: String) = update { it.withoutGroup(id) }
 
-    /** The group called [name], made (last in the tab row) when there is none; null when the name cannot be used. */
+    /**
+     * The group called [name], made when there is none; null only for an empty name.
+     * 这是导入/恢复收藏时按原名重建分组的数据路径，不是用户新建：旧分组可能就叫「收藏」
+     * （第二十七版起「收藏」成了自带标签名），走用户新建的名字校验会被拒、成员标记就丢了，
+     * 所以这里不查自带分类同名。用户在设置里新建/改名仍走 [add]/[rename] 的校验。
+     */
     @Synchronized fun idForName(name: String): String? {
         val clean = cleanClipboardGroupName(name)
+        if (clean.isEmpty()) return null
         _state.value.groups.firstOrNull { it.name == clean }?.let { return it.id }
-        if (add(clean) != null) return null
-        return _state.value.groups.firstOrNull { it.name == clean }?.id
+        var id = "g" + System.currentTimeMillis().toString(36)
+        while (_state.value.groups.any { it.id == id }) id += "x"
+        update { it.withGroup(ClipboardGroup(id, clean)) }
+        return id
     }
 
     /** Null [groupId] takes the records out of their group. */

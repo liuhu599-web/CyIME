@@ -70,24 +70,59 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         snapshot(ic)?.let { syncSelection(it) }
     }
 
-    /** 编辑面板统计/朗读/撤销对比用的全文快照；[complete] 为 false 时只是光标附近的一段，总长不可信。 */
+    /**
+     * 编辑面板统计/朗读/撤销对比用的文字快照。[selectionStart]/[selectionEnd] 是相对
+     * [text] 的本地偏移（第二十九版修正：旧实现存 startOffset 加过的绝对偏移，partial
+     * 窗口时对窗口文本取子串全错位）；[windowStartOffset] 是 [text] 首字的绝对偏移，
+     * 读不到为 -1。[headComplete]/[tailComplete] 表示是否读到文首/文末，[complete]
+     * 为 false 时只是全文的一段，总长只能按至少多少字降级。
+     */
     internal data class TextSnapshot(
         val text: String,
         val selectionStart: Int,
         val selectionEnd: Int,
         val complete: Boolean,
-    )
+        val headComplete: Boolean = complete,
+        val tailComplete: Boolean = complete,
+        val windowStartOffset: Int = -1,
+    ) {
+        /** 选区小端的绝对偏移；窗口起点读不到时退回本地偏移，只供撤销前后对比用。 */
+        val absoluteSelectionStart: Int
+            get() = if (windowStartOffset >= 0) {
+                windowStartOffset + minOf(selectionStart, selectionEnd)
+            } else {
+                minOf(selectionStart, selectionEnd)
+            }
+
+        /** 选区大端的绝对偏移；口径同 [absoluteSelectionStart]。 */
+        val absoluteSelectionEnd: Int
+            get() = if (windowStartOffset >= 0) {
+                windowStartOffset + maxOf(selectionStart, selectionEnd)
+            } else {
+                maxOf(selectionStart, selectionEnd)
+            }
+    }
 
     fun textSnapshot(ic: InputConnection): TextSnapshot? {
         bind(ic)
         val extracted = freshSnapshot(ic) ?: return null
         val text = extracted.text?.toString() ?: return null
-        return TextSnapshot(
+        val window = extractedTextWindow(
             text = text,
-            selectionStart = extracted.startOffset + extracted.selectionStart,
-            selectionEnd = extracted.startOffset + extracted.selectionEnd,
-            complete = extracted.startOffset == 0 &&
-                extracted.partialStartOffset < 0 && extracted.partialEndOffset < 0,
+            startOffset = extracted.startOffset,
+            selectionStart = extracted.selectionStart,
+            selectionEnd = extracted.selectionEnd,
+            partialStartOffset = extracted.partialStartOffset,
+            partialEndOffset = extracted.partialEndOffset,
+        ) ?: return null
+        return TextSnapshot(
+            text = window.text,
+            selectionStart = window.selectionStart,
+            selectionEnd = window.selectionEnd,
+            complete = window.complete,
+            headComplete = window.headComplete,
+            tailComplete = window.tailComplete,
+            windowStartOffset = window.windowStartOffset,
         )
     }
 

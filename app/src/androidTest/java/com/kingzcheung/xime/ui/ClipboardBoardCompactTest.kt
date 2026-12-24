@@ -281,7 +281,7 @@ class ClipboardBoardCompactTest {
                             } else listOf(oldestText, newestText, pinnedText), images = listOf(image),
                             initialImages = false, expanded = false, pins = pins.value,
                             photoAccess = false, failure = null, onBack = { fail("board must use the main toolbar's navigation") },
-                            onQuickSend = {}, onSelectText = { pastedText += it }, onSelectImage = { pastedImages += it },
+                            onQuickSend = {}, onSelectText = { text, _ -> pastedText += text }, onSelectImage = { pastedImages += it },
                             onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = { pins.value = it }, onRemove = {},
                             onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                         )

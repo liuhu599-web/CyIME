@@ -104,7 +104,7 @@ class ClipboardBoardContextMenuTest {
         rule.runOnIdle { assertEquals(Triple(text.id, text.text, text.code), edited) }
     }
 
-    @Test fun imageUsesTheSameAnchoredMenuAndKeepsPinAndConfirmedDelete() {
+    @Test fun imageUsesTheSameAnchoredMenuAndKeepsFavoriteAndConfirmedDelete() {
         showBoard(dark = false)
         val key = "image:${image.uri}"
         val original = rule.onNodeWithTag("clipboard-card:$key")
@@ -113,10 +113,10 @@ class ClipboardBoardContextMenuTest {
         open(key)
         assertEquals(record, bounds("clipboard-card:$key"))
         for (label in listOf("分词", "快捷", "编辑")) rule.onNodeWithText(label).assertDoesNotExist()
-        rule.onNodeWithText("固定").performScrollTo().performClick()
+        rule.onNodeWithText("收藏").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(setOf(key), pins.value) }
         open(key)
-        rule.onNodeWithText("取消固定").assertExists()
+        rule.onNodeWithText("取消收藏").assertExists()
         rule.onNodeWithText("删除").performScrollTo().performClick()
         rule.runOnIdle { assertTrue(removed.isEmpty()) }
         rule.onNodeWithText("删除 1 条图片记录？").assertExists()
@@ -130,7 +130,7 @@ class ClipboardBoardContextMenuTest {
         val record = bounds("clipboard-card:text:12")
         open("text:12")
         val board = bounds("clipboard-board")
-        for (label in listOf("固定", "分词", "编辑", "多选", "删除")) {
+        for (label in listOf("收藏", "朗读", "编辑", "分词", "多选", "删除")) {
             val row = rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertInside(board, row, label)
             assertEquals(record, bounds("clipboard-card:text:12"))
@@ -148,7 +148,7 @@ class ClipboardBoardContextMenuTest {
         open("text:12")
         val menu = bounds("clipboard-item-menu")
         assertEquals(record, bounds("clipboard-card:text:12"))
-        for (label in listOf("取消固定", "分词", "编辑", "多选", "删除")) {
+        for (label in listOf("取消收藏", "朗读", "编辑", "分词", "多选", "删除")) {
             val row = rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertInside(menu, row, label)
         }
@@ -198,8 +198,8 @@ class ClipboardBoardContextMenuTest {
         showBoard()
         rule.onNodeWithTag("clipboard-more").performClick()
         rule.onNodeWithTag("clipboard-select").performScrollTo().performClick()
-        // No fixed records here: the one select-all row above the records takes both.
-        rule.onNodeWithTag("clipboard-select-recent").performClick()
+        // One select-all row above the records takes both (true list, no sections).
+        rule.onNodeWithTag("clipboard-select-all").performClick()
         rule.onNodeWithTag("clipboard-delete").performClick()
         rule.onNodeWithText("删除 1 条文本和 1 条图片记录？").assertExists()
         rule.onNodeWithText("只移除剪贴板记录，保留原始图片。").assertExists()
@@ -304,7 +304,7 @@ class ClipboardBoardContextMenuTest {
                         ClipboardBoardView(
                             textItems = textRecords.value, images = listOf(image), initialImages = false,
                             expanded = false, pins = pins.value, photoAccess = false, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { pasted++ }, onSelectImage = { pasted++ },
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> pasted++ }, onSelectImage = { pasted++ },
                             onSplit = { value, id -> split = value to id }, onAddQuick = {},
                             onPinsChange = { pins.value = it }, onRemove = { removed = it },
                             onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },

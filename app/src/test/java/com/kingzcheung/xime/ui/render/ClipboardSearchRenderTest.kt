@@ -93,7 +93,7 @@ class ClipboardSearchRenderTest {
                         Column(Modifier.width(if (floating) (width * .82f).dp else width.dp)
                             .then(if (floating) Modifier.padding(bottom = 24.dp).clip(RoundedCornerShape(16.dp)) else Modifier)) {
                             ClipboardBoardView(shown, emptyList(), false, false, setOf("text:1"), false, null,
-                                onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                                onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                                 onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
                                 onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
                                 onPullRemote = null, searchQuery = (field + composing).takeIf { it.isNotBlank() },

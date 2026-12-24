@@ -43,7 +43,7 @@ class ClipboardLongPressTest {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Box(Modifier.requiredSize(width.dp, height.dp)) {
                     ClipboardBoardView(records.value, emptyList(), false, false, pins.value, false, null,
-                        onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = { pins.value = it },
                         // The database delete lands later, as on the device.
                         onRemove = {},

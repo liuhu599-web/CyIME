@@ -50,7 +50,7 @@ class ClipboardCategoryVisualIsolationTest {
                             images = listOf(image),
                             initialImages = false, expanded = true, pins = emptySet(),
                             photoAccess = false, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                             onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {},
                             onRemove = {}, onPhotoAccess = {}, onPick = {},
                             onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
@@ -124,12 +124,12 @@ class ClipboardCategoryVisualIsolationTest {
                             textItems = listOf(ClipboardItem(81L, "TEXT_ONLY_START", timestamp = 200L)),
                             images = feed.value, initialImages = false, expanded = true,
                             pins = emptySet(), photoAccess = screenshotsEnabled.value, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {},
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
                             onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {},
                             onRemove = {}, onPhotoAccess = {}, onPick = {},
                             onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                             // In list mode text is one column, while IMAGE remains a masonry grid.
-                            listLayout = true, galleryPhotosEnabled = galleryEnabled.value,
+                            galleryPhotosEnabled = galleryEnabled.value,
                         )
                     }
                 }

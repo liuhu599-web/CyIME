@@ -2776,12 +2776,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** A result goes through the normal clipboard paste, so a fixed record stays private. */
-    internal fun selectClipboardSearchResult(text: String, view: android.view.View? = null) {
+    internal fun selectClipboardSearchResult(text: String, recordId: Long = 0, view: android.view.View? = null) {
         feedbackManager.clipboardCommitFeedback(view)
         // "Close after paste" off: back to the clipboard still showing these matches, to paste more.
         val stay = !com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(this)
         closeClipboardSearch(openBoard = stay, keepQuery = stay)
-        textCommit.selectClipboardItem(text)
+        // 搜索结果粘贴同面板：按记录 id 置顶，收藏条也动。
+        textCommit.selectClipboardItem(text, recordId = recordId)
     }
 
     /** 正对着键盘自己的框（翻译栏、剪贴板搜索）说话时把框关了：这次语音跟着结束，后面的字不再写进关掉的框。 */

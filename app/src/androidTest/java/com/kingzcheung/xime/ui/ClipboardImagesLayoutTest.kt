@@ -45,7 +45,7 @@ class ClipboardImagesLayoutTest {
                     Box(Modifier.requiredSize(v.width.dp, v.height.dp)) {
                         ClipboardBoardView(listOf(ClipboardItem(99, "保留记录", timestamp = 20)), emptyList(),
                             false, false, emptySet(), false, failure.value,
-                            {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {},
+                            {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, {}, {}, {}, {},
                             { _, _ -> shares++ }, null, onDismissFailure = { failure.value = null })
                     }
                 }
@@ -117,7 +117,7 @@ class ClipboardImagesLayoutTest {
                     ClipboardBoardView(listOf(ClipboardItem(1, "熊本大学", timestamp = 20)), images,
                         initialImages = false, expanded = true, pins = emptySet(), photoAccess = false,
                         failure = ImagePasteFailure(image, "fixture"), onBack = {}, onQuickSend = {},
-                        onSelectText = {}, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
+                        onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
                         onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
                         onSystemPaste = { pasted++ }, onShare = { _, _ -> }, onPullRemote = null)
                 } }

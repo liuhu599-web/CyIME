@@ -23,7 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 剪贴板面板点击分类标签、顶栏按钮与记录卡片时统一触发按键反馈（声音/振动）。 */
+/** 剪贴板面板点击标签（只剩全部/收藏）、顶栏按钮与记录行时统一触发按键反馈（声音/振动）。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w420dp-h800dp-hdpi")
 class ClipboardFeedbackTest {
@@ -50,7 +50,7 @@ class ClipboardFeedbackTest {
                             failure = null,
                             onBack = {},
                             onQuickSend = {},
-                            onSelectText = { selectedText = it },
+                            onSelectText = { text, _ -> selectedText = text },
                             onSelectImage = {},
                             onSplit = { _, _ -> },
                             onAddQuick = {},
@@ -67,12 +67,15 @@ class ClipboardFeedbackTest {
                 }
             }
         }
-        rule.onNodeWithTag("clipboard-filter:TEXT").performClick()
+        // 第二十七版只剩全部/收藏两个标签；这条没收藏，先去收藏页再回全部，记录还在。
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").performClick()
         assertEquals(1, feedbacks)
-        rule.onNodeWithTag("clipboard-card:text:1").performClick()
+        rule.onNodeWithTag("clipboard-filter:ALL").performClick()
         assertEquals(2, feedbacks)
+        rule.onNodeWithTag("clipboard-card:text:1").performClick()
+        assertEquals(3, feedbacks)
         assertEquals("测试剪贴板反馈", selectedText)
         rule.onNodeWithTag("clipboard-more").performClick()
-        assertEquals(3, feedbacks)
+        assertEquals(4, feedbacks)
     }
 }

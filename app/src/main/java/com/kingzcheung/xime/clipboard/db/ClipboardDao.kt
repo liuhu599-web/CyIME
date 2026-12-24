@@ -33,21 +33,21 @@ interface ClipboardDao {
     @Query("SELECT COUNT(*) FROM clipboard_entries WHERE isPinned = 0 AND grouped = 0 AND isQuickSend = 0")
     fun observeUnpinnedCount(): Flow<Int>
 
-    /** Text fragment or pinyin initials, anywhere; fixed records first, then newest. */
+    /** Text fragment or pinyin initials, anywhere; newest (last used) first, favorites are only a mark. */
     @Query("SELECT * FROM clipboard_entries WHERE isQuickSend = 0 AND sensitive = 0 AND " +
         "(text LIKE :pattern ESCAPE '\\' OR searchKey LIKE :pattern ESCAPE '\\') " +
-        "ORDER BY isPinned DESC, timestamp DESC LIMIT :limit")
+        "ORDER BY timestamp DESC LIMIT :limit")
     suspend fun search(pattern: String, limit: Int): List<ClipboardEntry>
 
-    /** Pinyin initials only (a word still being typed); fixed records first, then newest. */
+    /** Pinyin initials only (a word still being typed); newest (last used) first. */
     @Query("SELECT * FROM clipboard_entries WHERE isQuickSend = 0 AND sensitive = 0 AND searchKey LIKE :pattern " +
-        "ORDER BY isPinned DESC, timestamp DESC LIMIT :limit")
+        "ORDER BY timestamp DESC LIMIT :limit")
     suspend fun searchKey(pattern: String, limit: Int): List<ClipboardEntry>
 
     /** Initials as 9-key digits ([pattern] holds digits): the search key read through the keypad. */
     @Query("SELECT * FROM clipboard_entries WHERE isQuickSend = 0 AND sensitive = 0 AND " +
         com.kingzcheung.xime.clipboard.ClipboardSearch.T9_KEY_SQL +
-        " LIKE :pattern ORDER BY isPinned DESC, timestamp DESC LIMIT :limit")
+        " LIKE :pattern ORDER BY timestamp DESC LIMIT :limit")
     suspend fun searchKeyDigits(pattern: String, limit: Int): List<ClipboardEntry>
 
     @Query("SELECT id, substr(text, 1, 2000) AS text FROM clipboard_entries WHERE searchKey = '' AND isQuickSend = 0 AND sensitive = 0 LIMIT :limit")
@@ -108,7 +108,8 @@ interface ClipboardDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entries: List<ClipboardEntry>)
 
-    @Query("UPDATE clipboard_entries SET timestamp = :timestamp WHERE id = :id")
+    /** 粘贴置顶：只改这一条的使用时间，不删不改其他字段；收藏条同样适用。 */
+    @Query("UPDATE clipboard_entries SET timestamp = :timestamp WHERE id = :id AND isQuickSend = 0")
     suspend fun updateTimestamp(id: Long, timestamp: Long)
 
     @Query("UPDATE clipboard_entries SET isPinned = :pinned WHERE id = :id AND isQuickSend = 0")

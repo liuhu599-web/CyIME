@@ -3,108 +3,14 @@ package com.kingzcheung.xime.clipboard
 import org.junit.Assert.*
 import org.junit.Test
 
+/**
+ * 真列表下还留着的面板纯逻辑：图片预览高上限、「全部」图片张数收口（withRecentImageCount）。
+ * 收藏折叠、图片横排、分栏投影已随第二十九版真列表删除，排序用例见 ClipboardPasteToTopTest。
+ */
 class ClipboardBoardContentTest {
     private fun text(id: Long, timestamp: Long = id) = ClipboardCard.Text(
         ClipboardItem(id, "记录 $id", timestamp = timestamp),
     )
-
-    @Test fun hundredPinsCollapseToOneRowWithoutRemovingTheLatestCopies() {
-        val fixed = (1L..100L).map { text(it) }
-        val recent = listOf(text(102), text(101))
-        val cards = fixed + recent
-        val pins = fixed.mapTo(mutableSetOf()) { it.key }
-
-        val content = clipboardBoardContent(cards, pins, columns = 2, pinsExpanded = false)
-
-        assertEquals(100, content.pinnedCount)
-        assertEquals(fixed.take(2), content.pinned)
-        assertEquals(recent, content.recent)
-        assertEquals(listOf("text:1", "text:2", "text:102", "text:101"), content.visible.map { it.key })
-        assertEquals("Presentation must not mutate stored history", 102, cards.size)
-    }
-
-    @Test fun oneRecordPerRowPutsRecentPicturesInOneRowWhereTheNewestWas() {
-        fun image(n: Int) = ClipboardCard.Image(ClipboardImage("content://media/external/images/media/$n", "image/png", n.toLong()))
-        val recent = listOf(text(9), image(8), text(7), image(6), text(5))
-        val strip = clipboardImageStrip(recent)
-        assertEquals(listOf(text(9)), strip.before)
-        assertEquals(listOf(image(8), image(6)), strip.images)
-        assertEquals(listOf(text(7), text(5)), strip.after)
-        // Keyboard focus walks the records in the order shown.
-        assertEquals(listOf(text(9), image(8), image(6), text(7), text(5)), strip.ordered)
-        assertEquals(ClipboardImageStrip(listOf(text(2), text(1)), emptyList(), emptyList()),
-            clipboardImageStrip(listOf(text(2), text(1))))
-        // A tab of nothing but pictures keeps its columns; text tabs follow the switch.
-        assertFalse(clipboardListLayout(true, listOf(image(1), image(2))))
-        assertTrue(clipboardListLayout(true, recent))
-        assertFalse(clipboardListLayout(false, recent))
-    }
-
-    @Test fun pinsAreNotFoldedWhenNothingUnpinnedIsBelow() {
-        // Reported case: a category whose four records are all pinned showed only one row.
-        val fixed = (1L..4L).map { text(it) }
-        val pins = fixed.mapTo(mutableSetOf()) { it.key }
-
-        val content = clipboardBoardContent(fixed, pins, columns = 2, pinsExpanded = false)
-
-        assertEquals(fixed, content.pinned)
-        assertFalse("no fold toggle without unpinned records", content.pinsCollapsible)
-        val withRecent = clipboardBoardContent(fixed + text(5), pins, columns = 2, pinsExpanded = false)
-        assertEquals(fixed.take(2), withRecent.pinned)
-        assertTrue(withRecent.pinsCollapsible)
-    }
-
-    @Test fun expandingAndCollapsingPreserveAllIdentitiesAndOrdering() {
-        val image = ClipboardCard.Image(ClipboardImage("content://image/pinned", "image/png", 10))
-        val cards = listOf(image, text(2), text(3), text(100))
-        val pins = cards.take(3).mapTo(mutableSetOf()) { it.key }
-
-        val collapsed = clipboardBoardContent(cards, pins, columns = 1, pinsExpanded = false)
-        val expanded = clipboardBoardContent(cards, pins, columns = 1, pinsExpanded = true)
-        val collapsedAgain = clipboardBoardContent(cards, pins, columns = 1, pinsExpanded = false)
-
-        assertEquals(cards, expanded.visible)
-        assertSame(image, expanded.pinned.first())
-        assertEquals(collapsed, collapsedAgain)
-        assertEquals(listOf(text(100)), expanded.recent)
-    }
-
-    @Test fun changingWidthOnlyChangesTheVisiblePinRow() {
-        val cards = (1L..9L).map { text(it) }
-        val pins = cards.take(8).mapTo(mutableSetOf()) { it.key }
-        for ((width, expectedCount) in listOf(240f to 1, 360f to 2, 1000f to 5)) {
-            val content = clipboardBoardContent(cards, pins, clipboardColumnCount(width), pinsExpanded = false)
-            assertEquals(expectedCount, content.pinned.size)
-            assertEquals(listOf(text(9)), content.recent)
-            assertEquals(8, content.pinnedCount)
-        }
-    }
-
-    @Test fun currentCategoryHasItsOwnPinnedCountAndRecentHistory() {
-        val image = ClipboardImage("content://image/pinned", "image/png", 3)
-        val text = listOf(ClipboardItem(1, "固定文字", timestamp = 1), ClipboardItem(2, "https://example.com", timestamp = 5))
-        val pins = setOf("text:1", "image:${image.uri}")
-
-        val images = clipboardBoardContent(clipboardCards(text, listOf(image), ClipboardFilter.IMAGE, pins), pins, 1, false)
-        assertEquals(1, images.pinnedCount)
-        assertEquals(listOf("image:${image.uri}"), images.visible.map { it.key })
-        assertTrue(images.recent.isEmpty())
-
-        val links = clipboardBoardContent(clipboardCards(text, listOf(image), ClipboardFilter.LINK, pins), pins, 1, false)
-        assertEquals(0, links.pinnedCount)
-        assertEquals(listOf("text:2"), links.visible.map { it.key })
-    }
-
-    @Test fun keyboardNavigationUsesOnlyTheCollapsedProjection() {
-        val cards = (1L..100L).map { text(it) } + text(101)
-        val pins = cards.take(100).mapTo(mutableSetOf()) { it.key }
-        val keys = clipboardBoardContent(cards, pins, 2, false).visible.map { it.key }
-
-        assertEquals("text:101", nextClipboardKey(keys, "text:2", ClipboardNavigation.RIGHT, 2, emptyList()))
-        assertEquals("text:101", nextClipboardKey(keys, "text:1", ClipboardNavigation.DOWN, 2, emptyList()))
-        assertEquals("text:101", nextClipboardKey(keys, "text:101", ClipboardNavigation.RIGHT, 2, emptyList()))
-        assertEquals("text:1", nextClipboardKey(keys, "text:101", ClipboardNavigation.UP, 2, emptyList()))
-    }
 
     @Test fun pinPreviewLeavesMostOfTheViewportForRecentCopiesAtEveryHeight() {
         for (height in listOf(0f, 90f, 156f, 296f, 1000f)) {
@@ -121,10 +27,11 @@ class ClipboardBoardContentTest {
         fun image(n: Int) = ClipboardCard.Image(ClipboardImage("content://media/external/images/media/$n", "image/png", n.toLong()))
         val pinnedImage = image(1)
         val cards = clipboardCards(listOf(text(10).item, text(3).item),
-            (1..9).map { image(it).item }, ClipboardFilter.ALL, setOf(pinnedImage.key))
+            (1..9).map { image(it).item }, ClipboardFilter.ALL)
         val pins = setOf(pinnedImage.key)
         val shown = withRecentImageCount(cards, pins, 4)
-        assertEquals(listOf(pinnedImage, text(10), image(9), image(8), image(7), image(6), text(3)), shown)
+        // 纯按使用时间排：收藏图片不压顶，留在它时间的位置；张数收口只删没收藏的旧图。
+        assertEquals(listOf(text(10), image(9), image(8), image(7), image(6), text(3), pinnedImage), shown)
         // 不限 keeps them all.
         assertEquals(cards, withRecentImageCount(cards, pins, 0))
     }
@@ -137,7 +44,7 @@ class ClipboardBoardContentTest {
             ScreenshotImageSource.PHOTO_LABEL)
         fun copied(n: Int) = ClipboardImage("content://cyime/clip/$n", "image/png", n.toLong(), source = "x", sha256 = "h$n")
         fun shown(images: List<ClipboardImage>, count: Int) = withRecentImageCount(
-            clipboardCards(emptyList(), images, ClipboardFilter.ALL, emptySet()), emptySet(), count)
+            clipboardCards(emptyList(), images, ClipboardFilter.ALL), emptySet(), count)
             .map { (it as ClipboardCard.Image).item.timestamp.toInt() }
 
         // Screenshots 1..3, then a burst of photos 10..15: the newest screenshot stays, photos fill the rest.

@@ -154,33 +154,31 @@ internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boo
 internal val ClipboardFilter.clearable: Boolean
     get() = this != ClipboardFilter.ALL && this != ClipboardFilter.UNGROUPED && this != ClipboardFilter.FAVORITES
 
-/** Fixed records first, in the order the user dragged them to ([pinOrder]); the rest newest first. */
-internal fun clipboardCards(text: List<ClipboardItem>, images: List<ClipboardImage>, filter: ClipboardFilter,
-    pinned: Set<String>, pinOrder: List<String> = emptyList()): List<ClipboardCard> =
+/**
+ * 第二十九版排序（用户定）：全部、收藏都纯按使用时间降序，刚粘贴/刚复制的第一行。
+ * 收藏只作标记（行首星标、标签先念「已收藏」），不再整块压顶，也不再按以前拖好的固定顺序排；
+ * 旧的 pin_order 偏好留在 prefs 里不读、不删。时间相同文字按 id 降序（后入库的在前），顺序稳定。
+ */
+internal fun clipboardCards(text: List<ClipboardItem>, images: List<ClipboardImage>,
+    filter: ClipboardFilter): List<ClipboardCard> =
     (text.map { ClipboardCard.Text(it) } + images.map { ClipboardCard.Image(it) })
         .distinctBy { it.key }.filter { clipboardMatches(it, filter) }
-        .sortedWith(compareByDescending<ClipboardCard> { it.key in pinned }.thenByDescending { it.timestamp })
-        .let { cards ->
-            if (pinOrder.isEmpty()) cards
-            else cards.partition { it.key in pinned }.let { (fixed, rest) -> inPinOrder(fixed, pinOrder) + rest }
-        }
+        .sortedWith(compareByDescending<ClipboardCard> { it.timestamp }
+            .thenByDescending { (it as? ClipboardCard.Text)?.item?.id ?: 0L })
 
 /**
- * 固定内容手动排序（用户 12-01：收藏要能排序）：[order] 是拖好的顺序。之后新固定的排在最前（新的在上），
- * 拖过的按拖的顺序；粘贴、再复制、编辑都不再改它们的先后。
+ * 面板内刚粘贴的那条先按粘贴时刻排到最前（记录 key → 粘贴时刻），不等数据库回流才重排；
+ * 数据库里的时间戳随后跟上（见 ClipboardManager.moveToTop / ClipboardImages.moveToTop），
+ * 覆盖值只会把这一条往前挪，不改其他条目、不删历史。重复文本只动 key 对上的那一条。
  */
-internal fun inPinOrder(fixed: List<ClipboardCard>, order: List<String>): List<ClipboardCard> {
-    val index = order.withIndex().associate { it.value to it.index }
-    val (added, sorted) = fixed.partition { it.key !in index }
-    return added + sorted.sortedBy { index.getValue(it.key) }
+internal fun clipboardCardsWithPasteTimes(text: List<ClipboardItem>, images: List<ClipboardImage>,
+    filter: ClipboardFilter, pasteTimes: Map<String, Long>): List<ClipboardCard> {
+    if (pasteTimes.isEmpty()) return clipboardCards(text, images, filter)
+    return clipboardCards(
+        text.map { item -> pasteTimes["text:${item.id}"]?.let { at -> item.copy(timestamp = maxOf(item.timestamp, at)) } ?: item },
+        images.map { image -> pasteTimes["image:${image.uri}"]?.let { at -> image.copy(timestamp = maxOf(image.timestamp, at)) } ?: image },
+        filter)
 }
-
-/** Preference (board prefs): the dragged order of the fixed records, one record key per line. */
-internal const val CLIPBOARD_PIN_ORDER_KEY = "pin_order"
-
-internal fun decodePinOrder(raw: String?): List<String> = raw.orEmpty().lines().filter { it.isNotBlank() }.distinct()
-
-internal fun encodePinOrder(keys: List<String>): String = keys.distinct().joinToString("\n")
 
 /** Text pins live in Room; the board preferences retain only image identities. */
 internal fun clipboardPinnedKeys(text: List<ClipboardItem>, storedPins: Set<String>,
@@ -204,61 +202,14 @@ internal fun legacyClipboardTextPinIds(storedPins: Set<String>): Set<Long> = sto
 internal fun clipboardColumnCount(widthDp: Float): Int = (widthDp / 160f).toInt().coerceIn(1, 5)
 
 /**
- * Preference (board prefs): 列表显示（用户 11-14：有人想要剪贴板文字一条一横排；平铺 / 列表用顶栏按钮切换，记住上次）。
- * 列表每条记录占一整行；没固定的图片不一张占一行，拼成一排左右滑。默认 false：照旧按宽度分几列的瀑布流平铺。
+ * 旧的「列表显示」偏好键：第二十九版面板固定真列表（一行一条），不再读这个值；
+ * 只留给 [migrateClipboardDisplayPrefs] 收拾更旧的显示设置时用，旧值不清。
  */
 internal const val CLIPBOARD_LIST_LAYOUT_KEY = "list_layout"
-
-/** Key of the one row holding the recent pictures in the list layout. */
-internal const val CLIPBOARD_IMAGE_STRIP_KEY = "image-strip"
-
-/** The list layout only where there is text: a tab of nothing but pictures keeps its columns. */
-internal fun clipboardListLayout(wanted: Boolean, cards: List<ClipboardCard>): Boolean =
-    wanted && cards.any { it is ClipboardCard.Text }
-
-/** Recent records in the list layout: the text [before] the newest picture, all recent [images] in one row, then the rest of the text. */
-internal data class ClipboardImageStrip(
-    val before: List<ClipboardCard>,
-    val images: List<ClipboardCard.Image>,
-    val after: List<ClipboardCard>,
-) {
-    /** The order shown, for keyboard focus and selection. */
-    val ordered: List<ClipboardCard> get() = before + images + after
-}
-
-internal fun clipboardImageStrip(recent: List<ClipboardCard>): ClipboardImageStrip {
-    val first = recent.indexOfFirst { it is ClipboardCard.Image }
-    if (first < 0) return ClipboardImageStrip(recent, emptyList(), emptyList())
-    return ClipboardImageStrip(recent.take(first), recent.filterIsInstance<ClipboardCard.Image>(),
-        recent.drop(first).filterIsInstance<ClipboardCard.Text>())
-}
 
 // Keep the existing placeholder shape for the whole thumbnail lifetime. Decoding
 // must not change masonry geometry as more images enter the viewport.
 internal const val ClipboardThumbnailAspectRatio = .8f
-
-internal data class ClipboardBoardContent(
-    val pinned: List<ClipboardCard>,
-    val recent: List<ClipboardCard>,
-    val pinnedCount: Int,
-    /** Folding pins only makes room for unpinned records; with none below there is nothing to fold. */
-    val pinsCollapsible: Boolean = false,
-) {
-    val visible: List<ClipboardCard> get() = pinned + recent
-}
-
-/** Collapsing pins is presentation only: neither persistence nor recent history is truncated. */
-internal fun clipboardBoardContent(cards: List<ClipboardCard>, pins: Set<String>, columns: Int,
-    pinsExpanded: Boolean): ClipboardBoardContent {
-    val (fixed, recent) = cards.partition { it.key in pins }
-    val collapsible = fixed.size > columns.coerceAtLeast(1) && recent.isNotEmpty()
-    return ClipboardBoardContent(
-        pinned = if (pinsExpanded || !collapsible) fixed else fixed.take(columns.coerceAtLeast(1)),
-        recent = recent,
-        pinnedCount = fixed.size,
-        pinsCollapsible = collapsible,
-    )
-}
 
 /** A tall picture or long text must not turn the collapsed row into the whole panel. */
 internal fun clipboardPinnedPreviewHeight(recordsHeightDp: Float): Float =
@@ -352,7 +303,7 @@ internal val ClipboardImage.kind: ClipboardImageKind
  */
 internal fun withRecentImageCount(cards: List<ClipboardCard>, pins: Set<String>, count: Int): List<ClipboardCard> {
     if (count <= 0) return cards
-    // Cards are fixed first, then newest first, so the unfixed pictures met here are newest first.
+    // Cards are newest (last used) first, so the unfixed pictures met here are newest first.
     val unfixed = cards.filterIsInstance<ClipboardCard.Image>().filter { it.key !in pins }
     val kept = LinkedHashSet<String>()
     for (kind in ClipboardImageKind.entries) {

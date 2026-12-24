@@ -153,7 +153,7 @@ class ClipboardPanelSettingsTest {
                 Box(Modifier.size(360.dp, 260.dp)) {
                     ConnectedClipboardBoard(
                         textItems = sample, initialImages = false, expanded = false,
-                        onBack = {}, onQuickSend = {}, onSelectText = {}, onRemoveText = {},
+                        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onRemoveText = {},
                         onAddQuick = {}, onSplit = { _, _ -> }, onImageSelect = {},
                         onImageShare = { _, _ -> }, onSystemPaste = {}, onPullRemote = null,
                     )
