@@ -168,7 +168,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         // 插件/通讯录/滑行备选还可能把别的候选顶到前面。最后再强制常选词第一位，
         // 不在列表就注入；日志记最终第一候选字本身，下次一眼能对上。
         if (!firstPage || inputText.isEmpty()) return merged
-        return runCatching {
+        val forced = runCatching {
             val counts = CandidateLearning.counts(service)
             val top = CandidateLearning.topLearned(counts, inputText, emptySet()) ?: return@runCatching merged
             val base = merged?.candidates ?: engineCandidates
@@ -189,6 +189,45 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                 "candidates=${(result?.candidates ?: engineCandidates).size}")
             result
         }.getOrNull() ?: merged
+        // 第36版简拼命中已启用词库词进前五：放在常选强制第一之后，第一名不动不抢。
+        return withCellAbbreviationBoost(forced, inputText, engineCandidates)
+    }
+
+    /**
+     * 第36版：全拼简拼（首字母编码）精确命中已启用下载/分类词库两字以上词条时，
+     * 该词进候选第 2–5 位（不在本页注入，点了直接上屏并计次，同常选注入路）。
+     * 只在中文全拼、首页、非密码框；完整全拼（码长≠词长由索引首字母精确匹配天然区分）
+     * 与主词库排序不动。索引见 [CellAbbreviationBoost]。
+     */
+    private fun withCellAbbreviationBoost(
+        result: CandidateTransformResult?,
+        inputText: String,
+        engineCandidates: List<RimeCandidate>,
+    ): CandidateTransformResult? {
+        val code = inputText.lowercase()
+        if (code.length !in 2..8 || !code.all { it in 'a'..'z' }) return result
+        val state = service.uiState.value
+        if (state.inputProfile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
+            state.inputProfile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN ||
+            service.isSecretEditor()) return result
+        val hits = runCatching { CellAbbreviationBoost.hits(service, code) }.getOrNull().orEmpty()
+        if (hits.isEmpty()) return result
+        val base = result?.candidates ?: engineCandidates
+        if (base.isEmpty()) return result
+        val baseActions = result?.actions?.takeIf { it.size == base.size }
+            ?: base.indices.map { CandidateAction.engine(it) }
+        val (texts, origins) = CellAbbreviationBoost.boostOrder(base.map { it.text }, hits)
+        if (texts == base.map { it.text }) return result
+        com.kingzcheung.xime.util.FileLogger.diagnostic("CellAbbreviationBoost",
+            "codeLen=${code.length} hits=${hits.size} candidates=${texts.size}")
+        return CandidateTransformResult(
+            texts.mapIndexed { i, word ->
+                origins[i]?.let { base[it] } ?: RimeCandidate(word, "")
+            },
+            texts.mapIndexed { i, word ->
+                origins[i]?.let { baseActions[it] } ?: CandidateAction.plugin(word)
+            },
+        )
     }
 
     /** 中文滑行这一笔的备选，见 [GlideAlternatives]。 */

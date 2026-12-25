@@ -2170,6 +2170,8 @@ internal fun ShiftCapsKeyButton(
                     tapLabel != null -> tapLabel
                     passwordEntry -> "密码"
                     shiftMode == ShiftMode.OFF -> "切到大写"
+                    // 第36版锁定中点按不取消：朗读名报状态「已锁定大写」，不误导成点按切小写。
+                    shiftMode == ShiftMode.CAPS -> "已锁定大写"
                     else -> "切到小写"
                 },
                 {
@@ -2177,11 +2179,13 @@ internal fun ShiftCapsKeyButton(
                         tapKey != null -> onKeyPress(tapKey)
                         splitLabel -> if (splitRedundant?.invoke() != true) onKeyPress(SYLLABLE_SEPARATOR)
                         passwordEntry -> onKeyPress("password_keyboard")
+                        // 第36版锁定中点按不取消（防摸键误触），按住满 1 秒才取消，见下面长按。
+                        shiftMode == ShiftMode.CAPS -> Unit
                         else -> onKeyPress(shiftTapAction(currentTapLocks, false))
                     }
                 },
                 // 第34版：有拼音长按只分词不锁定（不挂长按，抬手插分词符）；中文无拼音长按抬手进密码键盘；
-                // 英文大小写键按住满 1000ms 才锁定/取消并朗读，不到 1 秒抬手是单次大写（600 太灵敏）。
+                // 英文大小写键按住满 1000ms 才锁定、锁定后按住满 1000ms 才取消并朗读（第36版点按不取消），不到 1 秒抬手是单次大写。
                 longPressAction = if (splitLabel || passwordEntry || tapKey != null) null else {
                     {
                         val locking = shiftMode != ShiftMode.CAPS

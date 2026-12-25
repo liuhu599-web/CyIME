@@ -236,7 +236,9 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
                 service.dismissPredictionsForPaste()
                 service.commitTextSilently(text, isSensitive = true)
             }
-            if (text == "@" || text == "." || text == "-" || text.singleOrNull()?.isDigit() == true)
+            // 第36版密码键盘 @ 后打字母/数字继续筛选后缀并朗读新第一名，打点取消（offer 内门禁），
+            // 密码框由 offer 的 secret 判断挡住不给不学。
+            if (text.length == 1 && (text[0].isLetterOrDigit() || text in setOf("@", ".", "-")))
                 service.keyRouter.offerEmailSuffixesAfterAt()
         }
     }
@@ -328,6 +330,10 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             }
             // 打 @（中文符号面板是全角 ＠）时给邮箱后缀（默认开），给着后缀时接着打的点、数字重新筛；
             // 邮箱框走上面的直接上屏，在那里给。
+            // 第36版符号页点选整串后缀（@qq.com）计数学习，只记域名，密码框/无痕不学。
+            if (committed && literal.startsWith("@") && literal.drop(1) in EmailSuffixes.DOMAINS &&
+                !service.isSecretEditor() && !com.kingzcheung.xime.settings.IncognitoState.active)
+                EmailSuffixes.recordUsage(com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(service), literal.drop(1))
             if (committed && (literal == "@" || literal == "＠" ||
                     emailDomain && output.all { it == '.' || it == '-' || it in '0'..'9' }))
                 service.keyRouter.offerEmailSuffixesAfterAt()

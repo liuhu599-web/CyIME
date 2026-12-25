@@ -113,13 +113,23 @@ fun SymbolKeyboardLayout(
     val literalPage = LocalKeyboardPunctuation.current.let { it != null && !it.japanese && !it.chinese && !it.numberPanel }
     // 「按键符号 › 常用符号栏」里自己填的符号、短语排在「常用」页最前面，按原样上屏（默认的「符号」键进的就是这个面板）。
     val ownCommon = LocalKeyboardInputPreferences.current.symbolsFor(SideSymbolTarget.COMMON).orEmpty()
-    val displayCategories = remember(recentSymbols, textLabel, japanese, ownCommon) {
+    // 第36版邮箱后缀页与候选栏同数据源同学习排序：常用后缀排前，尾巴 .com/.cn 等原位。
+    val emailUsage = remember {
+        com.kingzcheung.xime.service.EmailSuffixes.loadUsage(SettingsPreferences.getPrefsPublic(context))
+    }
+    val displayCategories = remember(recentSymbols, textLabel, japanese, ownCommon, emailUsage) {
         listOf(SymbolCategory(name = "常用", id = "common",
                 symbols = ownCommon + commonSymbolsFor(textLabel).filterNot { it in ownCommon }),
             SymbolCategory(name = "最近", id = "recentSymbols", symbols = recentSymbols)) +
             SymbolData.categories.map { category ->
-                if (japanese && category.id == "punctuationSymbols") category.copy(name = "全")
-                else category
+                when {
+                    japanese && category.id == "punctuationSymbols" -> category.copy(name = "全")
+                    category.id == "emailSuffixes" -> category.copy(symbols =
+                        com.kingzcheung.xime.service.EmailSuffixes.rank(
+                            com.kingzcheung.xime.service.EmailSuffixes.DOMAINS, emailUsage)
+                            .map { "@$it" } + listOf(".com", ".cn", ".net", "www.", "https://"))
+                    else -> category
+                }
             }
     }
     val scope = rememberCoroutineScope()

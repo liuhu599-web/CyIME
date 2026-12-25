@@ -237,6 +237,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     connection.sendKeyEvent(KeyEvent.changeAction(event, KeyEvent.ACTION_UP))
                 }
             }
+            // 第36版邮箱框 @ 后按空格上屏排第一的后缀（焦点停第一后缀），不插空格；无后缀照常空格。
+            key == "space" && EmailSuffixes.isSuggestionList(service.candidateState.value.associationCandidates) ->
+                withEditor { selectDirectFieldEmailSuffix(0) }
             key == "enter" -> withEditor { performIdleEnter() }
             key == "clear_all" -> withEditor {
                 // Never read or retain a password in the clear/undo buffer.
@@ -459,8 +462,15 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 打 @ 时给邮箱后缀（默认开，见 [EmailSuffixes]）：光标前是「邮箱名@…」就把对得上的后缀放到候选栏；
      * 接着打的字对不上了就收起这一组。开关关着时不读输入框；密码框、键盘里的面板输入框、打着拼音时不给。主线程调用。
      */
+    /** 第36版邮箱后缀学习计数：只记后缀域名，密码框与无痕不学。 */
+    private fun recordEmailSuffix(domain: String) {
+        if (service.isSecretEditor() || com.kingzcheung.xime.settings.IncognitoState.active) return
+        EmailSuffixes.recordUsage(SettingsPreferences.getPrefsPublic(service), domain)
+    }
+
     private fun offerEmailSuffixes() {
-        if (!SettingsPreferences.getPrefsPublic(service).getBoolean(EmailSuffixes.PREF_KEY, true)) return
+        val prefs = SettingsPreferences.getPrefsPublic(service)
+        if (!prefs.getBoolean(EmailSuffixes.PREF_KEY, true)) return
         if (service.uiState.value.inputTarget.isInternal || service.isSecretEditor()) return
         // 接着实体键盘时数字键、空格会选候选栏上的词：打 126.com 的 1 会选走 qq.com，不给。
         if (service.hasHardwareKeyboard) return
@@ -468,7 +478,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (state.isComposing || state.inputText.isNotEmpty() || service.t9PartialSegments.isNotEmpty()) return
         val ic = service.currentInputConnection ?: return
         val before = runCatching { ic.getTextBeforeCursor(EmailSuffixes.CONTEXT_LENGTH, 0)?.toString() }.getOrNull() ?: return
-        val domains = EmailSuffixes.suggestions(before)
+        // 第36版打点取消后缀候选（点后是手打域名/句末），空格恢复普通；字母数字继续筛选。
+        val domains = if (EmailSuffixes.typedDomain(before)?.contains('.') == true) emptyList()
+            else EmailSuffixes.suggestions(before, EmailSuffixes.loadUsage(prefs))
         if (domains.isEmpty()) {
             if (EmailSuffixes.isSuggestionList(state.associationCandidates))
                 service.candidateState.value = state.copy(associationCandidates = emptyList())
@@ -652,7 +664,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         service.predictionManager.invalidatePendingPredictions()
         service.candidateState.value = CandidateState()
         val rest = EmailSuffixes.remainder(before, domain)?.let(service.editorInputPolicy.field::typedLiteral)
-        return !rest.isNullOrEmpty() && ic.commitText(rest, 1)
+        val committed = !rest.isNullOrEmpty() && ic.commitText(rest, 1)
+        if (committed) recordEmailSuffix(domain)
+        return committed
     }
 
     /**
@@ -702,6 +716,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val replaced = EmailSuffixes.completion(before, domain)?.let { (typed, full) ->
             service.replaceBeforeCursor(typed, full)
         } == true
+        if (replaced) recordEmailSuffix(domain)
         // 数字键盘在 @ 后打的数字、点也进了计算器：换成后缀后别让下一个运算符接到它们上。
         if (replaced) service.calculatorEngine.clear()
         service.candidateState.value = service.candidateState.value.copy(pendingEnglishText = "", associationCandidates = emptyList())
@@ -2130,7 +2145,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val domains = if (next != null && emailDomainTyping && next.englishReplaceSupported && !service.isSecretEditor())
                         EmailSuffixes.suggestions(runCatching {
                             service.currentInputConnection?.getTextBeforeCursor(EmailSuffixes.CONTEXT_LENGTH, 0)
-                        }.getOrNull()) else emptyList()
+                        }.getOrNull(),
+                            EmailSuffixes.loadUsage(SettingsPreferences.getPrefsPublic(service)))
+                    else emptyList()
                     if (next != null && domains.isNotEmpty()) {
                         englishCompletionPending = null
                         service.candidateState.value = next.copy(associationCandidates = domains, englishFirstCompletionPending = false)
@@ -2466,7 +2483,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     }
                     val pendingEnglish = candState.pendingEnglishText
 
-                    if (pendingEnglish.isNotEmpty()) {
+                    if (hardwareEvent == null &&
+                        EmailSuffixes.isSuggestionList(candState.associationCandidates)) {
+                        // 第36版 @ 后焦点停排第一的邮箱后缀：按空格上屏第一后缀并计数学习，不插空格。
+                        // 排在 pendingEnglish 之前：英文打邮箱名后打 @，空格选后缀不是结束英文词。
+                        withEditor { selectAssociation(0) }
+                    } else if (pendingEnglish.isNotEmpty()) {
                         // 直接上屏模式：词已逐字落盘，此处只提交空格并结束本轮英文输入。
                         val committedWord = withEditor {
                             val capitalize = pendingEnglish == "i" && englishOptionsAllowed() &&
@@ -2529,26 +2551,15 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         // 英文下一词只能点选：空格还是空格（空格的意思不改，他 11-30、12-07）。
                         englishNextWordList != candState.associationCandidates &&
                         // 打数字给的短语只能点选：数字后面按空格还是空格。
-                        !candState.isDigitPhraseList &&
-                        // 邮箱后缀只能点选：@ 后面按空格还是空格。
-                        !EmailSuffixes.isSuggestionList(candState.associationCandidates) &&
-                        // 空格置信防护（第33版）：第一名分数与领先幅度达标、或精确个人搭配命中
-                        // 才空格上屏；低置信空格只插空格并清联想，第一名已朗读、仍可摸选。
-                        // 无元数据（非中文联想来源）保持旧行为。
-                        associationSpaceConfident(candState)
+                        !candState.isDigitPhraseList
+                        // 第36版取消第33版空格置信门槛：候选栏有联想、第一名已朗读，
+                        // 按空格必上屏第一联想（用户定：明明有候选空格只出空格是碍事）。
+                        // 生成侧连续联想终止规则不动，只改空格执行侧不拦截。
                     ) {
                         // 空格和点选走同一提交：单次联想只限制这一次，不能留标志误吞下一次输入的联想。
                         withEditor { selectAssociation(0) }
                     } else {
                         withEditor {
-                            // 低置信联想按空格：插空格并清掉这一批联想（第33版），不误上屏第一名。
-                            if (candState.associationCandidates.isNotEmpty() &&
-                                candState.associationMeta.isNotEmpty() &&
-                                !associationSpaceConfident(candState)) {
-                                service.predictionManager.invalidatePendingPredictions()
-                                service.candidateState.value = service.candidateState.value.copy(
-                                    associationCandidates = emptyList(), associationMeta = emptyList())
-                            }
                             service.commitText(service.textCommit.keyboardLiteral(" "))
                             if (manualSpacePick != null && selectedEnglishCompletion.onSpaceCommitted(manualSpacePick))
                                 requestEnglishNextWords(manualSpacePick.word, manualSpacePick)
@@ -3400,17 +3411,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             service.maybeCollapseCandidatePage()
         }
         return true
-    }
-
-    /** 空格上屏联想第一名的置信判定（第33版，阈值见 AssociationRanking.spaceConfident）。 */
-    private fun associationSpaceConfident(state: CandidateState): Boolean {
-        val topWord = state.associationCandidates.firstOrNull() ?: return false
-        val meta = state.associationMeta
-        if (meta.isEmpty()) return true
-        val top = meta.firstOrNull { it.text == topWord } ?: return true
-        val second = meta.filter { it.text != topWord }.maxOfOrNull { it.score } ?: 0f
-        return com.kingzcheung.xime.association.AssociationRanking.spaceConfident(
-            top.score, second, top.exactPersonal)
     }
 
     /** Main-thread commit shared by touch and physical keys; rejection retains the selection. */

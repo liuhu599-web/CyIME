@@ -20,7 +20,7 @@ import java.io.File
 /** 第35版三条：大小写锁定原地抬手保持、密码数字长按 2 秒武装抬手上屏、编辑上下连发放慢。 */
 class V35CapsDigitArrowTest {
 
-    // 1 锁定状态机：长按锁定后抬手不补点按（接线门禁见下），锁定保持；再点取消；单次大写不变。
+    // 1 锁定状态机：长按锁定后抬手不补点按（接线门禁见下），锁定保持；第36版点按不取消、长按才取消；单次大写不变。
     @Test fun capsLockHeldOnReleaseAndTapCancels() {
         assertEquals(1000L, SR_CAPS_LOCK_LONG_PRESS_MS)
         // 按住满 1 秒锁定，锁定状态持续大写
@@ -29,8 +29,10 @@ class V35CapsDigitArrowTest {
         val (a, afterA) = PasswordKeyboardLogic.applyLetter(state, "a")
         assertEquals("A", a)
         assertEquals(PasswordShift.CAPS, afterA)
-        // 锁定后再点一下取消回小写
+        // 第36版锁定后点按不取消，按住满 1 秒才取消回小写
         state = PasswordKeyboardLogic.tapShift(state)
+        assertEquals(PasswordShift.CAPS, state)
+        state = PasswordKeyboardLogic.longShift(state)
         assertEquals(PasswordShift.OFF, state)
         // 单次大写（<1 秒抬手）只大写下一个字母，数字符号不消耗
         state = PasswordKeyboardLogic.tapShift(PasswordShift.OFF)
@@ -48,9 +50,9 @@ class V35CapsDigitArrowTest {
     @Test fun pointerInputNotKeyedByLabel() {
         val sr = source("ui/keyboard/ScreenReaderMode.kt")
         assertFalse(sr.contains(".pointerInput(label,"))
-        assertTrue(sr.contains(".pointerInput(minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs)"))
+        assertTrue(sr.contains(".pointerInput(minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs, immediateLift)"))
         // 长按已触发（longFired）且非武装模式时抬手不走点按分支
-        assertTrue(sr.contains("else if (!longFired && exitedAt - enteredAt >= minDwellMs)"))
+        assertTrue(sr.contains("else if (!immediateLift && !longFired && exitedAt - enteredAt >= minDwellMs)"))
         val password = source("ui/keyboard/PasswordKeyboardLayout.kt")
         assertFalse(password.contains(".pointerInput(label,"))
         assertTrue(password.contains(".pointerInput(repeatTap, longPressInitialMs, longPressOnRelease)"))
@@ -96,21 +98,21 @@ class V35CapsDigitArrowTest {
         assertTrue(sr.contains("if (longFired && longPressOnce && longRelease != null)"))
     }
 
-    // 3 上下连发 900/1200/1500 默认 1200，首发 1000 不变；旧档迁移与 v2 存档校验。
+    // 3 上下连发第36版 1300/1600/2000 默认 1600，首发 1000 不变；旧档迁移与 v3 存档校验。
     @Test fun verticalRepeatSlowedAndMigration() {
         assertEquals(1000L, SR_VERTICAL_LONG_PRESS_INITIAL_MS)
-        // 34版旧档：500/700→900、900→1200（用户现 900 嫌快升级自动落 1200）、无存档→1200
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(500))
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(700))
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(900))
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(null))
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(400))
-        // v2 新档原样保留（选回 900 不会被反复迁成 1200），异值落默认 1200
-        assertEquals(900, normalizeSrArrowVerticalRepeatMs(900))
-        assertEquals(1200, normalizeSrArrowVerticalRepeatMs(1200))
-        assertEquals(1500, normalizeSrArrowVerticalRepeatMs(1500))
-        assertEquals(1200, normalizeSrArrowVerticalRepeatMs(700))
-        assertEquals(1200, normalizeSrArrowVerticalRepeatMs(null))
+        // 35版 v2 旧档：900/1200→1300、1500→1600（用户现 1500 合适升级自动落 1600）、无存档→1600
+        assertEquals(1300, migrateSrArrowVerticalRepeatMs(900))
+        assertEquals(1300, migrateSrArrowVerticalRepeatMs(1200))
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(1500))
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(null))
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(400))
+        // v3 新档原样保留（选回 1300 不会被反复迁移），异值落默认 1600
+        assertEquals(1300, normalizeSrArrowVerticalRepeatMs(1300))
+        assertEquals(1600, normalizeSrArrowVerticalRepeatMs(1600))
+        assertEquals(2000, normalizeSrArrowVerticalRepeatMs(2000))
+        assertEquals(1600, normalizeSrArrowVerticalRepeatMs(1500))
+        assertEquals(1600, normalizeSrArrowVerticalRepeatMs(null))
         // 左右不变：首发 600、连发 300/400/500 默认 400
         assertEquals(300, migrateSrArrowHorizontalRepeatMs(300))
         assertEquals(400, migrateSrArrowHorizontalRepeatMs(null))
@@ -118,12 +120,12 @@ class V35CapsDigitArrowTest {
         // 设置两行档位与存档键接线
         val settings = source("ui/settings/InputExperienceSettings.kt")
         assertTrue(settings.contains(
-            "listOf(Triple(900, \"快速\", \"900 毫秒\"), Triple(1200, \"中速\", \"1200 毫秒\"), Triple(1500, \"慢速\", \"1500 毫秒\"))"))
+            "listOf(Triple(1300, \"快速\", \"1300 毫秒\"), Triple(1600, \"中速\", \"1600 毫秒\"), Triple(2000, \"慢速\", \"2000 毫秒\"))"))
         assertTrue(settings.contains(
             "listOf(Triple(300, \"快速\", \"300 毫秒\"), Triple(400, \"中速\", \"400 毫秒\"), Triple(500, \"慢速\", \"500 毫秒\"))"))
         val prefs = source("ui/keyboard/KeyboardInputPreferences.kt")
-        assertTrue(prefs.contains("sr_arrow_vertical_repeat_ms_v2"))
-        assertTrue(prefs.contains("val srArrowVerticalRepeatMs: Int = 1200"))
+        assertTrue(prefs.contains("sr_arrow_vertical_repeat_ms_v3"))
+        assertTrue(prefs.contains("val srArrowVerticalRepeatMs: Int = 1600"))
     }
 
     // 4 词库下载审计：原版入口（词库页分类词库列表下载按钮）精简版还在，标签改名写明下载；

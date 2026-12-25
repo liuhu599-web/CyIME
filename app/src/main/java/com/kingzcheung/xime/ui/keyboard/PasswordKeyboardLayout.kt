@@ -40,13 +40,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 密码键盘大小写状态（第34版）：默认小写，点按单次大写，按住 1 秒锁定，返回自动清掉。 */
+/** 密码键盘大小写状态（第34版）：默认小写，点按单次大写，按住 1 秒锁定、锁定后按住 1 秒才取消（第36版点按不取消），返回自动清掉。 */
 enum class PasswordShift { OFF, SINGLE, CAPS }
 
 /**
  * 密码键盘纯逻辑（第34版，用户定稿）：五排，数字行高 0.8、其余四行各 1；
- * 底行 !@# 2、下划线 1.25、连字符 1.25、@ 1.5、空格 3.5、点 1.5、回车 2、返回 2，总 15，
- * @ 在空格左、点在空格右（与拼音键盘逗号句号同位）；其他符号进 !@# 符号面板。
+ * 底行 !@# 2、下划线 1.25、连字符 1.25、逗号 1.5、空格 3.5、点 1.5、回车 2、返回 2，总 15，
+ * 逗号在空格左、点在空格右（与拼音键盘逗号句号同位，第36版 @ 换逗号，@ 走数字 2 按住 2 秒或符号面板）；
+ * 其他符号进 !@# 符号面板。
  */
 object PasswordKeyboardLogic {
     const val DIGIT_ROW_HEIGHT_WEIGHT = 0.8f
@@ -63,17 +64,18 @@ object PasswordKeyboardLogic {
     )
     /** 底行键 id 与权重，顺序即从左到右。 */
     val bottomKeys = listOf(
-        "symbol" to 2f, "_" to 1.25f, "-" to 1.25f, "@" to 1.5f,
+        "symbol" to 2f, "_" to 1.25f, "-" to 1.25f, "," to 1.5f,
         "space" to 3.5f, "." to 1.5f, "enter" to 2f, "back" to 2f,
     )
 
-    /** 点按大小写：小写→单次大写→小写；锁定中点按取消回小写。 */
+    /** 点按大小写：小写→单次大写→小写；锁定中点按不取消（第36版，防摸键误触取消），保持锁定。 */
     fun tapShift(state: PasswordShift): PasswordShift = when (state) {
         PasswordShift.OFF -> PasswordShift.SINGLE
-        PasswordShift.SINGLE, PasswordShift.CAPS -> PasswordShift.OFF
+        PasswordShift.SINGLE -> PasswordShift.OFF
+        PasswordShift.CAPS -> PasswordShift.CAPS
     }
 
-    /** 按住满 1 秒：锁定大写；已锁定时再长按取消。 */
+    /** 按住满 1 秒：锁定大写；已锁定时按住满 1 秒才取消（第36版与锁定对称）。 */
     fun longShift(state: PasswordShift): PasswordShift =
         if (state == PasswordShift.CAPS) PasswordShift.OFF else PasswordShift.CAPS
 
@@ -103,7 +105,7 @@ object PasswordKeyboardLogic {
 
 /**
  * 第34版密码键盘：顶行数字 1–0（第35版按住满 2 秒武装符号、抬手上屏，滑开取消），三行字母默认小写直写上屏，
- * 第三行大小写 1.5 / z–m 各 1 / 删除 1.5（与拼音键盘同落点），底行邮箱符号 @ 空格点，
+ * 第三行大小写 1.5 / z–m 各 1 / 删除 1.5（与拼音键盘同落点），底行逗号空格点（@ 走数字 2 长按），
  * 回车自动识别（发送/搜索/回车由服务层 enter 逻辑管），返回底右回打字键盘并清大小写状态。
  * 字母数字符号走 [onCommitText] 直写（不进 Rime、不联想、不学习），删除回车走 [onKeyPress]。
  */
@@ -136,9 +138,8 @@ fun PasswordKeyboardLayout(
         onCommitText(text)
     }
     fun tapShift() {
-        val wasCaps = shift == PasswordShift.CAPS
+        // 第36版锁定中点按不取消、无动作（朗读名「已锁定大写」已说明状态，不另播报）。
         shift = PasswordKeyboardLogic.tapShift(shift)
-        if (wasCaps) view.announceForAccessibility("已取消大写锁定")
     }
     fun longShift() {
         shift = PasswordKeyboardLogic.longShift(shift)
@@ -160,6 +161,8 @@ fun PasswordKeyboardLayout(
         /** 第35版长按武装抬手执行（数字行）：到阈值只震动朗读符号名，原地抬手才上屏，滑开取消。 */
         longPressOnRelease: Boolean = false,
         onLongPressArm: (() -> Unit)? = null,
+        /** 第36版第八条字母键天坦式零停稳抬手立即上屏；数字/删除/大小写/底行不传。 */
+        immediateLift: Boolean = false,
     ) {
         Box(
             keyModifier.fillMaxHeight().padding(2.dp)
@@ -176,7 +179,8 @@ fun PasswordKeyboardLayout(
                     longPressOnce = !repeatTap,
                     longPressRepeatMs = deleteRepeatMs,
                     longPressInitialMs = longPressInitialMs,
-                    minDwellMs = 80L,
+                    minDwellMs = if (immediateLift) 0L else 80L,
+                    immediateLift = immediateLift,
                     longPressReleaseAction = if (longPressOnRelease) onLongPress else null,
                 )
                 .semantics(mergeDescendants = true) {
@@ -280,7 +284,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1.5f),
-                    onTap = { commitLetter(letter) },
+                    onTap = { commitLetter(letter) }, immediateLift = true,
                 )
             }
         }
@@ -291,7 +295,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1.5f),
-                    onTap = { commitLetter(letter) },
+                    onTap = { commitLetter(letter) }, immediateLift = true,
                 )
             }
             Spacer(Modifier.weight(0.75f))
@@ -307,7 +311,7 @@ fun PasswordKeyboardLayout(
                 label = when (shift) {
                     PasswordShift.OFF -> "切到大写"
                     PasswordShift.SINGLE -> "切到小写"
-                    PasswordShift.CAPS -> "取消大写锁定"
+                    PasswordShift.CAPS -> "已锁定大写"
                 },
                 keyModifier = Modifier.weight(1.5f), special = true, fontSize = 14,
                 onTap = { tapShift() },
@@ -318,7 +322,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1f),
-                    onTap = { commitLetter(letter) },
+                    onTap = { commitLetter(letter) }, immediateLift = true,
                 )
             }
             key(
@@ -326,7 +330,7 @@ fun PasswordKeyboardLayout(
                 onTap = { onKeyPress("delete") }, repeatTap = true,
             )
         }
-        // 底行：!@# / 下划线 / 连字符 / @ / 空格 / 点 / 回车 / 返回（权重见 PasswordKeyboardLogic）。
+        // 底行：!@# / 下划线 / 连字符 / 逗号 / 空格 / 点 / 回车 / 返回（权重见 PasswordKeyboardLogic）。
         Row(Modifier.weight(1f).fillMaxWidth()) {
             PasswordKeyboardLogic.bottomKeys.forEach { (id, weight) ->
                 when (id) {
@@ -342,13 +346,16 @@ fun PasswordKeyboardLayout(
                         face = "-", label = "连字符", keyModifier = Modifier.weight(weight),
                         onTap = { commitNonLetter("-") },
                     )
-                    "@" -> key(
-                        face = "@", label = "at", keyModifier = Modifier.weight(weight),
-                        onTap = { commitNonLetter("@") },
+                    "," -> key(
+                        face = ",", label = "逗号", keyModifier = Modifier.weight(weight),
+                        onTap = { commitNonLetter(",") },
                     )
                     "space" -> key(
                         face = "空格", label = "空格", keyModifier = Modifier.weight(weight),
-                        fontSize = 14, onTap = { commitNonLetter(" ") },
+                        fontSize = 14,
+                        // 第36版空格走服务层空格逻辑：@ 后有邮箱后缀候选时上屏第一后缀，
+                        // 无候选照常插空格（直写空格会绕过后缀选择）。
+                        onTap = { onKeyPress("space") },
                     )
                     "." -> key(
                         face = ".", label = "点", keyModifier = Modifier.weight(weight),

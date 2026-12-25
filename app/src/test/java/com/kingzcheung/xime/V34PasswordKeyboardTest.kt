@@ -34,12 +34,12 @@ class V34PasswordKeyboardTest {
         assertEquals(400, migrateSrArrowHorizontalRepeatMs(400))
         assertEquals(500, migrateSrArrowHorizontalRepeatMs(500))
         assertEquals(400, migrateSrArrowHorizontalRepeatMs(null))
-        // 第35版上下放慢 900/1200/1500 默认 1200：旧档 500/700→900、900→1200、无存档→1200
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(null))
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(500))
-        assertEquals(900, migrateSrArrowVerticalRepeatMs(700))
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(900))
-        assertEquals(1200, migrateSrArrowVerticalRepeatMs(400))
+        // 第36版上下放慢 1300/1600/2000 默认 1600：v2 900/1200→1300、1500→1600、无存档→1600
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(null))
+        assertEquals(1300, migrateSrArrowVerticalRepeatMs(900))
+        assertEquals(1300, migrateSrArrowVerticalRepeatMs(1200))
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(1500))
+        assertEquals(1600, migrateSrArrowVerticalRepeatMs(400))
     }
 
     // 6 工具栏停留默认 400 档位 300/400/600，旧存档 800→600、600→600、400→400。
@@ -58,7 +58,7 @@ class V34PasswordKeyboardTest {
         assertEquals(PasswordShift.SINGLE, PasswordKeyboardLogic.tapShift(PasswordShift.OFF))
         assertEquals(PasswordShift.OFF, PasswordKeyboardLogic.tapShift(PasswordShift.SINGLE))
         assertEquals(PasswordShift.CAPS, PasswordKeyboardLogic.longShift(PasswordShift.OFF))
-        assertEquals(PasswordShift.OFF, PasswordKeyboardLogic.tapShift(PasswordShift.CAPS))
+        assertEquals(PasswordShift.CAPS, PasswordKeyboardLogic.tapShift(PasswordShift.CAPS)) // 第36版锁定点按不取消
         // 先点大写、打数字、再打字母：字母仍大写，之后回小写
         var state = PasswordKeyboardLogic.tapShift(PasswordShift.OFF)
         state = PasswordKeyboardLogic.applyNonLetter(state)
@@ -86,7 +86,7 @@ class V34PasswordKeyboardTest {
         assertFalse(clipboardShowsInCandidateBar(showInBar = false, screenReaderTyping = false))
     }
 
-    // 5 密码键盘布局权重与底行顺序：@ 空格左、点空格右，返回底右。
+    // 5 密码键盘布局权重与底行顺序：第36版逗号空格左、点空格右，返回底右（@ 走数字 2 长按）。
     @Test fun passwordLayoutWeightsAndBottomOrder() {
         assertEquals(0.8f, PasswordKeyboardLogic.DIGIT_ROW_HEIGHT_WEIGHT, 0.001f)
         assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), PasswordKeyboardLogic.digits)
@@ -94,16 +94,16 @@ class V34PasswordKeyboardTest {
         assertEquals("@", PasswordKeyboardLogic.digitLongSymbols["2"])
         assertEquals(")", PasswordKeyboardLogic.digitLongSymbols["0"])
         val bottom = PasswordKeyboardLogic.bottomKeys
-        assertEquals(listOf("symbol", "_", "-", "@", "space", ".", "enter", "back"), bottom.map { it.first })
+        assertEquals(listOf("symbol", "_", "-", ",", "space", ".", "enter", "back"), bottom.map { it.first })
         assertEquals(15f, bottom.sumOf { it.second.toDouble() }.toFloat(), 0.001f)
         assertEquals(2f, bottom.first { it.first == "symbol" }.second, 0.001f)
-        assertEquals(1.5f, bottom.first { it.first == "@" }.second, 0.001f)
+        assertEquals(1.5f, bottom.first { it.first == "," }.second, 0.001f)
         assertEquals(3.5f, bottom.first { it.first == "space" }.second, 0.001f)
         assertEquals(1.5f, bottom.first { it.first == "." }.second, 0.001f)
         assertEquals(2f, bottom.last().second, 0.001f)
-        // @ 在空格左、点在空格右
+        // 逗号在空格左、点在空格右
         val ids = bottom.map { it.first }
-        assertTrue(ids.indexOf("@") < ids.indexOf("space"))
+        assertTrue(ids.indexOf(",") < ids.indexOf("space"))
         assertTrue(ids.indexOf(".") > ids.indexOf("space"))
         // 返回清锁定
         assertEquals(PasswordShift.OFF, PasswordKeyboardLogic.resetOnReturn())
@@ -150,7 +150,7 @@ class V34PasswordKeyboardTest {
         val settings = source("ui/settings/InputExperienceSettings.kt")
         assertTrue(settings.contains("编辑上下连发速度"))
         assertTrue(settings.contains("编辑左右连发速度"))
-        assertTrue(settings.contains("Triple(1500, \"慢速\", \"1500 毫秒\")"))
+        assertTrue(settings.contains("Triple(2000, \"慢速\", \"2000 毫秒\")"))
         assertTrue(settings.contains("Triple(300, \"快速\", \"300 毫秒\"), Triple(400, \"中速\", \"400 毫秒\"), Triple(600, \"慢速\", \"600 毫秒\")"))
         val edit = source("ui/keyboard/EditKeyboardLayout.kt")
         assertTrue(edit.contains("srArrowVerticalRepeatMs"))
