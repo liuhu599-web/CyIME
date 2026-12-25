@@ -2195,7 +2195,6 @@ internal fun ShiftCapsKeyButton(
                 },
                 longPressOnce = true,
                 longPressInitialMs = SR_CAPS_LOCK_LONG_PRESS_MS,
-                minDwellMs = 80L,
             )
             .onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }
             .pointerInput(viewModel, targets) {

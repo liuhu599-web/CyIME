@@ -151,13 +151,14 @@ class V34PasswordKeyboardTest {
         assertTrue(settings.contains("编辑上下连发速度"))
         assertTrue(settings.contains("编辑左右连发速度"))
         assertTrue(settings.contains("Triple(2000, \"慢速\", \"2000 毫秒\")"))
-        assertTrue(settings.contains("Triple(300, \"快速\", \"300 毫秒\"), Triple(400, \"中速\", \"400 毫秒\"), Triple(600, \"慢速\", \"600 毫秒\")"))
+        // 第37版工具栏停留设置移除，不再有 300/400/600 停留档。
+        assertFalse(settings.contains("工具栏停留时间"))
         val edit = source("ui/keyboard/EditKeyboardLayout.kt")
         assertTrue(edit.contains("srArrowVerticalRepeatMs"))
         assertTrue(edit.contains("SR_VERTICAL_LONG_PRESS_INITIAL_MS"))
-        // 清除全部至少 800 不变
+        // 第37版清除全部与全键同逻辑零停稳抬手立即，不再至少停留 800。
         val bar = source("ui/keyboard/CandidateBar.kt")
-        assertTrue(bar.contains("maxOf(LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(), 800L)"))
+        assertFalse(bar.contains("srToolbarDwellMs"))
     }
 
     private fun source(relative: String): String {

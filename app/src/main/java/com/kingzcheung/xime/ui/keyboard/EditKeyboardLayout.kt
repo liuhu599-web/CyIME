@@ -205,9 +205,10 @@ fun EditKeyboardLayout(
                     repeatable = repeatable,
                     enabled = enabled,
                     // 删除连删间隔跟删除三档；上下左右拆开：上下首发 1000ms、连发
-                    // 900/1200/1500 默认1200（第35版放慢，整行朗读留听的时间，900 仍嫌快）；
+                    // 1300/1600/2000 默认1600（第36版放慢、用户确认1600正合适，整行朗读留听的时间）；
                     // 左右首发 600ms、连发 300/400/500 默认400。删除首发 600ms 不变。
-                    // 摸到轻震、停稳 80ms、抬手强震音效一次都在共享 screenReaderLift 里。
+                    // 第37版编辑面板全键零停稳：滑到上/下抬手立即移一行念整行，不等秒数；
+                    // 按住满首发才连发，滑走停连发不补步，连发后原地抬手不额外多走。
                     srRepeatMs = when (command) {
                         "delete" -> LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong()
                         "up", "down" ->
@@ -402,7 +403,6 @@ internal fun EditorActionKey(
                 label = if (enabled) label else "$label，已停用",
                 action = fire,
                 longPressAction = if (enabled && repeatable) fire else null,
-                minDwellMs = 80L,
                 longPressRepeatMs = srRepeatMs,
                 longPressActionIndexed = if (enabled && repeatable) onSrLongPressIndexed else null,
                 longPressRepeatFeedback = enabled && repeatable && srRepeatFeedback,

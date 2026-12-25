@@ -150,12 +150,13 @@ class SettingsJumpIndexTest {
         assertEquals("dictionary?tab=lookup", settingsJumpEntry("词库 › 查词")?.target)
         assertEquals("dictionary?tab=suppressed", settingsJumpEntry("词库 › 删掉的候选")?.target)
         assertEquals("dictionary?tab=phrases", settingsJumpEntry("词库 › 我的短语")?.target)
-        // 按键与手势只剩读屏打字/空格时长/停留/连删：选词记忆与自学习词库入口不在那一页。
+        // 按键与手势只剩读屏打字/空格时长/连删/连发（第37版工具栏停留已删）：选词记忆与自学习词库入口不在那一页。
         assertFalse(entry("按键与手势").keywords.contains("选词记忆"))
         val gestures = source("InputExperienceSettings.kt")
         assertFalse(gestures.contains("settingsSearchAnchor(\"选词记忆\""))
         assertFalse(gestures.contains("自学习词库导出导入"))
-        for (kept in listOf("读屏打字模式", "空格长按语音时长", "工具栏停留时间", "删除键连删速度")) {
+        assertFalse(gestures.contains("工具栏停留时间"))
+        for (kept in listOf("读屏打字模式", "空格长按语音时长", "删除键连删速度")) {
             assertTrue(kept, gestures.contains(kept))
         }
         // 词库页可横滚标签行保全名，错词反馈常驻；自学习组件状态行/四字规则/删除沉底都在。

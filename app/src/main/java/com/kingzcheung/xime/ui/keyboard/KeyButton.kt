@@ -216,10 +216,8 @@ fun KeyButton(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth()
-            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, onLongClick,
-                // 第36版第八条：单字母键天坦式零停稳抬手立即上屏、长按无动作；其余键原 80ms 停稳。
-                minDwellMs = if (text.length == 1 && text[0] in 'a'..'z' || text.length == 1 && text[0] in 'A'..'Z') 0L else 80L,
-                immediateLift = text.length == 1 && (text[0] in 'a'..'z' || text[0] in 'A'..'Z'))
+            // 第37版全键天坦式零停稳：摸进朗读、滑动换键、抬手所在键立即触发；长按回调照旧。
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, onLongClick)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -829,11 +827,9 @@ fun SwipeableKeyButton(
             // 读屏模式：字母/数字/符号等滑动键摸到朗读、抬手生效（26 键字母走这个组件，
             // 第一版只给了 KeyButton，字母键因此仍要双击）。长按不接：字母长按是菜单/角标，
             // 读屏下摸住不放只朗读，抬手出字。
-            // 第36版第八条：单字母键（letterGroup 单字母）天坦式零停稳、抬手立即上屏、
-            // 滑过不提交滑出不提交；数字/标点等非字母滑动键保持原 80ms 停稳与 120ms 取消窗。
-            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick,
-                minDwellMs = if (letterGroup?.length == 1 && letterGroup[0].lowercaseChar() in 'a'..'z') 0L else 80L,
-                immediateLift = letterGroup?.length == 1 && letterGroup[0].lowercaseChar() in 'a'..'z')
+            // 第37版全键天坦式零停稳：字母/数字/标点/中英等滑动键同一逻辑，
+            // 滑过不提交、跨区最后键抬手才提交；字母长按菜单不接，摸住只朗读。
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1169,7 +1165,7 @@ fun IconKeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             .screenReaderLift(srLabel ?: contentDescription ?: "按钮", onClick,
-                if (contentDescription == "删除") onClick else onLongClick, minDwellMs = 80L,
+                if (contentDescription == "删除") onClick else onLongClick,
                 longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong(),
                 // 回车长按换行只触发一次（照天坦），删除连删才连发。
                 longPressOnce = contentDescription != "删除",
@@ -1351,7 +1347,6 @@ fun SwipeableIconKeyButton(
                 contentDescription ?: if (deleteKey) "删除" else swipeText ?: "按钮",
                 onClick,
                 if (deleteKey) onClick else onLongClick,
-                minDwellMs = 80L,
                 longPressRepeatMs = LocalKeyboardInputPreferences.current.srDeleteRepeatMs.toLong(),
                 twoStageDelete = deleteKey,
             )

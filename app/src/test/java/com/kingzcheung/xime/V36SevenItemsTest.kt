@@ -185,20 +185,19 @@ class V36SevenItemsTest {
         assertFalse(srImmediateExitCommits(50f, 130f, w, h))
         assertFalse(srImmediateExitCommits(-5f, 60f, w, h))
         assertFalse(srImmediateExitCommits(105f, 60f, w, h, msSinceLastMove = 500))
-        // 接线：字母键 immediateLift 零停稳、长按不起任务、Move 不重置停稳；同键停留无新 Enter 不重念
+        // 第37版接线升级：全键统一零停稳，不再有字母专属 immediateLift/各区停稳参数；
+        // 密码数字 2 秒武装等长按阈值不变。
         val sr = source("ui/keyboard/ScreenReaderMode.kt")
-        assertTrue(sr.contains("if (!immediateLift && (long != null"))
-        assertTrue(sr.contains("if (!immediateLift && change != null"))
+        assertTrue(sr.contains("SrHoverCoordinator"))
         assertTrue(sr.contains("srImmediateExitCommits("))
-        val keyButton = source("ui/keyboard/KeyButton.kt")
-        assertTrue(keyButton.contains("immediateLift = letterGroup?.length == 1"))
+        assertFalse(sr.contains("immediateLift"))
+        assertFalse(sr.contains("minDwellMs"))
         val password = source("ui/keyboard/PasswordKeyboardLayout.kt")
-        assertEquals(3, password.split("immediateLift = true").size - 1)
-        // 例外不动：候选 200ms、工具栏停留设置（默认 400）、符号/编辑 80ms、密码数字 2 秒武装
-        assertTrue(source("ui/keyboard/CandidateBar.kt").contains("minDwellMs = 200L"))
-        assertTrue(source("ui/keyboard/CandidateBar.kt").contains("srToolbarDwellMs"))
-        assertTrue(source("ui/keyboard/SymbolKeyboardLayout.kt").contains("minDwellMs = 80L"))
-        assertTrue(source("ui/keyboard/EditKeyboardLayout.kt").contains("minDwellMs = 80L"))
+        assertFalse(password.contains("immediateLift"))
+        assertFalse(source("ui/keyboard/CandidateBar.kt").contains("minDwellMs"))
+        assertFalse(source("ui/keyboard/CandidateBar.kt").contains("srToolbarDwellMs"))
+        assertFalse(source("ui/keyboard/SymbolKeyboardLayout.kt").contains("minDwellMs"))
+        assertFalse(source("ui/keyboard/EditKeyboardLayout.kt").contains("minDwellMs"))
         assertTrue(password.contains("longPressOnRelease = true"))
     }
 

@@ -210,9 +210,9 @@ internal fun InputExperienceSettings(
             }
             if (InputExperiencePart.SCREEN_READER in parts) {
             divider()
-            // 第34版顶部一组依次：上下连发、左右连发、工具栏停留、上滑取消（用户定，不埋深处；
-            // 设置只留名称+当前值，不写解释长句）。上下整行朗读留听的时间，首发 1000 连发默认 1600（第36版放慢）；
-            // 左右逐字首发 600 连发默认 400；工具栏停留默认 400（600 迟钝）。
+            // 顶部一组依次：上下连发、左右连发、上滑取消（用户定，不埋深处；
+            // 设置只留名称+当前值，不写解释长句）。上下整行朗读留听的时间，首发 1000 连发默认 1600；
+            // 左右逐字首发 600 连发默认 400。第37版全键零停稳，工具栏停留设置已移除。
             SrTierButtons("编辑上下连发速度", "",
                 listOf(Triple(1300, "快速", "1300 毫秒"), Triple(1600, "中速", "1600 毫秒"), Triple(2000, "慢速", "2000 毫秒")),
                 settings.srArrowVerticalRepeatMs) {
@@ -222,11 +222,6 @@ internal fun InputExperienceSettings(
                 listOf(Triple(300, "快速", "300 毫秒"), Triple(400, "中速", "400 毫秒"), Triple(500, "慢速", "500 毫秒")),
                 settings.srArrowRepeatMs) {
                 settings = settings.copy(srArrowRepeatMs = it); settings.save(context)
-            }
-            SrTierButtons("工具栏停留时间", "",
-                listOf(Triple(300, "快速", "300 毫秒"), Triple(400, "中速", "400 毫秒"), Triple(600, "慢速", "600 毫秒")),
-                settings.srToolbarDwellMs) {
-                settings = settings.copy(srToolbarDwellMs = it); settings.save(context)
             }
             Row(Modifier.settingsSearchAnchor("按住空格上滑取消", bleed = 16.dp, bleedVertical = 6.dp)
                 .fillMaxWidth()

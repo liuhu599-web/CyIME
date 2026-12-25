@@ -109,9 +109,9 @@ class V33LayoutAssociationTest {
     @Test fun toolbarDwellAndClearAllAndExpandFixed() {
         val bar = source("com/kingzcheung/xime/ui/keyboard/CandidateBar.kt")
         if (bar.isEmpty()) return
-        assertTrue(bar.contains("maxOf(LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(), 800L)"))
-        // 候选展开/收起 300ms 非工具栏逻辑不随停留档变
-        assertTrue(bar.contains("300L"))
+        // 第37版全键零停稳：清除全部不再停留 800、展开收起不再停留 300，旧存档字段保留不读。
+        assertFalse(bar.contains("srToolbarDwellMs"))
+        assertFalse(bar.contains("srDwellMs"))
         val prefs = source("com/kingzcheung/xime/ui/keyboard/KeyboardInputPreferences.kt")
         assertTrue(prefs.contains("sr_toolbar_dwell_ms_v2"))
         assertTrue(prefs.contains("voiceSwipeCancel = prefs.getBoolean(VOICE_SWIPE_CANCEL_KEY, false)"))

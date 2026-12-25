@@ -50,9 +50,10 @@ class V35CapsDigitArrowTest {
     @Test fun pointerInputNotKeyedByLabel() {
         val sr = source("ui/keyboard/ScreenReaderMode.kt")
         assertFalse(sr.contains(".pointerInput(label,"))
-        assertTrue(sr.contains(".pointerInput(minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs, immediateLift)"))
-        // 长按已触发（longFired）且非武装模式时抬手不走点按分支
-        assertTrue(sr.contains("else if (!immediateLift && !longFired && exitedAt - enteredAt >= minDwellMs)"))
+        assertTrue(sr.contains(".pointerInput(longPressRepeatMs, longPressOnce, twoStageDelete, longPressInitialMs)"))
+        // 第37版统一结算：长按已触发且非武装/无松手回调时抬手不补点按。
+        assertTrue(sr.contains("resolveSrHoverExit("))
+        assertTrue(sr.contains("!longFired -> SrHoverExitOutcome.TAP"))
         val password = source("ui/keyboard/PasswordKeyboardLayout.kt")
         assertFalse(password.contains(".pointerInput(label,"))
         assertTrue(password.contains(".pointerInput(repeatTap, longPressInitialMs, longPressOnRelease)"))
@@ -95,7 +96,8 @@ class V35CapsDigitArrowTest {
         assertTrue(password.contains("view.announceForAccessibility(keySpokenLabel(it))"))
         val sr = source("ui/keyboard/ScreenReaderMode.kt")
         assertTrue(sr.contains("longPressReleaseAction"))
-        assertTrue(sr.contains("if (longFired && longPressOnce && longRelease != null)"))
+        // 第37版长按武装判定收进统一结算 resolveSrHoverExit：武装后键内抬手才执行、滑开取消
+        assertTrue(sr.contains("longFired && longPressOnce && hasLongRelease -> SrHoverExitOutcome.LONG_RELEASE"))
     }
 
     // 3 上下连发第36版 1300/1600/2000 默认 1600，首发 1000 不变；旧档迁移与 v3 存档校验。

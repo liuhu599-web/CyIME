@@ -713,13 +713,13 @@ private fun CandidatePageItem(
             .background(if (isPressed) textColor.copy(alpha = 0.12f) else Color.Transparent)
             // 鼠标右键 = 长按，见 secondaryClick。
             .then(if (onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
-            // 读屏版第二十二版：展开区候选（含联想）与候选栏同一规矩，摸到念组词解释、停稳抬手上屏。
+            // 展开区候选（含联想）与候选栏同一规矩：摸到念组词解释、零停稳抬手上屏。
             // 此前展开区只有普通点击，读屏摸到只念字本身、还要双击。
             .screenReaderLift(
                 // 展开区条目带着拼音注释，多音字按注释读音选解释（银行的行、首都的都）。
                 CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, entry.text,
                     reading = entry.comment),
-                onClick, minDwellMs = 200L)
+                onClick)
             .tolerantClick(
                 showRipple = false,
                 interactionSource = interactionSource,
@@ -978,7 +978,7 @@ private fun RailKey(
     opacityScale: Float = 1f,
     cornerRadius: Dp = 14.dp,
     visualPadding: PaddingValues = PaddingValues(0.dp),
-    /** 读屏朗读名：给了就摸到朗读、停稳抬手生效（展开页上一屏/下一屏），不用双击。 */
+    /** 读屏朗读名：给了就摸到朗读、零停稳抬手生效（展开页上一屏/下一屏），不用双击。 */
     srLabel: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -994,7 +994,7 @@ private fun RailKey(
             }
             .then(if (srLabel == null) Modifier else Modifier.screenReaderLift(
                 if (enabled) srLabel else "$srLabel，不可用",
-                { if (enabled) onClick() }, minDwellMs = 200L))
+                { if (enabled) onClick() }))
             .tolerantClick(
                 enabled = enabled, showRipple = false,
                 interactionSource = interactionSource, onClick = onClick,

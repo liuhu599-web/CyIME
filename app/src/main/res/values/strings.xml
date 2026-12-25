@@ -27,7 +27,7 @@
     <string name="item_layouts_title">键盘布局</string>
     <string name="item_layouts_summary">26 键全拼与小鹤双拼、按键符号</string>
     <string name="item_gestures_title">按键与手势</string>
-    <string name="item_gestures_summary">上下左右连发、工具栏停留</string>
+    <string name="item_gestures_summary">上下左右连发、删除连删</string>
     <string name="item_hardware_title">物理键盘</string>
     <string name="item_hardware_summary">语言切换快捷键、候选窗与工具栏</string>
     <string name="status_connected">已连接</string>

@@ -29,10 +29,11 @@ import kotlinx.coroutines.launch
  * 读屏打字模式（视障用户）：天坦读屏 / TalkBack 触摸探索开启时，
  * 手指在键盘上滑动摸键由读屏朗读，抬手即生效，不用双击确认。
  *
- * 原理：触摸探索下手指滑动给应用发的是 hover 事件（Enter/Exit），
- * 抬手是最后一个键的 Exit 且之后不再有 Enter；滑到相邻键则是 Exit 后紧跟 Enter。
- * 因此 Exit 后延迟一小段时间再执行动作，期间有新 Enter 就取消，
- * 这样滑动摸键不会误触，抬手才生效。
+ * 原理（第37版全键盘统一照天坦）：触摸探索下手指滑动给应用发 hover 事件
+ * （Enter/Move/Exit）。摸进新键立即朗读，零停稳；抬手 Exit 坐标在当前键内才立即
+ * 触发，滑到相邻键/跨区（字母↔工具栏↔候选↔面板）Exit 坐标在旧键外不触发，
+ * 新键 Enter 成为唯一当前键并取消旧键长按计时，手指不抬跨区最后抬手只触发最后键。
+ * 不再走 Exit 后 120ms 取消窗，也不再要求停稳。
  */
 val LocalScreenReaderTyping = staticCompositionLocalOf { false }
 
@@ -98,16 +99,6 @@ fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
     }
 }
 
-/**
- * 防误触停稳阈值（px）：手指在控件内移动超过此距离，停留计时从头算。
- * 此前只在滑入时计时，从字母区往上摸到工具栏、手指还在移动，停留时间照样累计，
- * 稍一抬手剪贴板就弹出来（第四版实测）。要求停稳不动满停留时长才算。
- */
-private const val SR_STABLE_PX = 24f
-
-/** 工具栏停留宽容阈值：照天坦滑动最小偏移 15dp（约 48px），按钮内小幅移动不重置计时。 */
-const val SR_TOOLBAR_STABLE_PX = 72f // 第33版：48→72px，按钮内漂移容忍约24dp，滑入相邻按钮才重计时
-
 /** 读屏长按首发阈值：默认摸住 600ms 走第一步。编辑上下键传 1000、大小写锁定传 1000（第34版）。 */
 internal const val SR_LONG_PRESS_INITIAL_MS = 600L
 
@@ -129,23 +120,102 @@ object SrRepeatEdgeGate {
 }
 
 /**
- * 第36版第八条字母区照天坦：零停稳、抬手立即上屏，不走 Exit 后 120ms 取消窗。
- * 区分滑出与抬手靠 hover Exit 坐标：抬手 Exit 坐标在本键内，滑到相邻键/滑出键盘
- * Exit 坐标在本键外（空格上滑取消靠 exitY 判滑出同一语义）。
- * 兜底：若读屏把 Exit 坐标报成键内最后位置，滑动中 Exit 必贴边且紧跟 Move，
- * 贴边 8% 内、距上次 Move 不满 50ms 的 Exit 按滑过处理不提交；
- * 快点按无 Move、停稳后抬手不受影响。真机若滑过仍误出字，说明 Exit 坐标语义不同，
- * 回退本条（去掉 immediateLift 传参）即可，其余键 120ms 路径未动。
+ * 第36版字母区照天坦真机确认好得多，第37版扩到全键盘：零停稳、抬手立即触发，
+ * 不走 Exit 后 120ms 取消窗。区分滑出与抬手靠 hover Exit 坐标：抬手 Exit 坐标在
+ * 当前键内，滑到相邻键/跨区/滑出键盘 Exit 坐标在旧键外。
+ * 兜底：若读屏把滑动 Exit 坐标报成键内最后位置，Exit 必贴近正在滑向的那条边且
+ * 紧跟 Move（50ms 内），这类按滑过处理；从底边滑入工具栏后在底边附近快速抬手，
+ * 移动方向是离开底边，不误杀。快点按无 Move、停稳后抬手不受影响。
  */
 internal fun srImmediateExitCommits(
     exitX: Float, exitY: Float, width: Int, height: Int,
     msSinceLastMove: Long = Long.MAX_VALUE,
+    moveDx: Float = 0f, moveDy: Float = 0f,
 ): Boolean {
     if (exitX < 0f || exitX > width || exitY < 0f || exitY > height) return false
-    val nearEdge = exitX < width * 0.08f || exitX > width * 0.92f ||
-        exitY < height * 0.08f || exitY > height * 0.92f
-    if (nearEdge && msSinceLastMove in 0..50L) return false
+    if (msSinceLastMove in 0..50L) {
+        val slidingOut = (exitX < width * 0.08f && moveDx < 0f) ||
+            (exitX > width * 0.92f && moveDx > 0f) ||
+            (exitY < height * 0.08f && moveDy < 0f) ||
+            (exitY > height * 0.92f && moveDy > 0f) ||
+            // 无方向信息时沿用第36版贴边兜底（旧调用/事件没给 Move 轨迹）。
+            (moveDx == 0f && moveDy == 0f && (exitX < width * 0.08f || exitX > width * 0.92f ||
+                exitY < height * 0.08f || exitY > height * 0.92f))
+        if (slidingOut) return false
+    }
     return true
+}
+
+/**
+ * 第37版跨区统一协调：全键盘（字母/工具栏/候选/符号/编辑/密码/空格）共用一个
+ * 「当前键」。手指不抬从一个区滑到另一个区时，新键 Enter 立即使旧键失效并取消
+ * 旧键长按计时；旧键 Exit 无论先到（坐标键外不触发）还是后到（已非当前键）都
+ * 不误触发。抬手只认最后进入的键，且 Exit 坐标须在该键内。嵌套节点重复 Enter
+ * 也只剩最后一个当前键，不会抬手双触发。
+ */
+internal class SrHoverCoordinator {
+    private var activeId: Long? = null
+    private var cancelActive: (() -> Unit)? = null
+
+    /** 进入新键返回 true；同一键重复 Enter 返回 false（不重念、不重启长按计时）。 */
+    fun entered(id: Long): Boolean {
+        val cancel: (() -> Unit)?
+        synchronized(this) {
+            if (activeId == id) return false
+            cancel = cancelActive
+            activeId = id
+            cancelActive = null
+        }
+        // 换键清上一键长按计时：滑入新键的长按从进入新键起算。
+        cancel?.invoke()
+        return true
+    }
+
+    /** 登记当前键长按任务的取消回调；已不是当前键则立即取消，防迟到任务在新键上触发。 */
+    fun setCancel(id: Long, cancel: () -> Unit) {
+        val stale = synchronized(this) {
+            if (activeId == id) { cancelActive = cancel; false } else true
+        }
+        if (stale) cancel()
+    }
+
+    fun isActive(id: Long): Boolean = synchronized(this) { activeId == id }
+
+    /** Exit 结算：只有当前键返回 true 并清当前键；迟到的旧键 Exit 返回 false。 */
+    fun exited(id: Long): Boolean = synchronized(this) {
+        if (activeId != id) false else { activeId = null; cancelActive = null; true }
+    }
+}
+
+internal object SrHoverIds {
+    private val next = java.util.concurrent.atomic.AtomicLong(1L)
+    fun next(): Long = next.getAndIncrement()
+}
+
+/** 全键盘共用的当前键协调器（同一输入法窗口内所有读屏按键表面共用）。 */
+internal val SrHover = SrHoverCoordinator()
+
+internal enum class SrHoverExitOutcome { NONE, TAP, LONG_RELEASE, LONG_END }
+
+/**
+ * Exit 统一结算（第37版）：先过协调器（非当前键一律不触发），再看 Exit 是否在键内
+ * （滑出/跨区/滑出键盘不触发），最后分点按与长按武装/连发松手：
+ * 长按武装（密码数字）原地抬手才执行、滑开取消；连发松手只在键内抬手报落点；
+ * 长按单次动作已在阈值触发的抬手不补点按。
+ */
+internal fun resolveSrHoverExit(
+    coordinator: SrHoverCoordinator, id: Long, exitInside: Boolean,
+    longFired: Boolean, longPressOnce: Boolean,
+    hasLongRelease: Boolean, hasLongEnd: Boolean,
+): SrHoverExitOutcome {
+    if (!coordinator.exited(id)) return SrHoverExitOutcome.NONE
+    if (!exitInside) return SrHoverExitOutcome.NONE
+    return when {
+        longFired && longPressOnce && hasLongRelease -> SrHoverExitOutcome.LONG_RELEASE
+        longFired && !longPressOnce && hasLongEnd -> SrHoverExitOutcome.LONG_END
+        !longFired -> SrHoverExitOutcome.TAP
+        else -> SrHoverExitOutcome.NONE
+    }
 }
 
 private object SrLift {
@@ -369,19 +439,18 @@ fun previewSrSoundScheme(context: Context, scheme: Int) {
 }
 
 /**
- * 读屏模式下给控件加「摸到朗读、抬手生效」：
- * 语义标签为 [label]、角色为按钮（不再按单选按钮朗读），
- * hover 抬手时执行 [action]；双击确认（无障碍点击动作）同样执行。
- * 非读屏模式原样返回，不影响明眼人触摸。
+ * 读屏模式下给控件加「摸到朗读、抬手生效」（第37版全键盘统一天坦式）：
+ * 语义标签为 [label]、角色为按钮（不再按单选按钮朗读）。摸进新键立即朗读、
+ * 零停稳，快速滑动换键/跨区，抬手所在键立即执行，滑过键与滑出键盘不执行；
+ * 双击确认（无障碍点击动作）同样执行。非读屏模式原样返回，不影响明眼人触摸。
+ * 长按类阈值与动作不变：换键清上一键长按计时，滑入新键从进入起算。
  */
 @Composable
 fun Modifier.screenReaderLift(
     label: String,
     action: () -> Unit,
     longPressAction: (() -> Unit)? = null,
-    /** 防误触：手指须在本控件上停留满此时长，抬手才生效；快速滑过不触发，滑到别的控件重新计时。 */
-    minDwellMs: Long = 0L,
-    /** 长按连发间隔（删除键连删三档 100/200/300，编辑方向键 200，默认中速 200）。 */
+    /** 长按连发间隔（删除键连删三档 100/200/300，编辑方向键按上下/左右档，默认 200）。 */
     longPressRepeatMs: Long = 200L,
     /**
      * 带序号的长按连发回调：0 是首发、1 起是首发后第几次连发。给了就用它代替
@@ -397,33 +466,25 @@ fun Modifier.screenReaderLift(
     longPressRepeatFeedback: Boolean = false,
     /**
      * 长按连发松手回调，参数是最后一步的序号（0 首发、1 起连发次数）：编辑面板上下键
-     * 靠它在松手时念最终落点整行。滑到相邻键（新键 Enter）会取消，与抬手生效同一防误触口径；
+     * 靠它在松手时念最终落点整行。滑到相邻键/跨区即取消，不报落点；
      * [longPressOnce] 的单次长按不走这里。
      */
     onLongPressEnd: ((Int) -> Unit)? = null,
-    /** 停稳阈值：移动超过才重置停留计时；工具栏传宽容值，按钮内小幅移动不重置。 */
-    stablePx: Float = SR_STABLE_PX,
-    /** 长按只触发一次不连发（回车长按换行）；删除键连删走默认连发。 */
+    /** 长按只触发一次不连发（回车长按换行、大小写锁定）；删除键连删走默认连发。 */
     longPressOnce: Boolean = false,
     /** 长按删除两段（第十二版）：开始长按时拼音没上屏，只删拼音，删空停下朗读「已清空」，
      * 不继续删编辑框文字；松开再按才删编辑框。开始时没拼音则照旧连删编辑框。 */
     twoStageDelete: Boolean = false,
     /** 到边停连发的键名（编辑上/下键用 "up"/"down"）；服务层置位后连发循环停住不震。 */
     repeatGateKey: String? = null,
-    /** 长按首发阈值：默认 600ms；编辑上下键与大小写锁定传 1000ms（第34版）。 */
+    /** 长按首发阈值：默认 600ms；编辑上下键与大小写锁定 1000ms、密码数字 2000ms。 */
     longPressInitialMs: Long = SR_LONG_PRESS_INITIAL_MS,
     /**
-     * 长按武装、抬手执行（第35版，密码键盘数字长按符号）：给了则到阈值只震动音效并调
+     * 长按武装、抬手执行（第35版，密码键盘数字长按符号）：到阈值只震动音效并调
      * [longPressAction] 作武装回调（朗读符号名），原地抬手才执行本回调上屏；
-     * 滑到相邻键（新键 Enter 取消待执行）即滑开取消，不上屏。须与 [longPressOnce] 同用。
+     * 滑到相邻键/跨区即滑开取消，不上屏。须与 [longPressOnce] 同用。
      */
     longPressReleaseAction: (() -> Unit)? = null,
-    /**
-     * 第36版第八条字母键天坦式抬手：零停稳（忽略 [minDwellMs] 与漂移重置）、
-     * Exit 坐标在本键内立即执行不延迟、滑出本键不执行、长按无动作。
-     * 候选/工具栏/删除/空格/大小写/密码数字/编辑/符号键不传，保持原停稳与例外。
-     */
-    immediateLift: Boolean = false,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -436,6 +497,8 @@ fun Modifier.screenReaderLift(
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
+    // 跨区协调身份：同一控件槽位固定一个 id，协调器只认最后进入的键。
+    val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
     return this
         .onGloballyPositioned {
             val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
@@ -446,85 +509,90 @@ fun Modifier.screenReaderLift(
             onClick { srVibrate(view, light = false); currentAction.value(); true }
         }
         // 第35版修大小写锁定原地抬手被取消：pointerInput 不能以 label 为 key——锁定后朗读名
-        // 由「切到大写」变「取消大写锁定」，协程重启把 longFired/enteredAt 清零，抬手被当点按
-        // 把锁定切掉（用户须划到字母区抬手才锁住）。label 只进语义、动作走 rememberUpdatedState，
-        // 手指按住期间改名不重启手势，长按已触发的抬手不补点按，锁定保持；再点一下才取消。
-        .pointerInput(minDwellMs, longPressRepeatMs, stablePx, longPressOnce, twoStageDelete, longPressInitialMs, immediateLift) {
+        // 变化会重启协程清零 longFired，抬手被当点按。label 只进语义、动作走
+        // rememberUpdatedState，手指按住期间改名不重启手势，长按已触发的抬手不补点按。
+        .pointerInput(longPressRepeatMs, longPressOnce, twoStageDelete, longPressInitialMs) {
             awaitPointerEventScope {
                 var hoverJob: Job? = null
                 var longFired = false
                 var lastRepeatIndex = 0
-                var enteredAt = 0L
                 var lastMoveAt = 0L
-                var anchor: androidx.compose.ui.geometry.Offset? = null
+                var lastMovePos: androidx.compose.ui.geometry.Offset? = null
+                var moveDx = 0f
+                var moveDy = 0f
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
                         PointerEventType.Enter -> {
-                            SrLift.entered()
-                            event.changes.firstOrNull()?.let {
-                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
-                            }
-                            srVibrate(view, light = true)
-                            playSrSound(view.context, SrSound.VIEW_ENTERED)
-                            longFired = false
-                            lastRepeatIndex = 0
-                            lastMoveAt = 0L
-                            enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                            anchor = event.changes.firstOrNull()?.position
-                            val long = currentLong.value
-                            val longIndexed = currentLongIndexed.value
-                            // 字母键长按无动作：immediateLift 不起长按任务，摸住只朗读、抬手出字。
-                            if (!immediateLift && (long != null || longIndexed != null) && !SrLift.voiceCancelActive) {
-                                hoverJob?.cancel()
-                                hoverJob = SrLift.scope.launch {
-                                    delay(longPressInitialMs)
-                                    // 首发前先置位：之后抬手 Exit 见 longFired 就不补发抬手动作。
-                                    longFired = true
-                                    if (longPressOnce) {
-                                        srVibrate(view, light = false)
-                                        playSrSound(view.context, SrSound.GESTURE)
-                                        if (longIndexed != null) longIndexed(0) else long?.invoke()
-                                    } else {
-                                        // 两段删除：长按开始时有拼音没上屏，第一段只删拼音；
-                                        // 拼音删空立刻停并朗读，编辑框文字不动，松开再按才删编辑框。
-                                        var composingStage: Boolean? = null
-                                        var repeatIndex = 0
-                                        while (true) {
-                                            if (repeatIndex > 0 && SrRepeatEdgeGate.isStopped(repeatGateKey)) break
-                                            if (twoStageDelete) {
-                                                if (composingStage == null) composingStage = currentComposing.value()
-                                                if (composingStage == true && !currentComposing.value()) {
-                                                    view.announceForAccessibility("已清空")
-                                                    break
+                            // 新键成为唯一当前键并取消旧键长按计时（跨区衔接）；
+                            // 同一键重复 Enter 不重念、不重启长按计时。
+                            if (SrHover.entered(hoverId)) {
+                                SrLift.entered()
+                                event.changes.firstOrNull()?.let {
+                                    SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                                }
+                                srVibrate(view, light = true)
+                                playSrSound(view.context, SrSound.VIEW_ENTERED)
+                                longFired = false
+                                lastRepeatIndex = 0
+                                lastMoveAt = 0L
+                                lastMovePos = event.changes.firstOrNull()?.position
+                                moveDx = 0f; moveDy = 0f
+                                val long = currentLong.value
+                                val longIndexed = currentLongIndexed.value
+                                // 零停稳只管点按抬手；长按阈值照旧，从进入本键起算。
+                                // 无长按回调的键（字母/候选/工具栏等）摸住只朗读、抬手触发。
+                                if ((long != null || longIndexed != null) && !SrLift.voiceCancelActive) {
+                                    hoverJob?.cancel()
+                                    hoverJob = SrLift.scope.launch {
+                                        delay(longPressInitialMs)
+                                        // 首发前先置位：之后抬手 Exit 见 longFired 就不补发抬手动作。
+                                        longFired = true
+                                        if (longPressOnce) {
+                                            srVibrate(view, light = false)
+                                            playSrSound(view.context, SrSound.GESTURE)
+                                            if (longIndexed != null) longIndexed(0) else long?.invoke()
+                                        } else {
+                                            // 两段删除：长按开始时有拼音没上屏，第一段只删拼音；
+                                            // 拼音删空立刻停并朗读，编辑框文字不动，松开再按才删编辑框。
+                                            var composingStage: Boolean? = null
+                                            var repeatIndex = 0
+                                            while (true) {
+                                                if (repeatIndex > 0 && SrRepeatEdgeGate.isStopped(repeatGateKey)) break
+                                                if (twoStageDelete) {
+                                                    if (composingStage == null) composingStage = currentComposing.value()
+                                                    if (composingStage == true && !currentComposing.value()) {
+                                                        view.announceForAccessibility("已清空")
+                                                        break
+                                                    }
                                                 }
+                                                // 四方向长按：首发强震、连发每步轻震，都不加音效；
+                                                // 删除键没开这个反馈，连删照旧不震。
+                                                if (currentRepeatFeedback.value) {
+                                                    srVibrate(view, light = repeatIndex > 0)
+                                                }
+                                                lastRepeatIndex = repeatIndex
+                                                if (longIndexed != null) longIndexed(repeatIndex++) else long?.invoke()
+                                                delay(longPressRepeatMs)
                                             }
-                                            // 四方向长按：首发强震、连发每步轻震，都不加音效；
-                                            // 删除键没开这个反馈，连删照旧不震。
-                                            if (currentRepeatFeedback.value) {
-                                                srVibrate(view, light = repeatIndex > 0)
-                                            }
-                                            lastRepeatIndex = repeatIndex
-                                            if (longIndexed != null) longIndexed(repeatIndex++) else long?.invoke()
-                                            delay(longPressRepeatMs)
                                         }
                                     }
+                                    // 换键/跨区时协调器调这里清长按计时；已非当前键则立即取消。
+                                    SrHover.setCancel(hoverId) { hoverJob?.cancel() }
                                 }
                             }
                         }
                         PointerEventType.Move -> {
-                            event.changes.firstOrNull()?.let {
-                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
-                            }
-                            // 还在移动就不算停稳：移动超过阈值，停留计时重置，滑动路过不触发。
-                            // 字母键零停稳：不重置计时，只记最后移动时刻给 Exit 贴边兜底。
-                            val change = event.changes.firstOrNull()
-                            if (change != null) lastMoveAt = change.uptimeMillis
-                            val a = anchor
-                            if (!immediateLift && change != null && a != null &&
-                                (change.position - a).getDistance() > stablePx) {
-                                anchor = change.position
-                                enteredAt = change.uptimeMillis
+                            event.changes.firstOrNull()?.let { change ->
+                                SrLift.voiceCancelFingerY(origin[1] + change.position.y, Float.MAX_VALUE)
+                                // 零停稳：移动不重置任何计时，只记方向给 Exit 贴边兜底
+                                // （滑向哪条边 vs 从哪条边滑入后抬手）。
+                                lastMovePos?.let { prev ->
+                                    moveDx = change.position.x - prev.x
+                                    moveDy = change.position.y - prev.y
+                                }
+                                lastMovePos = change.position
+                                lastMoveAt = change.uptimeMillis
                             }
                         }
                         PointerEventType.Exit -> {
@@ -532,46 +600,45 @@ fun Modifier.screenReaderLift(
                             hoverJob = null
                             SrRepeatEdgeGate.clear(repeatGateKey)
                             val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                            if (immediateLift) {
-                                // 天坦式：手指在本键上抬起（Exit 坐标键内）立即上屏；
-                                // 滑到相邻键/滑出键盘 Exit 坐标键外不提交，最后一键抬手才提交。
-                                // 语音上滑取消候选态中摸到的键不动作，只推进抬手判定。
-                                if (SrLift.voiceCancelActive) {
-                                    SrLift.exited { }
-                                } else {
-                                    val pos = event.changes.firstOrNull()?.position
-                                    val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
-                                        else exitedAt - lastMoveAt
-                                    if (pos != null && srImmediateExitCommits(
-                                            pos.x, pos.y, size.width, size.height, sinceMove)) {
+                            val pos = event.changes.firstOrNull()?.position
+                            val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
+                                else exitedAt - lastMoveAt
+                            val exitInside = pos != null && srImmediateExitCommits(
+                                pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy)
+                            if (SrLift.voiceCancelActive) {
+                                // 语音上滑取消候选态中摸到的键不动作，只推进抬手判定；
+                                // 协调器照常结算，避免旧键残留成当前键。
+                                SrHover.exited(hoverId)
+                                SrLift.exited { }
+                            } else {
+                                // 统一结算：非当前键（已被新键跨区取代）或 Exit 在键外
+                                // （滑过/跨区/滑出键盘）都不触发；键内抬手立即触发，不延迟。
+                                when (resolveSrHoverExit(
+                                    SrHover, hoverId, exitInside, longFired, longPressOnce,
+                                    hasLongRelease = currentLongRelease.value != null,
+                                    hasLongEnd = currentLongEnd.value != null,
+                                )) {
+                                    SrHoverExitOutcome.TAP -> {
                                         srVibrate(view, light = false)
                                         playSrSound(view.context, SrSound.KEY_PRESSED)
                                         currentAction.value()
                                     }
+                                    SrHoverExitOutcome.LONG_RELEASE -> {
+                                        // 长按已武装（密码数字满 2 秒）：原地抬手才上屏符号。
+                                        srVibrate(view, light = false)
+                                        playSrSound(view.context, SrSound.KEY_PRESSED)
+                                        currentLongRelease.value?.invoke()
+                                    }
+                                    SrHoverExitOutcome.LONG_END ->
+                                        // 连发松手：不补抬手动作、不加震动音效，只报最后一步序号。
+                                        currentLongEnd.value?.invoke(lastRepeatIndex)
+                                    SrHoverExitOutcome.NONE -> Unit
                                 }
-                                longFired = false
-                                lastRepeatIndex = 0
-                                anchor = null
-                            }
-                            val longEnd = currentLongEnd.value
-                            val longRelease = currentLongRelease.value
-                            if (longFired && longPressOnce && longRelease != null) {
-                                // 长按已武装（密码数字满 2 秒）：原地抬手才上屏符号；
-                                // 滑到相邻键会被新键 Enter 取消待执行，滑开即取消不上屏。
-                                SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); longRelease() }
-                            } else if (longFired && !longPressOnce && longEnd != null) {
-                                // 长按松手：不补抬手动作、不加震动音效，只报最后一步序号
-                                // （上下键念最终整行）；滑到相邻键会被新键 Enter 取消。
-                                val endIndex = lastRepeatIndex
-                                SrLift.exited { longEnd(endIndex) }
-                            } else if (!immediateLift && !longFired && exitedAt - enteredAt >= minDwellMs) {
-                                // 停稳不够久就抬手/滑走：当作误触滑过，不生效。
-                                // 抬手生效强震加音效只这一次。
-                                SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); currentAction.value() }
                             }
                             longFired = false
                             lastRepeatIndex = 0
-                            anchor = null
+                            lastMovePos = null
+                            moveDx = 0f; moveDy = 0f
                         }
                         else -> Unit
                     }
@@ -874,6 +941,7 @@ fun Modifier.screenReaderSpace(
     val spaceOrigin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     val candidateHasContent = LocalSrCandidateBarHasContent.current
     val currentCandidate = androidx.compose.runtime.rememberUpdatedState(candidateHasContent)
+    val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
     return this
         .onGloballyPositioned {
             val p = it.positionInRoot(); spaceOrigin[0] = p.x; spaceOrigin[1] = p.y
@@ -889,6 +957,10 @@ fun Modifier.screenReaderSpace(
                 var recording = false
                 var longBlocked = false
                 var cancelCandidate = false
+                var lastMoveAt = 0L
+                var lastMovePos: androidx.compose.ui.geometry.Offset? = null
+                var moveDx = 0f
+                var moveDy = 0f
                 while (true) {
                     val event = awaitPointerEvent()
                     when (event.type) {
@@ -899,9 +971,14 @@ fun Modifier.screenReaderSpace(
                                 recording = true
                                 SrLift.clearVoiceCancel()
                                 SrLift.entered()
+                                SrHover.entered(hoverId)
                             }
-                            if (!recording) {
+                            // 第37版跨区：滑入空格成为当前键并取消旧键长按；重复 Enter 不重启语音计时。
+                            if (!recording && SrHover.entered(hoverId)) {
                             SrLift.entered()
+                            lastMoveAt = 0L
+                            lastMovePos = event.changes.firstOrNull()?.position
+                            moveDx = 0f; moveDy = 0f
                             longBlocked = false
                             job?.cancel()
                             job = SrLift.scope.launch {
@@ -920,12 +997,33 @@ fun Modifier.screenReaderSpace(
                                 delay(250)
                                 start.value()
                             }
+                            // 滑到别的键/跨区：协调器立即清空格语音计时，不等空格 Exit 迟到。
+                            SrHover.setCancel(hoverId) { job?.cancel() }
+                            }
+                        }
+                        PointerEventType.Move -> {
+                            event.changes.firstOrNull()?.let { change ->
+                                lastMovePos?.let { prev ->
+                                    moveDx = change.position.x - prev.x
+                                    moveDy = change.position.y - prev.y
+                                }
+                                lastMovePos = change.position
+                                lastMoveAt = change.uptimeMillis
                             }
                         }
                         PointerEventType.Exit -> {
                             job?.cancel()
                             job = null
-                            val exitY = event.changes.firstOrNull()?.position?.y ?: Float.MAX_VALUE
+                            // 协调器结算：已被新键取代时点按不触发；录音结束/上滑取消
+                            // 不受此限，迟到 Exit 也必须停麦（既有保护不破坏）。
+                            val wasActive = SrHover.exited(hoverId)
+                            val exitPos = event.changes.firstOrNull()?.position
+                            val exitY = exitPos?.y ?: Float.MAX_VALUE
+                            val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
+                            val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
+                                else exitedAt - lastMoveAt
+                            val exitInside = exitPos != null && srImmediateExitCommits(
+                                exitPos.x, exitPos.y, size.width, size.height, sinceMove, moveDx, moveDy)
                             if (recording && swipeCancel && exitY < size.height / 2f) {
                                 // 从空格上半部滑出：进取消候选，不停麦。过顶边一个键高武装，
                                 // 抬手取消；没过线抬手正常结束；滑回空格解除。只震动不朗读。
@@ -954,11 +1052,16 @@ fun Modifier.screenReaderSpace(
                                 // 第十六版：先停录再播结束音，声音不进录音尾巴。
                                 end.value()
                                 playVoiceBeep(view.context, end = true)
-                            } else {
+                            } else if (wasActive && exitInside) {
+                                // 第37版零停稳：键内抬手立即点按上屏，不走 120ms 取消窗；
+                                // 滑到别的键/跨区 Exit 在键外不触发，最后键抬手才触发。
                                 // 候选有字长按后抬手同样上屏（longBlocked 只拦语音不拦上屏）。
-                                SrLift.exited { srVibrate(view, light = false); tap.value() }
+                                srVibrate(view, light = false)
+                                tap.value()
                             }
                             longBlocked = false
+                            lastMovePos = null
+                            moveDx = 0f; moveDy = 0f
                         }
                         else -> Unit
                     }
@@ -967,50 +1070,73 @@ fun Modifier.screenReaderSpace(
         }
 }
 
-/** 只加抬手生效、不动原有语义标签（工具栏图标按钮已有 contentDescription 时用）。 */
+/**
+ * 只加抬手生效、不动原有语义标签（工具栏图标按钮已有 contentDescription 时用）。
+ * 第37版与全键盘同一逻辑：零停稳、跨区滑动、抬手所在键立即触发，滑过不触发。
+ */
 @Composable
-fun Modifier.screenReaderLiftOnly(action: () -> Unit, minDwellMs: Long = 0L, stablePx: Float = SR_STABLE_PX): Modifier {
+fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
+    val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
     return this.onGloballyPositioned {
             val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
-        }.pointerInput(minDwellMs, stablePx) {
+        }.pointerInput(Unit) {
         awaitPointerEventScope {
-            var enteredAt = 0L
-            var anchor: androidx.compose.ui.geometry.Offset? = null
+            var lastMoveAt = 0L
+            var lastMovePos: androidx.compose.ui.geometry.Offset? = null
+            var moveDx = 0f
+            var moveDy = 0f
             while (true) {
                 val event = awaitPointerEvent()
                 when (event.type) {
                     PointerEventType.Enter -> {
-                        SrLift.entered()
-                        event.changes.firstOrNull()?.let {
-                            SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                        if (SrHover.entered(hoverId)) {
+                            SrLift.entered()
+                            event.changes.firstOrNull()?.let {
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                            }
+                            srVibrate(view, light = true)
+                            playSrSound(view.context, SrSound.VIEW_ENTERED)
+                            lastMoveAt = 0L
+                            lastMovePos = event.changes.firstOrNull()?.position
+                            moveDx = 0f; moveDy = 0f
                         }
-                        srVibrate(view, light = true)
-                        playSrSound(view.context, SrSound.VIEW_ENTERED)
-                        enteredAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                        anchor = event.changes.firstOrNull()?.position
                     }
                     PointerEventType.Move -> {
-                        event.changes.firstOrNull()?.let {
-                            SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
-                        }
-                        // 工具栏防误触：从字母区往上摸、手指还在移动时不计时，
-                        // 移动超过阈值就重置，停稳满停留时长抬手才生效，滑动路过不触发。
-                        val change = event.changes.firstOrNull()
-                        val a = anchor
-                        if (change != null && a != null &&
-                            (change.position - a).getDistance() > stablePx) {
-                            anchor = change.position
-                            enteredAt = change.uptimeMillis
+                        event.changes.firstOrNull()?.let { change ->
+                            SrLift.voiceCancelFingerY(origin[1] + change.position.y, Float.MAX_VALUE)
+                            lastMovePos?.let { prev ->
+                                moveDx = change.position.x - prev.x
+                                moveDy = change.position.y - prev.y
+                            }
+                            lastMovePos = change.position
+                            lastMoveAt = change.uptimeMillis
                         }
                     }
                     PointerEventType.Exit -> {
                         val exitedAt = event.changes.firstOrNull()?.uptimeMillis ?: 0L
-                        if (exitedAt - enteredAt >= minDwellMs) SrLift.exited { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); currentAction.value() }
-                        anchor = null
+                        val pos = event.changes.firstOrNull()?.position
+                        val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
+                            else exitedAt - lastMoveAt
+                        val exitInside = pos != null && srImmediateExitCommits(
+                            pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy)
+                        if (SrLift.voiceCancelActive) {
+                            SrHover.exited(hoverId)
+                            SrLift.exited { }
+                        } else if (resolveSrHoverExit(
+                                SrHover, hoverId, exitInside,
+                                longFired = false, longPressOnce = false,
+                                hasLongRelease = false, hasLongEnd = false,
+                            ) == SrHoverExitOutcome.TAP) {
+                            srVibrate(view, light = false)
+                            playSrSound(view.context, SrSound.KEY_PRESSED)
+                            currentAction.value()
+                        }
+                        lastMovePos = null
+                        moveDx = 0f; moveDy = 0f
                     }
                     else -> Unit
                 }

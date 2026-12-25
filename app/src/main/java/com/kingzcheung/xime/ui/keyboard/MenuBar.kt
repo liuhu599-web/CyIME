@@ -170,6 +170,12 @@ fun MenuItemButton(
     val content = if (on) (if (textColor.luminance() > .5f) Color.Black else Color.White) else textColor
     Box(modifier.onGloballyPositioned { inlineEditor?.registerMenuSize(it.boundsInRoot()) }
         .then(if (item.toolbarItem != null && !item.hidden) Modifier.inlineQuickActionTarget(item.id) else Modifier)
+        // 第37版工具栏菜单面板与全键盘同一零停稳：滑动摸项、抬手所在项立即触发；
+        // 直接编辑排列时不触发动作（拖动排序照旧），长按动作阈值不变。
+        .screenReaderLift(item.label,
+            { if (inlineEditor?.active != true) item.action() },
+            longPressAction = if (inlineEditor?.active != true) item.onLongClick else null,
+            longPressOnce = true)
         .combinedClickable(enabled = inlineEditor?.active != true, onLongClick = item.onLongClick) { item.action() }
         .semantics {
             item.currentState?.let { stateDescription = it }

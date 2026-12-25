@@ -1038,6 +1038,8 @@ fun CandidateBar(
                                 ))
                                 else Color.Transparent
                             )
+                            // 第37版候选栏清空也走全键零停稳抬手触发（语义标签靠文字「清空」）。
+                            .screenReaderLiftOnly { callbacks.onClearAssociation() }
                             .clickable(
                                 interactionSource = clearInteractionSource,
                                 indication = null,
@@ -1081,8 +1083,7 @@ fun CandidateBar(
                 if (srClearShown) {
                     KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
                         modifier = Modifier.testTag("candidate-clear-sr"), restingFill = edgeButtonFill,
-                        slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true,
-                        srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
+                        slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
                         Icon(Icons.Default.Close, contentDescription = "清除候选",
                             tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
                     }
@@ -1120,8 +1121,7 @@ fun CandidateBar(
             if (srClearShown && !rightCloses && !rightHides) {
                 KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
                     modifier = Modifier.testTag("candidate-clear-sr"), restingFill = edgeButtonFill,
-                    slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true,
-                    srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
+                    slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
                     Icon(Icons.Default.Close, contentDescription = "清除候选",
                         tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
                 }
@@ -1177,8 +1177,7 @@ private fun HideKeyboardButton(
     tint: Color,
     slotWidth: androidx.compose.ui.unit.Dp?,
 ) {
-    KeyboardToolbarButton(onHide, background, modifier = Modifier.testTag("toolbar-hide"), slotWidth = slotWidth,
-        srDwellMs = LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong()) {
+    KeyboardToolbarButton(onHide, background, modifier = Modifier.testTag("toolbar-hide"), slotWidth = slotWidth) {
         Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
             contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
             tint = tint, modifier = Modifier.size((if (LocalScreenReaderTyping.current) 30.dp else 24.dp) * LocalCandidateSizeFactor.current))
@@ -1251,14 +1250,9 @@ internal fun ToolbarActionButton(
             .graphicsLayer { alpha = if (inlineEditor?.dragging == action.item.id) 0f else 1f }
             // 音量光圈画在不裁切的外层：始终正圆、比图标大，宽格也不会被拉成胶囊。
             .then(if (listening) Modifier.microphoneLevelHalo({ voiceLevel }, visuals.accentColor) else Modifier)
-            // 读屏模式：工具栏图标摸到念中文功能名、停稳到时抬手生效，停留三档可调
-            // （第33版快速400/中速600/慢速800，默认600，全部工具栏按钮共用这一设置）。
-            // 「清除全部文字」停留取 max(所选档, 800ms)，摸着找按钮时滑过不会误清。
-            .screenReaderLift(action.item.label, action.onClick,
-                minDwellMs = if (action.item.id == "clear_all")
-                        maxOf(LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(), 800L)
-                    else LocalKeyboardInputPreferences.current.srToolbarDwellMs.toLong(),
-                stablePx = SR_TOOLBAR_STABLE_PX)
+            // 第37版读屏模式：工具栏与全键盘同一天坦式零停稳，摸进念中文功能名、
+            // 快速滑动换键、抬手所在键立即生效；清除全部也同逻辑，不再停留 800ms。
+            .screenReaderLift(action.item.label, action.onClick)
             .semantics {
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"
@@ -1788,7 +1782,7 @@ fun CandidateItem(
             .screenReaderLift(
                 CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text,
                     reading = reading.ifEmpty { comment }),
-                onClick, minDwellMs = 200L)
+                onClick)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             .then(if (interactive) Modifier.combinedClickable(
@@ -2011,12 +2005,10 @@ private fun CandidateExpansionButton(
     cornerRadius: androidx.compose.ui.unit.Dp? = null,
     continuousPill: Boolean = false,
 ) {
-    // 读屏版第二十二版：展开时正常、收起时易误触（用户真机反馈）。展开保持即时，
-    // 已展开时收起停留 300ms 防误触（候选区逻辑、非工具栏停留，第33版工具栏改档不带它），
-    // 摸着找候选滑过右上角不会误收起。
+    // 第37版展开/收起与全键盘同一零停稳：滑过不触发、抬手落在它上面才展开或收起，
+    // 不再已展开时停留 300ms。
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill,
-        srDwellMs = if (expanded) 300L else 0L,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
             .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {

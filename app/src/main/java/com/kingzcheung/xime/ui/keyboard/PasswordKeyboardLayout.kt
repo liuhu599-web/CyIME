@@ -161,8 +161,6 @@ fun PasswordKeyboardLayout(
         /** 第35版长按武装抬手执行（数字行）：到阈值只震动朗读符号名，原地抬手才上屏，滑开取消。 */
         longPressOnRelease: Boolean = false,
         onLongPressArm: (() -> Unit)? = null,
-        /** 第36版第八条字母键天坦式零停稳抬手立即上屏；数字/删除/大小写/底行不传。 */
-        immediateLift: Boolean = false,
     ) {
         Box(
             keyModifier.fillMaxHeight().padding(2.dp)
@@ -179,8 +177,6 @@ fun PasswordKeyboardLayout(
                     longPressOnce = !repeatTap,
                     longPressRepeatMs = deleteRepeatMs,
                     longPressInitialMs = longPressInitialMs,
-                    minDwellMs = if (immediateLift) 0L else 80L,
-                    immediateLift = immediateLift,
                     longPressReleaseAction = if (longPressOnRelease) onLongPress else null,
                 )
                 .semantics(mergeDescendants = true) {
@@ -284,7 +280,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1.5f),
-                    onTap = { commitLetter(letter) }, immediateLift = true,
+                    onTap = { commitLetter(letter) },
                 )
             }
         }
@@ -295,7 +291,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1.5f),
-                    onTap = { commitLetter(letter) }, immediateLift = true,
+                    onTap = { commitLetter(letter) },
                 )
             }
             Spacer(Modifier.weight(0.75f))
@@ -322,7 +318,7 @@ fun PasswordKeyboardLayout(
                 key(
                     face = if (shift == PasswordShift.OFF) letter else letter.uppercase(),
                     label = letter, keyModifier = Modifier.weight(1f),
-                    onTap = { commitLetter(letter) }, immediateLift = true,
+                    onTap = { commitLetter(letter) },
                 )
             }
             key(

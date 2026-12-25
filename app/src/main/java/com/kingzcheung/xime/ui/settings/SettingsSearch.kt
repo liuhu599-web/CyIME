@@ -91,7 +91,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 首页入口（整页）
         page("语言与方案", input, "languages", "语言 输入方案 键盘布局 切换方式 双拼 英语 26键 语言管理 中文 英文 拼音 全拼 小鹤双拼 方案语言"),
         page("键盘布局", input, layoutIndex, "布局 26键 布局与显示 键盘高度 键宽 工具栏"),
-        page("按键与手势", input, gesturePage, "读屏打字 按住空格说话 工具栏停留 删除连删"),
+        page("按键与手势", input, gesturePage, "读屏打字 按住空格说话 删除连删 编辑连发"),
         page("候选词", look, candidatePage, "候选 候选栏 每页候选数 取消键 联想"),
         page("按键效果", look, SettingsRoutes.KeyEffect, "按键音 声音 音效 振动 震动 反馈"),
         page("词库", smart, SettingsRoutes.Dictionary, "我的短语 语音自学习 自学习词库 选词记忆 导入的词库 分类词库 删掉的候选 查词 个人词库 用户词 自定义短语 方案词库 词典 词库管理 导入词库"),
@@ -165,10 +165,9 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("123 和 !@# 对调", qwertyPath, qwerty, "123 !@# 对调 互换 交换 位置 数字键 符号键 左边 底排 模式键"),
         SettingsSearchEntry("空格右侧句号键", qwertyPath, qwerty, "句号 空格 标点"),
         SettingsSearchEntry("单击 Shift 锁定大写", qwertyPath, qwerty, "Shift 大写锁定 锁定大写 一直大写 全大写 大写键 Caps Lock 大小写 单次大写 连点两下"),
-        // 输入 › 按键与手势（第三十二版只剩读屏打字、空格长按语音时长、工具栏停留、删除连删；
+        // 输入 › 按键与手势（读屏打字、空格长按语音时长、删除连删、编辑连发；第37版工具栏停留已删，
         // 选词记忆与自学习词库搬到智能 › 词库 › 语音自学习，条目在下面词库组）
         SettingsSearchEntry("读屏打字模式", gestures, gesturePage, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
-        SettingsSearchEntry("工具栏停留时间", gestures, gesturePage, "工具栏 停留 防误触 误触 剪贴板 太快 太慢 迟钝 300 400 600"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("编辑上下连发速度", gestures, gesturePage, "编辑 上下 方向键 连发 速度 光标 移动 整行 太快 太慢 500 700 900"),
         SettingsSearchEntry("编辑左右连发速度", gestures, gesturePage, "编辑 左右 方向键 连发 速度 光标 移动 逐字 太快 太慢 300 400 500"),
