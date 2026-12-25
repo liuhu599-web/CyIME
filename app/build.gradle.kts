@@ -26,6 +26,13 @@ apply(from = "build-logic/tasks-char-coverage.gradle.kts")
 apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
 
+// 第36版教训：-Pandroid.injected.build.abi 等 IDE 注入属性会让 AGP 给主包
+// 打上 android:testOnly=true，普通安装报 INSTALL_FAILED_TEST_ONLY(-15)。
+// 交付构建禁止任何 android.injected.* 属性，只打 arm64 请改 splits 配置。
+providers.gradlePropertiesPrefixedBy("android.injected.").get().keys.firstOrNull()?.let {
+    throw GradleException("禁止使用 $it 构建交付包：android.injected.* 会给 APK 打 testOnly=true 导致安装失败(-15)，请去掉该参数重打")
+}
+
 // 安装包里只带每个插件目录里写的当前版本（G9b）；旧版本还在 store/plugins/packages 里给商店下载，不进 APK。
 val preparePluginMarket by tasks.registering(Sync::class) {
     val store = rootProject.file("store/plugins")
