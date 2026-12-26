@@ -29,22 +29,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
-import com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_CHOICES
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
-import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.menubar.clipboardCardTextPercent
-import com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste
 
 /**
  * 设置 › 剪贴板（第二十七版精简，用户定）。
  *
- * 只留：文字大小、候选栏显示刚复制的内容、上屏后自动关闭剪贴板、数量上限、保留时间、
+ * 只留：文字大小、候选栏显示刚复制的内容、数量上限、保留时间、
  * 验证码自动获取、通知读取权限、导出/导入剪贴板。
  * 删掉的入口（实时预览、排列、列表文字预览、最近图片、退格不删建议条、粘贴后移到最前开关、
  * 记录片段开关、图片占用上限、按类型清空、记录密码等敏感内容、验证码发到其他设备、
  * 剪贴板同步、导出 Markdown、自建分组）的旧值都在各自读取处强制成固定值，见各读取函数注释；
- * 其中粘贴后移到最前、记录片段是功能固定开，敏感内容、同步、最近图片是固定关。
+ * 其中粘贴后移到最前是功能固定开，敏感内容、同步、最近图片是固定关；记录片段第40版整删。
  * 面板分类只剩「全部」「收藏」两个标签，记录一条不删。
  *
  * [onNavigateToGroups] / [onNavigateToSync] 只为兼容现有路由调用保留，本页不再有这两个入口。
@@ -121,8 +118,8 @@ private fun ClipboardTextSizeSetting() {
 private fun ClipboardPasteSettings() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("clipboard_board", Context.MODE_PRIVATE) }
-    var closeAfterPaste by remember { mutableStateOf(clipboardClosesAfterPaste(prefs)) }
-    var showInBar by remember { mutableStateOf(clipboardShowsInCandidateBar(context)) }
+    // 开关显示保存值本身；读屏打字模式下实际不弹浮窗是另一层判定，不能让开关看起来关着、点一下反而写开。
+    var showInBar by remember { mutableStateOf(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true)) }
     SettingsSection(title = "粘贴", content = {
         SettingsToggleItem(
             icon = Icons.TwoTone.ContentPaste,
@@ -132,17 +129,6 @@ private fun ClipboardPasteSettings() {
             onCheckedChange = {
                 showInBar = it
                 prefs.edit().putBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, it).apply()
-            },
-        )
-        SettingsRowDivider()
-        SettingsToggleItem(
-            icon = Icons.TwoTone.ContentPaste,
-            title = "上屏后自动关闭剪贴板",
-            subtitle = "关掉后可以连续粘贴多条；粘贴过的那条会移到最前面",
-            checked = closeAfterPaste,
-            onCheckedChange = {
-                closeAfterPaste = it
-                prefs.edit().putBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, it).apply()
             },
         )
     })

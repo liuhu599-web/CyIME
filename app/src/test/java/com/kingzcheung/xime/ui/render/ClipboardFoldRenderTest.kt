@@ -63,9 +63,8 @@ class ClipboardFoldRenderTest {
                             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                                 ClipboardBoardView(history, emptyList(), false, false, pins, false, null,
                                     onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                                    onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                                    onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                                    onPullRemote = null,
+                                    onAddQuick = {}, onPinsChange = {}, onRemove = {},
+                                    onSystemPaste = {}, onShare = { _, _ -> },
                                     modifier = Modifier.width(width.dp).height(180.dp))
                             }
                         }

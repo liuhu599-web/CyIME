@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.clipboard.ClipboardItem
@@ -52,15 +54,11 @@ class ClipboardFeedbackTest {
                             onQuickSend = {},
                             onSelectText = { text, _ -> selectedText = text },
                             onSelectImage = {},
-                            onSplit = { _, _ -> },
                             onAddQuick = {},
                             onPinsChange = {},
                             onRemove = {},
-                            onPhotoAccess = {},
-                            onPick = {},
                             onSystemPaste = {},
                             onShare = { _, _ -> },
-                            onPullRemote = null,
                             onFeedback = { feedbacks++ },
                         )
                     }
@@ -75,7 +73,16 @@ class ClipboardFeedbackTest {
         rule.onNodeWithTag("clipboard-card:text:1").performClick()
         assertEquals(3, feedbacks)
         assertEquals("测试剪贴板反馈", selectedText)
-        rule.onNodeWithTag("clipboard-more").performClick()
+        rule.onNodeWithTag("clipboard-select").performClick()
         assertEquals(4, feedbacks)
+        // 第40版修：多选全选点击也要震动+音效。
+        rule.onNodeWithTag("clipboard-select-all").performClick()
+        assertEquals(5, feedbacks)
+        rule.onNodeWithTag("clipboard-exit-selection").performClick()
+        assertEquals(6, feedbacks)
+        // 第40版修：长按菜单所有项点击也要震动+音效（第一项收藏）。
+        rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
+        rule.onNodeWithTag("clipboard-item-favorite").performClick()
+        assertEquals(7, feedbacks)
     }
 }

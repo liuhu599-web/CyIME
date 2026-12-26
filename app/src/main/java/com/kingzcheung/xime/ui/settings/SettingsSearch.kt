@@ -220,7 +220,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("无痕模式", prediction, SettingsRoutes.SmartPrediction, "无痕 隐私 不学习 不记录 剪贴板 私密 密码"),
         SettingsSearchEntry("删掉刚打的词不学习", prediction, SettingsRoutes.SmartPrediction, "自学习 学习 误触 怪词 删除 退格 删掉 不记 词库 调频", section = "无痕"),
         SettingsSearchEntry("锁定词序", prediction, SettingsRoutes.SmartPrediction, "锁定词权 词权 词频 调频 固定 顺序 专业 不学习 候选顺序", section = "无痕"),
-        SettingsSearchEntry("用户学习数据", prediction, SettingsRoutes.SmartPrediction, "学习数据 导入导出 学习 记忆 个人语料 导出 导入 保存 学习文件"),
+        SettingsSearchEntry("联想学习数据", prediction, SettingsRoutes.SmartPrediction, "联想学习数据 用户学习数据 导入导出 学习 记忆 个人语料 导出 导入 保存 学习文件 键盘打字"),
         // 智能 › 语音转文本
         SettingsSearchEntry("用蓝牙耳机的麦克风", speech, SettingsRoutes.SpeechToText, "蓝牙麦克风 蓝牙 耳机 麦克风 收音 话筒 airpods 通话音质 音乐变差", section = "语音输入"),
         // 第三十一版：模型管理入口只留首页系统组，联网开关搬进模型管理页顶部，三条路径都走系统 › 模型管理。
@@ -238,7 +238,6 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 系统 › 剪贴板
         SettingsSearchEntry("验证码自动获取", clipboard, SettingsRoutes.ClipboardPanel, "验证码 短信 通知读取 通知访问 自动复制 code"),
         SettingsSearchEntry("通知读取权限", clipboard, SettingsRoutes.ClipboardPanel, "通知读取 通知访问 验证码 短信 权限 notification"),
-        SettingsSearchEntry("上屏后自动关闭剪贴板", clipboard, SettingsRoutes.ClipboardPanel, "剪贴板 关闭 粘贴 连续贴"),
         SettingsSearchEntry("候选栏显示刚复制的内容", clipboard, SettingsRoutes.ClipboardPanel,
             "剪贴板 候选栏 最新复制 刚复制 最近复制 自动显示 弹出 不显示 隐私 关掉"),
         SettingsSearchEntry("剪贴板文字大小", clipboard, SettingsRoutes.ClipboardPanel,

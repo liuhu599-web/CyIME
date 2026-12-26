@@ -71,15 +71,12 @@ fun ClipboardView(
     viewModel: KeyboardViewModel,
     /** 双击一条上屏（text, 记录 id）：粘贴后按 id 置顶。 */
     onSelectItem: (String, Long) -> Unit,
-    onSplitWords: (String, Long) -> Unit,
     onBack: (() -> Unit)? = null,
     onClipboardTabChange: ((Int) -> Unit)? = null,
     bottomPaddingDp: Int = 0,
     modifier: Modifier = Modifier,
     onQuickSendAddClick: (() -> Unit)? = null,
     onQuickSendEditItem: ((Long, String, String) -> Unit)? = null,
-    onPullRemote: (() -> Unit)? = null,
-    pullRemoteAvailable: Boolean = false,
     onImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,
     onImageShare: ((com.kingzcheung.xime.clipboard.ClipboardImage, String?) -> Unit)? = null,
     onSystemImagePaste: (() -> Unit)? = null,
@@ -87,11 +84,7 @@ fun ClipboardView(
     onExpandImages: (() -> Unit)? = null,
     onCollapseImages: (() -> Unit)? = null,
     onRecognizeDocument: (() -> Unit)? = null,
-    onOpenSearch: (() -> Unit)? = null,
-    onTranslateText: ((String) -> Unit)? = null,
     phrases: Boolean = false,
-    /** 长按菜单里点片段上屏：(那一段, 原来那条记录原文, 原记录 id)；null 菜单里没有片段。 */
-    onSelectPart: ((String, String, Long) -> Unit)? = null,
     /** 按键音与振动反馈（与主键盘、表情面板一致）。 */
     onFeedback: (() -> Unit)? = null,
 ) {
@@ -101,18 +94,14 @@ fun ClipboardView(
         ConnectedClipboardBoard(clipboardItems, selectedTab == 2, imagesExpanded,
             onBack = { onBack?.invoke() }, onQuickSend = {},
             onSelectText = onSelectItem, onRemoveText = viewModel::removeClipboardItems,
-            onAddQuick = {}, onSplit = onSplitWords,
+            onAddQuick = {},
             onImageSelect = { onImageSelect?.invoke(it) },
             onImageShare = { image, pkg -> onImageShare?.invoke(image, pkg) },
             onSystemPaste = { onSystemImagePaste?.invoke() },
-            onPullRemote = if (pullRemoteAvailable) onPullRemote else null,
             onAddPinned = onQuickSendAddClick,
             onEditText = onQuickSendEditItem,
             onRecognizeDocument = onRecognizeDocument,
-            onOpenSearch = onOpenSearch,
-            onTranslateText = onTranslateText,
             phrases = phrases,
-            onSelectPart = onSelectPart,
             onFeedback = onFeedback,
             modifier = modifier.padding(bottom = bottomPaddingDp.dp))
     }
@@ -220,6 +209,8 @@ internal fun LongPressMenuOverlay(
     onScrimDismiss: (() -> Unit)? = null,
     /** Corner of the bright area left around [anchor]; the pressed card's own corner. */
     highlightCorner: androidx.compose.ui.unit.Dp = 8.dp,
+    /** 第40版剪贴板长按菜单：全宽纵向列表覆盖剪贴板区，左侧不露记录内容。 */
+    fullWidth: Boolean = false,
 ) {
     // It covers other records, so it stays opaque even on glass, like CompactActionMenu; a translucent
     // keycap fill let their text show through. Same card colors as every other keyboard confirmation.
@@ -233,6 +224,7 @@ internal fun LongPressMenuOverlay(
     val scrim = cardColors.scrim
     val enterProgress = remember { Animatable(0f) }
     val overlayView = LocalView.current
+    val feedback = LocalClipboardFeedback.current
     LaunchedEffect(announceOpen) {
         announceOpen?.let { overlayView.announceForAccessibility(it) }
     }
@@ -243,16 +235,21 @@ internal fun LongPressMenuOverlay(
         // Dim everything except the pressed record, which stays visible beside its actions.
         androidx.compose.foundation.Canvas(Modifier.matchParentSize().testTag("$tag-dismiss")
             .clickable(onClick = { onScrimDismiss?.invoke() ?: onDismiss() })) {
-            val hole = androidx.compose.ui.graphics.Path().apply {
-                addRoundRect(androidx.compose.ui.geometry.RoundRect(anchor,
-                    androidx.compose.ui.geometry.CornerRadius(highlightCorner.toPx())))
-            }
-            clipPath(hole, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
-                drawRect(scrim.copy(alpha = scrim.alpha * enterProgress.value))
+            if (fullWidth) {
+                // 全宽列表：整块剪贴板区盖住，不留左侧记录内容。
+                drawRect(cardColor)
+            } else {
+                val hole = androidx.compose.ui.graphics.Path().apply {
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(anchor,
+                        androidx.compose.ui.geometry.CornerRadius(highlightCorner.toPx())))
+                }
+                clipPath(hole, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
+                    drawRect(scrim.copy(alpha = scrim.alpha * enterProgress.value))
+                }
             }
         }
         // Draws nothing; marks the bright area so tests can compare it with the pressed card.
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(anchor.left.toInt(), anchor.top.toInt()) }
+        if (!fullWidth) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(anchor.left.toInt(), anchor.top.toInt()) }
             .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
             .testTag("$tag-highlight"))
         val margin = with(density) { 6.dp.toPx() }
@@ -298,7 +295,7 @@ internal fun LongPressMenuOverlay(
                                     contentDescription = compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled)
                                 })
                             .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button) {
-                                onDismiss(); entry.onClick()
+                                feedback?.invoke(); onDismiss(); entry.onClick()
                             }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -314,7 +311,7 @@ internal fun LongPressMenuOverlay(
                                 update = { anchorView ->
                                     anchorView.bind("$tag:first:${entry.label}",
                                         compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled),
-                                        activate = { onDismiss(); entry.onClick() },
+                                        activate = { feedback?.invoke(); onDismiss(); entry.onClick() },
                                         longActivate = null)
                                 },
                                 modifier = Modifier.matchParentSize().testTag("$tag-first-anchor"))
@@ -329,7 +326,7 @@ internal fun LongPressMenuOverlay(
             val cap = (boardWidth - 2 * margin).coerceAtLeast(1f)
             // 单侧操作列表直接占满半边面板宽度（与两列卡片列宽严丝合缝），极窄悬浮窗保底可读宽度。
             val halfWidth = ((boardWidth - 3 * margin) * 0.5f).coerceAtLeast(1f)
-            val width = maxOf(halfWidth, minOf(minReadableWidth, cap)).coerceAtMost(cap)
+            val width = if (fullWidth) cap else maxOf(halfWidth, minOf(minReadableWidth, cap)).coerceAtMost(cap)
             val card = measurables.single().measure(Constraints(
                 minWidth = width.toInt(), maxWidth = width.toInt(),
                 maxHeight = (boardHeight - 2 * margin).toInt().coerceAtLeast(1)))
@@ -337,12 +334,13 @@ internal fun LongPressMenuOverlay(
             val left = anchor.left - gap - card.width
             // Beside the record on the side with room; on a single-column row, dock cleanly to the half side.
             val x = when {
+                fullWidth -> margin
                 right + card.width <= boardWidth - margin -> right
                 left >= margin -> left
                 boardWidth - anchor.right >= anchor.left -> boardWidth - margin - card.width
                 else -> margin
             }.coerceIn(margin, (boardWidth - margin - card.width).coerceAtLeast(margin))
-            val y = anchor.top.coerceIn(margin, (boardHeight - margin - card.height).coerceAtLeast(margin))
+            val y = if (fullWidth) margin else anchor.top.coerceIn(margin, (boardHeight - margin - card.height).coerceAtLeast(margin))
             layout(constraints.maxWidth, constraints.maxHeight) { card.place(x.toInt(), y.toInt()) }
         }
     }

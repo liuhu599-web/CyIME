@@ -14,7 +14,7 @@ import org.junit.Test
 import org.mockito.kotlin.*
 
 /**
- * The clipboard edit form and clipboard search never stay open together. With both open the
+ * The clipboard edit form and emoji search (shared search bar) never stay open together. With both open the
  * letters went to search while chosen candidates filled the form, and closing the form reopened the
  * board under the search: two overlapping clipboards (user, 2026-10-23).
  */
@@ -40,7 +40,7 @@ class PanelExclusionTest {
         whenever(service.clipboardManager).thenReturn(clipboard)
         whenever(service.keyboardViewModel).thenReturn(mock<KeyboardViewModel>())
         whenever(service.editorEnterKeyText()).thenReturn("发送")
-        doCallRealMethod().whenever(service).openClipboardSearch()
+        doCallRealMethod().whenever(service).openClipboardSearch(any())
         doNothing().whenever(service).fitClipboardSearchOnShortScreen()
         doCallRealMethod().whenever(service).closeClipboardSearch(any(), any())
     }
@@ -52,14 +52,14 @@ class PanelExclusionTest {
 
     @Test fun openingSearchClosesTheEditForm() {
         service.openQuickSend(itemId = 4, text = "地址", code = "dz")
-        service.openClipboardSearch()
+        service.openClipboardSearch(emoji = true)
         assertFalse(uiState.value.showQuickSendForm)
         assertEquals(InputTarget.ClipboardSearch, uiState.value.inputTarget)
         assertEquals("完成", uiState.value.enterKeyText)
     }
 
     @Test fun openingTheEditFormClosesSearch() {
-        service.openClipboardSearch()
+        service.openClipboardSearch(emoji = true)
         service.openQuickSend(text = "识别结果", ocr = true)
         assertFalse(uiState.value.clipboardSearchVisible)
         assertFalse(IncognitoState.clipboardSearch)

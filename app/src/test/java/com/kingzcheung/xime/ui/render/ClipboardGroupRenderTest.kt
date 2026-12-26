@@ -172,8 +172,8 @@ class ClipboardGroupRenderTest {
             XimeTheme(darkTheme = true) {
                 ConnectedClipboardBoard(manager.clipboardItems.collectAsState().value, false, false,
                     onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onRemoveText = {}, onAddQuick = {},
-                    onSplit = { _, _ -> }, onImageSelect = {}, onImageShare = { _, _ -> }, onSystemPaste = {},
-                    onPullRemote = null, modifier = Modifier.width(360.dp).height(220.dp))
+                    onImageSelect = {}, onImageShare = { _, _ -> }, onSystemPaste = {},
+                    modifier = Modifier.width(360.dp).height(220.dp))
             }
         }
         rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
@@ -313,9 +313,9 @@ class ClipboardGroupRenderTest {
             MaterialTheme {
                 ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
                     onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                    onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                    onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                    onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
+                    onAddQuick = {}, onPinsChange = {}, onRemove = {},
+                    onSystemPaste = {}, onShare = { _, _ -> },
+                    onAddPinned = {}, onEditText = { _, _, _ -> },
                     groups = ClipboardGroupState(), initialTabKey = "FAVORITES",
                     modifier = Modifier.width(360.dp).height(260.dp))
             }
@@ -372,9 +372,9 @@ internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins
     newCopyAt: Long? = null, onCopyLocated: (Long) -> Unit = {}, remove: (List<String>) -> Unit = {}) {
     ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
         onBack = {}, onQuickSend = {}, onSelectText = onPaste, onSelectImage = {},
-        onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = { cards -> remove(cards.map { it.key }) },
-        onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-        onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
+        onAddQuick = {}, onPinsChange = {}, onRemove = { cards -> remove(cards.map { it.key }) },
+        onSystemPaste = {}, onShare = { _, _ -> },
+        onAddPinned = {}, onEditText = { _, _, _ -> },
         // 同生产路径：不传 onManageGroups，长按菜单里没有分组入口。
         groups = groups, initialTabKey = tab,
         initialPosition = resume, newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,

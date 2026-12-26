@@ -42,9 +42,8 @@ class ClipboardCardHeightTest {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 ClipboardBoardView(listOf(short, long), emptyList(), false, false, emptySet(), false, null,
                     onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                    onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                    onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                    onPullRemote = null,
+                    onAddQuick = {}, onPinsChange = {}, onRemove = {},
+                    onSystemPaste = {}, onShare = { _, _ -> },
                     modifier = Modifier.width(400.dp).height(600.dp))
             }
         }

@@ -243,16 +243,16 @@ internal fun LearningDataControls(
     unique: Int, observations: Long, phrasePairs: Int = 0, profileSize: Int, busy: Boolean, status: String,
     onSave: () -> Unit, onRefresh: () -> Unit, onExport: () -> Unit, onImport: () -> Unit,
 ) {
-    SettingsSection(title = "用户学习数据") {
+    SettingsSection(title = "联想学习数据（键盘打字）") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("本机学习：$unique 种组合 · 累计 $observations 次")
             Text("词组搭配：$phrasePairs 种")
             if (profileSize > 0) Text("个人语料方案：$profileSize 条联想", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("打字时自动学习，可导入导出。",
+            Text("键盘打字时学的联想搭配，可导入导出；不是语音自学习词库。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Stack actions so large fonts and narrow keyboards cannot clip labels.
-            Button(onClick = onExport, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("导出文件") }
-            OutlinedButton(onClick = onImport, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("导入学习文件") }
+            Button(onClick = onExport, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("导出联想学习数据") }
+            OutlinedButton(onClick = onImport, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("导入联想学习数据") }
             if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
         }
     }

@@ -16,6 +16,7 @@ import java.io.File
 import java.io.FileInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import com.kingzcheung.xime.platform.AndroidPlatform
 
 /**
@@ -169,9 +170,44 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             service.commitTextSilently(text, isPaste = true, isSensitive = true)
             return
         }
+        // 候选栏验证码胶囊同工具栏粘贴验证码：逐位分发，分格框不重复第一位。
+        if (text == service.candidateState.value.smsVerificationCode && smsCodeDigits(text) != null) {
+            commitSmsCode(text)
+            return
+        }
         // 保留带 is_paste 的提交事件，不触发打字联想或学习。
         service.commitPastedText(text)
         // 已通过 InputConnection 完成粘贴，不再回写系统剪贴板触发一次新的复制通知。
+    }
+
+    /**
+     * 粘贴验证码逐位上屏（第40版修）：网站登录常见 6/9 格分格框，每格 maxlength=1、
+     * 填一位自动跳下一格；整串 commitText 只进第一位、再粘仍重复第一位。
+     * 逐位间隔上屏，每位落进当前格并触发跳格；普通单框逐位填满结果相同。
+     * 只认纯数字码逐位，非数字整串上屏。跳格会换输入会话，只守同一应用不串到别的 App。
+     */
+    internal fun commitSmsCode(code: String) {
+        val digits = smsCodeDigits(code)
+        if (digits == null) {
+            service.dismissPredictionsForPaste()
+            service.commitTextSilently(code, isPaste = true, isSensitive = true)
+            return
+        }
+        val pkg = service.currentInputEditorInfo?.packageName
+        service.keyRouter.postRimeJob {
+            for ((index, digit) in digits.withIndex()) {
+                if (index > 0) delay(SMS_CODE_DIGIT_INTERVAL_MS)
+                val done = withContext(Dispatchers.Main) {
+                    if (pkg != null && service.currentInputEditorInfo?.packageName != pkg) false
+                    else {
+                        service.dismissPredictionsForPaste()
+                        service.commitTextSilently(digit.toString(), isPaste = true, isSensitive = true)
+                        true
+                    }
+                }
+                if (!done) break
+            }
+        }
     }
 
     internal fun commitClipboardText(text: String) {
@@ -478,3 +514,10 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         }
     }
 }
+
+/** 纯数字验证码才逐位分发（2–12 位）；带字母等整串上屏返回 null。 */
+internal fun smsCodeDigits(code: String): String? =
+    code.trim().takeIf { it.length in 2..12 && it.all { c -> c in '0'..'9' } }
+
+/** 逐位间隔：给分格框跳到下一格留时间，又不让用户等太久（9 位约半秒）。 */
+internal const val SMS_CODE_DIGIT_INTERVAL_MS = 70L

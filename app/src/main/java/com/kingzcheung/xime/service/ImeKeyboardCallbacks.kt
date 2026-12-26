@@ -618,7 +618,9 @@ internal fun rememberImeKeyboardCallbacks(
                     }
                 },
                 onClipboardSelect = { text, id -> service.textCommit.selectClipboardItem(text, recordId = id) },
-                onClipboardPartSelect = { text, source, id -> service.textCommit.selectClipboardItem(text, source, id) },
+                onPasteSmsCode = { code ->
+                    if (service.inputReadiness.ticket() != null) service.textCommit.commitSmsCode(code)
+                },
                 onClipboardRecordCommitted = { service.feedbackManager.clipboardCommitFeedback(view) },
                 onClipboardImageSelect = { image ->
                     service.serviceScope.launch {
@@ -665,23 +667,10 @@ internal fun rememberImeKeyboardCallbacks(
                         service.startActivity(android.content.Intent.createChooser(send, "分享图片").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     }.onFailure { android.widget.Toast.makeText(service, "没有可接收图片的应用", android.widget.Toast.LENGTH_SHORT).show() }
                 },
-                onClipboardPullRemote = { service.clipboardSyncBridge?.pullOnce() },
-                onClipboardSearchOpen = { service.openClipboardSearch() },
-                onClipboardTranslate = { text -> service.translateClipboardText(text) },
-                clipboardTranslateAvailable = { true },
-                onClipboardTranslateCopy = { text -> service.copyTranslatedText(text) },
-                onOpenTranslateSettings = { service.openTranslateSettings() },
                 onClipboardSearchClose = { service.closeClipboardSearch(openBoard = true) },
                 onClipboardSearchSubmit = { service.submitClipboardSearch() },
-                onClipboardSearchSelect = { text, id -> service.selectClipboardSearchResult(text, id, view) },
                 onEmojiSearchOpen = { service.openClipboardSearch(emoji = true) },
                 onEmojiSearchSelect = { emoji -> service.selectEmojiSearchResult(emoji) },
-                onClipboardSearchImageSelect = { image ->
-                    service.feedbackManager.clipboardCommitFeedback(view)
-                    // Leave search first: an image never goes into the search field.
-                    service.closeClipboardSearch(openBoard = false)
-                    service.keyboardCallbacks?.onClipboardImageSelect?.invoke(image)
-                },
             ),
             toolPanel = ToolPanelCallbacks(
                 onOpenToolPanel = { pluginId -> service.openToolPanel(pluginId) },

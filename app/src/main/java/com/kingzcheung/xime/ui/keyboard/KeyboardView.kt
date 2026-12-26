@@ -1334,7 +1334,7 @@ fun KeyboardView(
                         // 没通知读取权限跳系统通知读取设置、开关没开跳应用设置。日志只记原因不记验证码。
                         val inbox = com.kingzcheung.xime.clipboard.SmsCodeInbox
                         val code = inbox.latestCode(quickContext)
-                        if (code != null) callbacks.onCommitText?.invoke(code.text)
+                        if (code != null) (callbacks.onPasteSmsCode ?: callbacks.onCommitText)?.invoke(code.text)
                         else {
                             val notificationAccess =
                                 com.kingzcheung.xime.clipboard.VerificationCodeNotificationAccess
@@ -1819,12 +1819,8 @@ fun KeyboardView(
                         callbacks.onEmojiSearchSelect?.invoke(emoji)
                     },
                     modifier = Modifier.fillMaxWidth().height(state.clipboardSearchResultsHeight.dp))
-                else ClipboardSearchResults(clipboard, candidateState, isT9Schema(state.currentSchemaId), state.inputProfile,
-                    state.clipboardItems, callbacks, viewModel::removeClipboardItems,
-                    Modifier.fillMaxWidth().height(state.clipboardSearchResultsHeight.dp),
-                    showControls = !state.clipboardSearchInline)
                 ToolPanel(
-                    title = if (state.emojiSearch) "搜索表情" else "搜索剪贴板",
+                    title = "搜索表情",
                     isFocused = true,
                     backgroundColor = Color.Transparent,
                     textColor = keyTextColor,
@@ -1833,7 +1829,7 @@ fun KeyboardView(
                     onClose = { callbacks.onClipboardSearchClose?.invoke() },
                     onFocusChange = { focused -> callbacks.onToolPanelFocusChange?.invoke(focused) },
                     heightDp = clipboardSearchPanelHeight(state.clipboardSearchInline),
-                    hint = if (state.emojiSearch) "中文、拼音首字母或英文" else "文字或拼音首字母",
+                    hint = "中文、拼音首字母或英文",
                     statusText = "",
                     singleLine = true,
                     onTextChange = { clipboard.boardQuery.value = it },
@@ -3433,10 +3429,8 @@ fun KeyboardView(
                         onSelectItem = { text, id ->
                             callbacks.onClipboardRecordCommitted?.invoke()
                             callbacks.onClipboardSelect?.invoke(text, id)
-                            // The board's "close after paste" switch (also in settings); off keeps it open.
-                            if (com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(keyboardContext)) viewModel.leaveClipboard()
+                            viewModel.leaveClipboard()
                         },
-                        onSplitWords = { text, id -> viewModel.pushOverlay(OverlayRoute.SplitWords(text, id)) },
                         onBack = { viewModel.leaveClipboard() },
                         onClipboardTabChange = { viewModel.pushOverlay(OverlayRoute.Clipboard(it)) },
                         bottomPaddingDp = renderedBottomPaddingDp,
@@ -3449,8 +3443,6 @@ fun KeyboardView(
                             viewModel.closeOverlay()
                             callbacks.onQuickSendEditItem?.invoke(id, text, code)
                         },
-                        onPullRemote = callbacks.onClipboardPullRemote,
-                        pullRemoteAvailable = state.clipboardSyncEnabled,
                         onImageSelect = { image ->
                             callbacks.onClipboardRecordCommitted?.invoke()
                             callbacks.onClipboardImageSelect?.invoke(image)
@@ -3461,19 +3453,7 @@ fun KeyboardView(
                         onExpandImages = callbacks.onExpandClipboardImages,
                         onCollapseImages = callbacks.onCollapseClipboardImages,
                         onRecognizeDocument = { viewModel.showOverlay(OverlayRoute.Ocr) },
-                        onOpenSearch = callbacks.onClipboardSearchOpen,
-                        onTranslateText = { text ->
-                            val handler = callbacks.onClipboardTranslate
-                            if (handler != null) handler(text)
-                            else viewModel.pushOverlay(OverlayRoute.ClipboardTranslate(text))
-                        },
                         phrases = p.route.phrases,
-                        // 记录下的小块（他 12-13）：和整条一样按粘贴上屏、听「上屏后自动关闭」，带着原文判断固定/分组的私密上屏。
-                        onSelectPart = callbacks.onClipboardPartSelect?.let { select -> { part: String, source: String, id: Long ->
-                            callbacks.onClipboardRecordCommitted?.invoke()
-                            select(part, source, id)
-                            if (com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(keyboardContext)) viewModel.leaveClipboard()
-                        } },
                         onFeedback = toolbarFeedback,
                     )
                     is OverlayRoute.ToolbarCustomize -> ToolbarCustomizeView(
@@ -3607,42 +3587,6 @@ fun KeyboardView(
                         modifier = panelMaterial.fillMaxWidth().fillMaxHeight(),
                         onHapticFeedback = onHapticFeedback,
                     ) }
-                    is OverlayRoute.SplitWords -> SplitWordsView(
-                        text = p.route.text,
-                        backgroundColor = keyboardBgColor,
-                        viewModel = viewModel,
-                        onBack = { viewModel.popOverlay() },
-                        onNavigateToQuickSend = { viewModel.pushOverlay(OverlayRoute.Clipboard(1)) },
-                        // 分词面板的字来自剪贴板：按粘贴上屏，不算打出来的字（11-27 打字统计一天 1.5 万字）。
-                        onConfirmText = { text ->
-                            callbacks.onClipboardPartSelect?.invoke(text, p.route.text, p.route.recordId) ?: callbacks.onCommitText?.invoke(text)
-                        },
-                        bottomPaddingDp = renderedBottomPaddingDp,
-                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight()
-                    )
-                    is OverlayRoute.ClipboardTranslate -> ClipboardTranslateView(
-                        text = p.route.text,
-                        backgroundColor = keyboardBgColor,
-                        textColor = keyTextColor,
-                        accentColor = accentColor,
-                        cardBgColor = keyBgColor,
-                        onBack = { viewModel.backFromOverlay() },
-                        onInsert = { translated ->
-                            callbacks.onClipboardRecordCommitted?.invoke()
-                            (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(translated)
-                            if (com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(keyboardContext)) viewModel.leaveClipboard()
-                            else viewModel.backFromOverlay()
-                        },
-                        onCopy = { translated ->
-                            val copy = callbacks.onClipboardTranslateCopy
-                            if (copy != null) copy(translated)
-                            else com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(keyboardContext)
-                                .copyToSystemClipboard(translated)
-                        },
-                        onOpenApiSettings = callbacks.onOpenTranslateSettings,
-                        bottomPaddingDp = renderedBottomPaddingDp,
-                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight()
-                    )
                     is OverlayRoute.ToolPanel -> InfoPanel(
                         title = state.toolPanelTitle,
                         nodes = state.toolPanelUiNodes ?: emptyList(),
@@ -4169,49 +4113,6 @@ internal fun pinChoice(callbacks: KeyboardCallbacks, cs: com.kingzcheung.xime.se
         placeHere = if (onPinAt != null) menuPlace else 0,
         applyHere = onPinAt?.let { at -> { if (callbacks.isCandidateSnapshotCurrent(cs)) at(word, menuPlace) } }) {
         if (callbacks.isCandidateSnapshotCurrent(cs)) onPin(word, !pinned)
-    }
-}
-
-/**
- * The clipboard above the search field, showing what the field matches as it is typed: committed
- * text, plus the word still being composed (its pinyin initials; on the 9-key keypad, its keys).
- * The composition is read here, so each key recomposes only this board, not the whole keyboard.
- */
-@Composable
-private fun ClipboardSearchResults(
-    clipboard: com.kingzcheung.xime.clipboard.ClipboardManager,
-    candidateState: State<CandidateState>,
-    t9: Boolean,
-    profile: com.kingzcheung.xime.settings.InputProfile,
-    items: List<com.kingzcheung.xime.clipboard.ClipboardItem>,
-    callbacks: KeyboardCallbacks,
-    onRemoveText: (List<Long>) -> Unit,
-    modifier: Modifier,
-    showControls: Boolean = true,
-) {
-    val field by clipboard.boardQuery.collectAsStateWithLifecycle()
-    val composing = candidateState.value.let { if (it.isComposing) it.shownPreedit(profile) else "" }
-    val query = remember(field, composing, t9) { com.kingzcheung.xime.clipboard.ClipboardLiveQuery(field, composing, t9) }
-    // The space is there from the first frame; the results rise into it with the panel motion.
-    // Only the layer moves, so nothing is measured or recomposed while it runs.
-    val reveal = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, keyboardPanelMotion(true)) }
-    Box(modifier.clipToBounds()) {
-    com.kingzcheung.xime.ui.menubar.ConnectedClipboardBoard(
-        items, initialImages = false, expanded = false,
-        onBack = {}, onQuickSend = {},
-        onSelectText = { text, id -> callbacks.onClipboardSearchSelect?.invoke(text, id) },
-        onRemoveText = onRemoveText, onAddQuick = {}, onSplit = { _, _ -> },
-        onImageSelect = { image -> callbacks.onClipboardSearchImageSelect?.invoke(image) },
-        onImageShare = { _, _ -> }, onSystemPaste = {}, onPullRemote = null,
-        onTranslateText = callbacks.onClipboardTranslate,
-        keepQueryOnDispose = true, liveQuery = query, showControls = showControls,
-        onFeedback = { callbacks.onKeyPressDown?.invoke("toolbar") },
-        modifier = Modifier.fillMaxSize().graphicsLayer {
-            translationY = (1f - reveal.value) * size.height
-            alpha = reveal.value
-        },
-    )
     }
 }
 

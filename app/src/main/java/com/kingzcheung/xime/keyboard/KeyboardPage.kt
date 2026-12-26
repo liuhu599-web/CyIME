@@ -41,8 +41,6 @@ sealed interface OverlayRoute {
     data object SchemaList : OverlayRoute
     data class Clipboard(val tab: Int = 0, val phrases: Boolean = false) : OverlayRoute
     data object ToolbarCustomize : OverlayRoute
-    data class SplitWords(val text: String, val recordId: Long = 0) : OverlayRoute
-    data class ClipboardTranslate(val text: String) : OverlayRoute
     data object Symbol : OverlayRoute
     data object Emoji : OverlayRoute
     data object Edit : OverlayRoute

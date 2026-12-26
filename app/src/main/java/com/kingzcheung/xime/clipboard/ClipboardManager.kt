@@ -481,32 +481,8 @@ class ClipboardManager private constructor(private val context: Context) {
     /** Back to the first page when the board closes, so memory stays small. */
     fun resetHistoryWindow() { historyWindow.value = HISTORY_PAGE }
 
-    /** A search submitted from the keyboard search bar; the board shows only its matches until cleared. */
+    /** 表情搜索输入（内部沿用旧名；剪贴板搜索第40版已删）。 */
     val boardQuery = MutableStateFlow("")
-
-    /** Fixed records and history matching a text fragment or pinyin initials (searched in the database). */
-    suspend fun search(query: String): List<ClipboardItem> {
-        if (query.isBlank()) return emptyList()
-        clipboardPinsReady.await()
-        return dao.search(ClipboardSearch.likePattern(query), ClipboardSearch.RESULT_LIMIT).map { it.toClipboardItem() }
-    }
-
-    /**
-     * The keyboard search field while it is being typed. Without a composition this is [search];
-     * with one, the committed text and the composition are matched together as pinyin initials
-     * (on the 9-key keypad, as the digits of those initials).
-     */
-    internal suspend fun search(query: ClipboardLiveQuery): List<ClipboardItem> {
-        if (query.isBlank) return emptyList()
-        if (query.composing.isBlank()) return search(query.text)
-        val typed = searchKey(query.text).takeIf { it != ClipboardSearch.EMPTY_KEY }.orEmpty().replace(" ", "")
-        val key = typed + ClipboardSearch.composingInitials(query.composing, AndroidPinyinInitials::initialOf)
-        if (key.isEmpty()) return search(query.text)
-        clipboardPinsReady.await()
-        val found = if (query.t9) dao.searchKeyDigits(ClipboardSearch.keyPattern(ClipboardSearch.t9Digits(key)), ClipboardSearch.RESULT_LIMIT)
-            else dao.searchKey(ClipboardSearch.keyPattern(key), ClipboardSearch.RESULT_LIMIT)
-        return found.map { it.toClipboardItem() }
-    }
 
     /** Every text record (fixed and history) for a user-started export; read once from the database. */
     suspend fun exportItems(): List<ClipboardItem> {
@@ -992,64 +968,6 @@ class ClipboardManager private constructor(private val context: Context) {
         scope.launch {
             clipboardPinsReady.await()
             dao.clearHistoryKeeping(groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value))
-        }
-    }
-
-    fun splitItem(id: Long) {
-        scope.launch {
-            val item = _clipboardItems.value.find { it.id == id } ?: return@launch
-            keptReady.await()
-            dao.deleteClipboardById(id)
-            saveKept(released = listOf(id))
-            val now = System.currentTimeMillis()
-            item.text.forEachIndexed { index, char ->
-                dao.insert(
-                    ClipboardEntry(
-                        text = char.toString(),
-                        timestamp = now + index
-                    )
-                )
-            }
-        }
-    }
-
-    fun clearAll() {
-        scope.launch {
-            clipboardPinsReady.await()
-            dao.clearHistoryKeeping(groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value))
-        }
-    }
-
-    /**
-     * 「清空这一类」（群友 12-13：只想删「电话」下面的，没办法）：没固定、没分组的历史里，归 [filter] 这一类的
-     * 文字记录的 id。和面板分类用同一个判断（[clipboardTextMatches]），没读进面板的页也算。图片不在库里，另删。
-     */
-    private suspend fun categoryRecordIds(filters: List<ClipboardFilter>): Map<ClipboardFilter, List<Long>> {
-        val wanted = filters.filter { it.clearable && it != ClipboardFilter.IMAGE }.distinct()
-        if (wanted.isEmpty()) return emptyMap()
-        clipboardPinsReady.await()
-        val grouped = groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value).toSet()
-        val records = dao.unpinnedTexts().filter { it.id !in grouped }
-        // 几千条历史逐条跑正则，不放主线程。
-        return withContext(Dispatchers.Default) {
-            wanted.associateWith { filter -> records.filter { clipboardTextMatches(it.text, filter) }.map { it.id } }
-        }
-    }
-
-    /** 每一类在整个历史里有几条没固定、没分组的文字记录（确认框、设置页「按类型清空」用）；读不到算 0。 */
-    internal suspend fun countCategories(filters: List<ClipboardFilter>): Map<ClipboardFilter, Int> =
-        runCatching { categoryRecordIds(filters).mapValues { it.value.size } }.getOrDefault(emptyMap())
-
-    internal suspend fun countCategory(filter: ClipboardFilter): Int = countCategories(listOf(filter))[filter] ?: 0
-
-    /** 删掉 [filter] 这一类没固定、没分组的文字记录（确认过后才调）。固定的、分组里的都留着。 */
-    fun clearCategory(filter: ClipboardFilter) {
-        scope.launch {
-            // 等收藏日志放回去以后再删，不然会把刚放回来的又算进来。
-            keptReady.await()
-            runCatching {
-                categoryRecordIds(listOf(filter))[filter].orEmpty().chunked(500).forEach { dao.deleteClipboardByIds(it) }
-            }.onFailure { Log.e(TAG, "Could not clear a clipboard category", it) }
         }
     }
 

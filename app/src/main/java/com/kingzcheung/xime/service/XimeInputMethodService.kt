@@ -2686,41 +2686,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    /** 剪贴板长按「翻译」：打开输入法自带的独立翻译面板（在线 API 优先，无接口或断网走自带离线翻译），不再跳进 AI 改写。 */
-    internal fun translateClipboardText(text: String) {
-        if (text.isBlank()) return
-        if (uiState.value.clipboardSearchVisible) closeClipboardSearch(openBoard = false)
-        val route = OverlayRoute.ClipboardTranslate(text)
-        if (keyboardViewModel.page.value is KeyboardPage.Overlay) keyboardViewModel.pushOverlay(route)
-        else keyboardViewModel.showOverlay(route)
-    }
-
-    /** 剪贴板翻译面板「复制」：复制译文到系统剪贴板并给出简短提示。 */
-    internal fun copyTranslatedText(text: String) {
-        if (text.isBlank()) return
-        clipboardManager.copyToSystemClipboard(text)
-        Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
-    }
-
-    /** 剪贴板翻译面板「配置在线接口 / 接口设置」：优先进入翻译插件设置页，否则打开扩展页。 */
-    internal fun openTranslateSettings() {
-        val installed = ExtensionManager.getAllInstalledPlugins().mapTo(HashSet()) { it.id }
-        val intent = when {
-            com.kingzcheung.xime.translate.ClipboardTranslator.TRANSLATE_PLUGIN_ID in installed ->
-                com.kingzcheung.xime.MainActivity.buildPluginSettingsIntent(
-                    this,
-                    com.kingzcheung.xime.translate.ClipboardTranslator.TRANSLATE_PLUGIN_ID,
-                )
-            "com.kingzcheung.xime.plugin.ai_rewrite" in installed ->
-                com.kingzcheung.xime.MainActivity.buildPluginSettingsIntent(this, "com.kingzcheung.xime.plugin.ai_rewrite")
-            else -> Intent(this, com.kingzcheung.xime.MainActivity::class.java).apply {
-                putExtra("open_fragment", "plugins")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-        }
-        runCatching { startActivity(intent) }.onFailure { FileLogger.e(TAG, "Failed to open translate settings", it) }
-    }
-
     /**
      * passive 纯展示面板的 action 点击：通知插件（onPanelAction）后单次重拉
      * getPanelState 刷新 ui 节点（action 改变数据后面板立即反映）。
@@ -2812,6 +2777,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * channel; the engine is incognito meanwhile, so nothing typed into search is learned.
      */
     internal fun openClipboardSearch(emoji: Boolean = false) {
+        // 第40版剪贴板搜索已删；这个内部入口只剩表情搜索。
+        if (!emoji) return
         if (uiState.value.toolPanelVisible) closeToolPanel()
         // One keyboard editor at a time: an open edit form would take the chosen candidates, and
         // closing it later reopened the board under the search (two clipboards, user 10-23).
@@ -2881,12 +2848,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (openBoard) keyboardViewModel.showOverlay(if (emoji) OverlayRoute.Emoji else OverlayRoute.Clipboard(0))
     }
 
-    /** Enter in the search bar: the keyboard goes away and the clipboard keeps showing the matches. */
+    /** Enter in the emoji search bar: back to the emoji panel. */
     internal fun submitClipboardSearch() {
-        // Emoji search has no board to hand the words to: Enter goes back to the emoji panel, like X.
-        if (uiState.value.emojiSearch) { closeClipboardSearch(openBoard = true); return }
-        clipboardManager.boardQuery.value = ToolPanelEditTextHolder.editText?.text?.toString()?.trim().orEmpty()
-        closeClipboardSearch(openBoard = true, keepQuery = true)
+        if (uiState.value.emojiSearch) closeClipboardSearch(openBoard = true)
     }
 
     /**
@@ -2899,16 +2863,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         closeClipboardSearch(openBoard = !SettingsPreferences.isEmojiReturnAfterPickEnabled(this))
         val callbacks = keyboardCallbacks ?: return
         (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(emoji)
-    }
-
-    /** A result goes through the normal clipboard paste, so a fixed record stays private. */
-    internal fun selectClipboardSearchResult(text: String, recordId: Long = 0, view: android.view.View? = null) {
-        feedbackManager.clipboardCommitFeedback(view)
-        // "Close after paste" off: back to the clipboard still showing these matches, to paste more.
-        val stay = !com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste(this)
-        closeClipboardSearch(openBoard = stay, keepQuery = stay)
-        // 搜索结果粘贴同面板：按记录 id 置顶，收藏条也动。
-        textCommit.selectClipboardItem(text, recordId = recordId)
     }
 
     /** 正对着键盘自己的框（翻译栏、剪贴板搜索）说话时把框关了：这次语音跟着结束，后面的字不再写进关掉的框。 */

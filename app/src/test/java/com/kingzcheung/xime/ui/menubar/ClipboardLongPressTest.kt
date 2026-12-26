@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Long-press highlight matches the pressed card; deleting a pin keeps the view where it was. */
+/** 第40版长按全宽菜单；删一条不跳列表。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "w800dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,11 +44,10 @@ class ClipboardLongPressTest {
                 Box(Modifier.requiredSize(width.dp, height.dp)) {
                     ClipboardBoardView(records.value, emptyList(), false, false, pins.value, false, null,
                         onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                        onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = { pins.value = it },
+                        onAddQuick = {}, onPinsChange = { pins.value = it },
                         // The database delete lands later, as on the device.
                         onRemove = {},
-                        onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                        onPullRemote = null)
+                        onSystemPaste = {}, onShare = { _, _ -> } )
                 }
             }
         }
@@ -59,50 +58,40 @@ class ClipboardLongPressTest {
     private fun near(a: Rect, b: Rect) = listOf(a.left - b.left, a.top - b.top, a.right - b.right, a.bottom - b.bottom)
         .all { kotlin.math.abs(it) <= 1f }
 
-    @Test fun highlightIsExactlyThePressedCard() {
+    @Test fun longPressMenuIsFullWidthListWithFourItems() {
         show()
         rule.waitForIdle()
-        for (key in listOf("text:1", "text:2", "text:11", "text:12", "text:13")) {
-            val card = bounds("clipboard-card:$key")
-            rule.onNodeWithTag("clipboard-card:$key").performTouchInput { longClick() }
-            rule.waitForIdle()
-            val highlight = bounds("clipboard-item-menu-highlight")
-            assertTrue("$key highlight=$highlight card=$card", near(highlight, card))
-            System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotEmpty() }?.let { out ->
-                val root = rule.activity.window.decorView
-                val full = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
-                rule.runOnIdle { root.draw(android.graphics.Canvas(full)) }
-                val board = bounds("clipboard-board")
-                val image = android.graphics.Bitmap.createBitmap(full, board.left.toInt().coerceAtLeast(0),
-                    board.top.toInt().coerceAtLeast(0), board.width.toInt(), board.height.toInt())
-                java.io.File(out).mkdirs()
-                java.io.File(out, "clipboard-longpress-${key.replace(':', '-')}.png").outputStream()
-                    .use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-            }
-            rule.onNodeWithTag("clipboard-item-menu-dismiss").performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, 296f)) }
-            rule.waitForIdle()
-        }
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        // 第40版：全宽纵向列表覆盖剪贴板区，只留收藏/删除/朗读（测试未传编辑入口），无高亮洞。
+        rule.onNodeWithTag("clipboard-item-favorite").assertIsDisplayed()
+        rule.onNodeWithContentDescription("删除").assertIsDisplayed()
+        rule.onNodeWithContentDescription("朗读").assertIsDisplayed()
+        rule.onAllNodesWithTag("clipboard-item-menu-highlight").assertCountEquals(0)
+        rule.onNodeWithTag("clipboard-select").assertExists()
+        rule.onAllNodesWithTag("clipboard-more").assertCountEquals(0)
+        rule.onAllNodesWithTag("clipboard-search").assertCountEquals(0)
+        listOf("翻译", "分词").forEach { rule.onNodeWithContentDescription(it).assertDoesNotExist() }
+        rule.onNodeWithTag("clipboard-item-menu-dismiss").performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, 296f)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-card:text:11").assertIsDisplayed()
     }
 
-    @Test fun deletingAPinDoesNotScrollTheBoard() {
+    @Test fun deletingARecordDoesNotScrollTheBoard() {
         show()
         rule.waitForIdle()
-        val firstRecent = bounds("clipboard-card:text:11")
-        rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
+        val secondRecent = bounds("clipboard-card:text:12")
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(500)
         rule.waitForIdle()
-        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithContentDescription("删除").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("clipboard-confirm-delete").performClick()
         rule.mainClock.advanceTimeBy(1000)
         rule.waitForIdle()
-        rule.onAllNodesWithTag("clipboard-card:text:1").assertCountEquals(0)
-        rule.onNodeWithTag("clipboard-card:text:2").assertIsDisplayed()
-        assertEquals("recent history stays in place", firstRecent.top, bounds("clipboard-card:text:11").top, 1f)
-        // The database delete arrives afterwards: still no jump.
-        records.value = records.value.filterNot { it.id == 1L }
-        rule.mainClock.advanceTimeBy(1000)
-        rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-card:text:2").assertIsDisplayed()
-        assertEquals(firstRecent.top, bounds("clipboard-card:text:11").top, 1f)
+        rule.onAllNodesWithTag("clipboard-card:text:11").assertCountEquals(0)
+        rule.onNodeWithTag("clipboard-card:text:12").assertIsDisplayed()
+        assertTrue("next record takes the first row", bounds("clipboard-card:text:12").top < secondRecent.top)
     }
 }

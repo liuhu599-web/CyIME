@@ -30,7 +30,6 @@ import com.kingzcheung.xime.clipboard.ClipboardItem
 import com.kingzcheung.xime.clipboard.migrateClipboardDisplayPrefs
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_CHOICES
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
-import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.menubar.ConnectedClipboardBoard
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
@@ -61,8 +60,8 @@ class ClipboardPanelSettingsTest {
     @Test fun everyClipboardSettingIsOnThePageAndWritesThePanelsValue() {
         prefs.edit().clear().commit()
         rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
-        // 第二十七版保留项：文字大小、候选栏显示、上屏关闭、数量上限、保留时间。
-        listOf("文字大小", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
+        // 第二十七版保留项：文字大小、候选栏显示、数量上限、保留时间。
+        listOf("文字大小", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
             rule.onNodeWithText(it).performScrollTo()
         }
         // 第二十七版删掉的入口不再出现。
@@ -71,11 +70,12 @@ class ClipboardPanelSettingsTest {
             .forEach { rule.onNodeWithText(it).assertDoesNotExist() }
         rule.onNodeWithTag("clipboard-live-preview").assertDoesNotExist()
         rule.onNodeWithTag("clipboard-card-text:130").performScrollTo().performClick()
-        rule.onNodeWithText("上屏后自动关闭剪贴板").performScrollTo().performClick()
-        rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo()
+        rule.waitForIdle()
+        rule.onNodeWithText("候选栏显示刚复制的内容").performClick()
         rule.waitForIdle()
         assertEquals(130, prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
-        assertFalse(prefs.getBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, true))
         assertFalse(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true))
     }
 
@@ -154,8 +154,8 @@ class ClipboardPanelSettingsTest {
                     ConnectedClipboardBoard(
                         textItems = sample, initialImages = false, expanded = false,
                         onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onRemoveText = {},
-                        onAddQuick = {}, onSplit = { _, _ -> }, onImageSelect = {},
-                        onImageShare = { _, _ -> }, onSystemPaste = {}, onPullRemote = null,
+                        onAddQuick = {}, onImageSelect = {},
+                        onImageShare = { _, _ -> }, onSystemPaste = {},
                     )
                 }
             }

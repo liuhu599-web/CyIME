@@ -17,9 +17,9 @@ class ClipboardPanelExpansionTest {
     private val main = KeyboardPage.Main(MainType.FULL)
     private fun overlay(route: OverlayRoute) = KeyboardPage.Overlay(route, emptyList(), main)
 
-    @Test fun clipboardTabsSplitWordsAndArrangeAcceptExpansion() {
+    @Test fun clipboardTabsAndArrangeAcceptExpansion() {
         val routes = (0..2).map { OverlayRoute.Clipboard(it) } +
-            listOf(OverlayRoute.SplitWords("文字"), OverlayRoute.ClipboardTranslate("文字"), OverlayRoute.ToolbarCustomize)
+            listOf(OverlayRoute.ToolbarCustomize)
         for (route in routes) {
             val page = overlay(route)
             assertTrue(clipboardPanelCanExpand(page, false, false))

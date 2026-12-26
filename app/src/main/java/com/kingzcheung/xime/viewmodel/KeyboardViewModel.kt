@@ -895,14 +895,6 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         clipboardManager.removeItems(ids)
     }
 
-    fun splitClipboardItem(id: Long) {
-        clipboardManager.splitItem(id)
-    }
-
-    fun clearClipboard() {
-        clipboardManager.clearClipboard()
-    }
-
     fun addToQuickSend(id: Long) {
         clipboardManager.addToQuickSend(id)
     }

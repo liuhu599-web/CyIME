@@ -58,7 +58,6 @@ class ClipboardSensitiveTest {
     @Test fun keptPasswordIsHiddenFromSearch() = runBlocking {
         dao.upsert("Abc-123-示例", 1_000L, "", sensitive = true)
         dao.upsert("Abc 普通记录", 2_000L, "abc")
-        assertEquals(listOf("Abc 普通记录"), dao.search(ClipboardSearch.likePattern("Abc"), 20).map { it.text })
         assertEquals(1, all().count { it.sensitive })
         assertTrue(dao.missingSearchKeys(10).none { it.text == "Abc-123-示例" })
     }
@@ -121,7 +120,6 @@ class ClipboardSensitiveTest {
         assertEquals(saved, record.text)
         assertTrue(record.grouped && record.sensitive)
         assertEquals("", record.searchKey)
-        assertTrue(dao.search(ClipboardSearch.likePattern("口令"), 20).isEmpty())
         dao.unmarkGrouped(listOf(id))
         dao.upsert(saved.trim(), 3_000L, "fzkl")
         val ordinary = all().single()

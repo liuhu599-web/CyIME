@@ -239,7 +239,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             }
             // 第36版邮箱框 @ 后按空格上屏排第一的后缀（焦点停第一后缀），不插空格；无后缀照常空格。
             key == "space" && EmailSuffixes.isSuggestionList(service.candidateState.value.associationCandidates) ->
-                withEditor { selectDirectFieldEmailSuffix(0) }
+                withEditor {
+                    if (service.uiState.value.inputTarget.isInternal)
+                        service.candidateState.value.associationCandidates.firstOrNull()?.let { selectEmailSuffix(it) }
+                    else selectDirectFieldEmailSuffix(0)
+                }
             key == "enter" -> withEditor { performIdleEnter() }
             key == "clear_all" -> withEditor {
                 // Never read or retain a password in the clear/undo buffer.
@@ -468,16 +472,30 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         EmailSuffixes.recordUsage(SettingsPreferences.getPrefsPublic(service), domain)
     }
 
+    /** 光标前文字：内部编辑框（新增固定内容等）读它自己，宿主框读 InputConnection。主线程调用。 */
+    private fun textBeforeCursorForEmail(): String? {
+        val target = service.uiState.value.inputTarget
+        if (target.isInternal) {
+            val et = target.editText() ?: return null
+            val end = et.selectionStart.coerceIn(0, et.text?.length ?: 0)
+            val start = (end - EmailSuffixes.CONTEXT_LENGTH).coerceAtLeast(0)
+            return et.text?.substring(start, end)
+        }
+        return runCatching {
+            service.currentInputConnection?.getTextBeforeCursor(EmailSuffixes.CONTEXT_LENGTH, 0)?.toString()
+        }.getOrNull()
+    }
+
     private fun offerEmailSuffixes() {
         val prefs = SettingsPreferences.getPrefsPublic(service)
         if (!prefs.getBoolean(EmailSuffixes.PREF_KEY, true)) return
-        if (service.uiState.value.inputTarget.isInternal || service.isSecretEditor()) return
+        // 第40版修：内部编辑框（剪贴板新增固定内容）也给邮箱后缀；密码框仍不给不学。
+        if (!service.uiState.value.inputTarget.isInternal && service.isSecretEditor()) return
         // 接着实体键盘时数字键、空格会选候选栏上的词：打 126.com 的 1 会选走 qq.com，不给。
         if (service.hasHardwareKeyboard) return
         val state = service.candidateState.value
         if (state.isComposing || state.inputText.isNotEmpty() || service.t9PartialSegments.isNotEmpty()) return
-        val ic = service.currentInputConnection ?: return
-        val before = runCatching { ic.getTextBeforeCursor(EmailSuffixes.CONTEXT_LENGTH, 0)?.toString() }.getOrNull() ?: return
+        val before = textBeforeCursorForEmail() ?: return
         // 第36版打点取消后缀候选（点后是手打域名/句末），空格恢复普通；字母数字继续筛选。
         val domains = if (EmailSuffixes.typedDomain(before)?.contains('.') == true) emptyList()
             else EmailSuffixes.suggestions(before, EmailSuffixes.loadUsage(prefs))
@@ -710,9 +728,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         englishAutoSpace.disarm()
         // 韩语音节正处于组合区时先定格，避免随后补全 commitText 把当前音节覆盖掉。
         if (hangul.isActive) finishHangulComposition(finishSpan = true)
-        val before = runCatching {
-            service.currentInputConnection?.getTextBeforeCursor(EmailSuffixes.CONTEXT_LENGTH, 0)?.toString()
-        }.getOrNull()
+        val before = textBeforeCursorForEmail()
         val replaced = EmailSuffixes.completion(before, domain)?.let { (typed, full) ->
             service.replaceBeforeCursor(typed, full)
         } == true

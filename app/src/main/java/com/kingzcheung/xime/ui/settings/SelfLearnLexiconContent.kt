@@ -173,7 +173,7 @@ internal fun SelfLearnLexiconContent() {
             }
         }
         item {
-            SettingsSection(title = "语音自学习词库") {
+            SettingsSection(title = "语音自学习词库（语音纠错）") {
                 Column(Modifier.settingsSearchAnchor("自学习词库导出导入", bleed = 16.dp, bleedVertical = 6.dp)
                     .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (totalCount == 0) {
@@ -183,7 +183,7 @@ internal fun SelfLearnLexiconContent() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
                             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("self-learn-import")) {
-                            Text("导入自学习词库")
+                            Text("导入语音自学习词库")
                         }
                         Button(onClick = {
                             announce("词库已经是空的，之后改错和选词会自动学习")
@@ -203,12 +203,12 @@ internal fun SelfLearnLexiconContent() {
                             }
                             Switch(checked = replaceOnImport, colors = settingsSwitchColors(), onCheckedChange = null)
                         }
-                        Text("备份自学习词库请到「备份与恢复」导出完整备份，已包含热词、纠错对和候选计数。",
+                        Text("这是语音纠错的热词、纠错对和选词计数，不是智能联想的学习数据。备份请到「备份与恢复」导出完整备份，已包含这些。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
                             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("self-learn-import")) {
-                            Text("导入自学习词库")
+                            Text("导入语音自学习词库")
                         }
                         Button(onClick = {
                             editing = true
