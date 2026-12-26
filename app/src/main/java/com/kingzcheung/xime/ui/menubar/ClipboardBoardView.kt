@@ -2,6 +2,9 @@ package com.kingzcheung.xime.ui.menubar
 
 import android.content.Context
 import android.content.Intent
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -39,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -369,6 +373,92 @@ internal fun clipboardCardAccessibilityLabel(card: ClipboardCard, favorite: Bool
 internal const val CLIPBOARD_A11Y_LABEL_CHARS = 120
 
 /**
+ * 第一行（或空提示）的原生 View 焦点锚点，透明覆盖整行。
+ *
+ * 前两次修法都失败：对 createAccessibilityNodeInfo() 拿到的无障碍树副本节点
+ * performAction(ACTION_ACCESSIBILITY_FOCUS)，读屏不认，焦点仍停工具栏图标，
+ * 只剩 announce 朗读。真实 View 自己 performAccessibilityAction 才会置
+ * accessibilityFocused 并发出 TYPE_VIEW_ACCESSIBILITY_FOCUSED 事件，
+ * 天坦/TalkBack 据此把焦点移过来。锚点同时承接点击（粘贴）与长按（菜单），
+ * 焦点、标签、点击是同一个真实节点，双击直接粘贴。
+ */
+internal class ClipboardFocusAnchorView(context: Context) : View(context) {
+    var onActivate: (() -> Unit)? = null
+    var onLongActivate: (() -> Unit)? = null
+    private var requestedKey: String? = null
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (onActivate != null) {
+                    info.className = "android.widget.Button"
+                    info.isClickable = true
+                    info.isLongClickable = onLongActivate != null
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                    if (onLongActivate != null)
+                        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK)
+                }
+            }
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
+                when (action) {
+                    AccessibilityNodeInfo.ACTION_CLICK -> onActivate?.let { it(); return true }
+                    AccessibilityNodeInfo.ACTION_LONG_CLICK -> onLongActivate?.let { it(); return true }
+                }
+                return super.performAccessibilityAction(host, action, args)
+            }
+        }
+        setOnClickListener { onActivate?.invoke() }
+        setOnLongClickListener { onLongActivate?.let { it(); true } ?: false }
+    }
+
+    /** 标签/回调更新；key 变化（打开、切分类、第一行换人）才重新请求焦点，防重组反复抢焦。 */
+    fun bind(key: String, label: String, activate: (() -> Unit)?, longActivate: (() -> Unit)?) {
+        contentDescription = label
+        onActivate = activate
+        onLongActivate = longActivate
+        isClickable = activate != null
+        isLongClickable = longActivate != null
+        if (requestedKey == key) return
+        requestedKey = key
+        com.kingzcheung.xime.util.FileLogger.diagnostic("ClipboardFocus",
+            "event=anchor-bind key=$key clickable=${activate != null}")
+        // 节点要先挂上窗口、量好尺寸读屏才认；0/100/300ms 重试，每步记日志（不含内容）。
+        for ((attempt, waitMs) in longArrayOf(0L, 100L, 300L).withIndex()) {
+            postDelayed({
+                if (requestedKey != key) return@postDelayed
+                if (isAccessibilityFocused) {
+                    com.kingzcheung.xime.util.FileLogger.diagnostic("ClipboardFocus",
+                        "attempt=$attempt alreadyFocused=true")
+                    return@postDelayed
+                }
+                val inputFocus = runCatching { requestFocus() }.getOrDefault(false)
+                val action = runCatching {
+                    performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                }.getOrDefault(false)
+                var eventSent = false
+                if (!action) {
+                    // 动作被拒时直发焦点事件兜底，读屏仍可能据事件移焦。
+                    eventSent = runCatching {
+                        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED); true
+                    }.getOrDefault(false)
+                }
+                com.kingzcheung.xime.util.FileLogger.diagnostic("ClipboardFocus",
+                    "attempt=$attempt waitMs=$waitMs shown=$isShown attached=$isAttachedToWindow " +
+                    "size=${width}x$height inputFocus=$inputFocus a11yAction=$action " +
+                    "eventFallback=$eventSent accessibilityFocused=$isAccessibilityFocused " +
+                    "a11yEnabled=${(context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isEnabled} " +
+                    "touchExploration=${(context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled}")
+                if (attempt == 2 && !action && !eventSent) announceForAccessibility(label)
+            }, waitMs)
+        }
+    }
+}
+
+/**
  * 分类标签摸到时念的话（第三十一版审计）：当前分类念「全部，已选中」，只念一遍。
  * 只写进 contentDescription、不再同时设 selected 语义属性——两者都给时读屏把「已选中」念两遍；
  * 留标签这一份，天坦/TalkBack 都保证听得到已选中。
@@ -540,6 +630,8 @@ internal fun ClipboardBoardView(
     // onDispose 里直读 .value 才能拿到刚置的 true，不误存旧锚点。
     val pastedThisOpen = remember { mutableStateOf(false) }
     var itemMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
+    var menuReturnKey by remember { mutableStateOf<String?>(null) }
+    var menuReturnNonce by remember { mutableStateOf(0) }
     // The 分组 choice opened from a record's menu, in the same place.
     var groupMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
     // Physical-keyboard focus inside an open record menu or confirmation, and its entries.
@@ -850,6 +942,8 @@ internal fun ClipboardBoardView(
                     chooseTab(tabs.afterSwipe(tab, delta))
                 }) {
                 val density = LocalDensity.current
+                val screenReader = LocalScreenReaderTyping.current
+                val firstCard = visibleCards.firstOrNull()
                 @Composable
                 fun RecordRow(card: ClipboardCard, modifier: Modifier) {
                     val chosen = card.key in selected
@@ -861,6 +955,7 @@ internal fun ClipboardBoardView(
                             (card is ClipboardCard.Text && card.item.isKept),
                         masked = card is ClipboardCard.Text && card.item.sensitive && card.key !in revealed,
                         selecting = selecting, keyboardFocused = keyboard?.active == true && card.key == focused,
+                        autoFocusKey = if (screenReader && !selecting && card.key == menuReturnKey) "return:$menuReturnNonce:${card.key}" else if (screenReader && !selecting && card.key == firstCard?.key) "${tab.key}:${card.key}" else null,
                         modifier = modifier.onGloballyPositioned { cardBounds[card.key] = it.boundsInRoot() },
                         onClick = {
                             focusedKey = card.key
@@ -873,6 +968,8 @@ internal fun ClipboardBoardView(
                         })
                     }
                 }
+                // 打开剪贴板/切分类：第一行原生锚点自己请求读屏焦点（见 ClipboardFocusAnchorView），
+                // 标签与功能按钮不抢初始焦点；空列表锚点落空提示。
                 // A different category or photo feed must own a different lazy composition.
                 // Merely clearing records does not immediately clear fade-out item layers.
                 key(tab.key, searchQuery, photoAccess, galleryPhotosEnabled) {
@@ -895,11 +992,25 @@ internal fun ClipboardBoardView(
                         ClipboardScreenshotAccessNotice(onAllowScreenshots, onHideScreenshots)
                     }
                     if (cards.isEmpty()) item(key = "empty") {
+                      Box {
                         Text(if (searchQuery != null) "没有找到「$searchQuery」"
                             else if ((tab as? ClipboardTab.Category)?.filter == ClipboardFilter.FAVORITES)
                                 "收藏里还没有内容。长按一条记录选「收藏」，或点 + 新增。"
                             else "暂无剪贴板记录，复制后会显示在这里。",
-                            Modifier.padding(vertical = 24.dp), color = colors.onSurfaceVariant, fontSize = 14.sp)
+                            Modifier.padding(vertical = 24.dp)
+                                .clearAndSetSemantics { }
+                                .testTag("clipboard-empty"),
+                            color = colors.onSurfaceVariant, fontSize = 14.sp)
+                        if (screenReader && !selecting) {
+                            val emptyLabel = if (searchQuery != null) "没有找到「$searchQuery」"
+                                else if ((tab as? ClipboardTab.Category)?.filter == ClipboardFilter.FAVORITES)
+                                    "收藏里还没有内容。长按一条记录选「收藏」，或点 + 新增。"
+                                else "暂无剪贴板记录，复制后会显示在这里。"
+                            AndroidView(factory = { ClipboardFocusAnchorView(it) },
+                                update = { it.bind("${tab.key}:empty", emptyLabel, null, null) },
+                                modifier = Modifier.matchParentSize().testTag("clipboard-empty-anchor"))
+                        }
+                      }
                     }
                     if (selecting && cards.isNotEmpty()) item(key = "select-all") {
                         val section = cards.mapTo(mutableSetOf()) { it.key }
@@ -914,6 +1025,8 @@ internal fun ClipboardBoardView(
                     items(cards, key = { it.key }) { card ->
                         RecordRow(card,
                             // 粘贴置顶/新复制时行滑到新位置；删除淡出。同一列表不换 composition。
+                            // 第一行盖原生焦点锚点（见 ClipboardFocusAnchorView），
+                            // 焦点、标签、点击同一真实 View，直接双击粘贴。
                             modifier = Modifier.animateItem(
                                 fadeInSpec = keyboardPanelMotion(true),
                                 placementSpec = keyboardPanelMotion(true),
@@ -1003,11 +1116,22 @@ internal fun ClipboardBoardView(
                 })
             }
             keyboardMenuEntries[0] = actions
+            val srMenu = LocalScreenReaderTyping.current
             LongPressMenuOverlay(anchor.position.bounds, anchor.position.occupied,
                 onDismiss = { itemMenu = null }, menuItems = actions, highlightCorner = anchor.position.corner,
+                announceOpen = if (srMenu) "菜单已打开，第一项：${actions.firstOrNull()?.label.orEmpty()}" else null,
+                focusFirst = srMenu,
+                onScrimDismiss = {
+                    itemMenu = null
+                    if (srMenu) {
+                        boardView.announceForAccessibility("菜单已关闭")
+                        menuReturnKey = card.key; menuReturnNonce++
+                    }
+                },
                 focusedIndex = menuFocus.takeIf { keyboard?.active == true })
         }
         groupMenu?.let { anchor ->
+            val boardView = LocalView.current
             val key = anchor.card.key
             val current = groups.groupOf(key)?.id
             val actions = buildList {
@@ -1028,9 +1152,19 @@ internal fun ClipboardBoardView(
                 }
             }
             keyboardMenuEntries[0] = actions
+            val srGroupMenu = LocalScreenReaderTyping.current
             LongPressMenuOverlay(anchor.position.bounds, anchor.position.occupied,
                 onDismiss = { groupMenu = null }, menuItems = actions, title = "放入分组",
                 highlightCorner = anchor.position.corner, tag = "clipboard-group-menu",
+                announceOpen = if (srGroupMenu) "菜单已打开，第一项：${actions.firstOrNull()?.label.orEmpty()}" else null,
+                focusFirst = srGroupMenu,
+                onScrimDismiss = {
+                    groupMenu = null
+                    if (srGroupMenu) {
+                        boardView.announceForAccessibility("菜单已关闭")
+                        menuReturnKey = key; menuReturnNonce++
+                    }
+                },
                 focusedIndex = menuFocus.takeIf { keyboard?.active == true })
         }
         if (menu) {
@@ -1185,6 +1319,8 @@ private fun ClipboardRecordRow(
     rowHeight: Dp = ClipboardRowHeight,
     onClick: () -> Unit, onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 打开/切分类自动落焦的第一行 key（分类:记录）；非空时整行盖原生焦点锚点。 */
+    autoFocusKey: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
@@ -1193,7 +1329,8 @@ private fun ClipboardRecordRow(
     val highlighted = chosen || keyboardFocused
     val shape = RoundedCornerShape(ClipboardRowCorner)
     val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
-    Row(modifier.fillMaxWidth().height(rowHeight)
+    Box(modifier) {
+    Row(Modifier.fillMaxWidth().height(rowHeight)
         .clip(shape)
         .background(frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(),
             colors.onSurface, glass))
@@ -1203,11 +1340,12 @@ private fun ClipboardRecordRow(
                 if (highlighted) colors.primary
                 else colors.onSurface.copy(alpha = if (colors.surface.isNearBlack()) idleBorderAlpha(colors.surface) else .08f), shape))
         // 整行一个无障碍节点：摸到念内容（标签），双击同一节点直接粘贴上屏，不多一步确认。
-        .semantics {
-            contentDescription = clipboardCardAccessibilityLabel(card, favorite, masked)
-            focused = keyboardFocused
-            if (selecting) selected = chosen
-        }
+        .then(if (autoFocusKey != null) Modifier.clearAndSetSemantics { }
+            else Modifier.semantics(mergeDescendants = true) {
+                contentDescription = clipboardCardAccessibilityLabel(card, favorite, masked)
+                if (keyboardFocused) focused = true
+                if (selecting) selected = chosen
+            })
         .testTag("clipboard-card:${card.key}")
         .combinedClickable(role = if (selecting) Role.Checkbox else Role.Button,
             onClickLabel = if (selecting) "切换选择" else "粘贴上屏",
@@ -1271,6 +1409,20 @@ private fun ClipboardRecordRow(
                 Icon(Icons.Default.MoreVert, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
         }
+    }
+    if (autoFocusKey != null) {
+        AndroidView(factory = { ClipboardFocusAnchorView(it) },
+            update = { anchor ->
+                anchor.bind(autoFocusKey, clipboardCardAccessibilityLabel(card, favorite, masked),
+                    activate = {
+                        feedback?.invoke()
+                        view.announceForAccessibility(clipboardPasteAnnouncement(card, masked))
+                        onClick()
+                    },
+                    longActivate = { onLongClick() })
+            },
+            modifier = Modifier.matchParentSize().testTag("clipboard-first-anchor"))
+    }
     }
 }
 

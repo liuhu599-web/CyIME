@@ -43,12 +43,16 @@ internal object VoiceUserWords {
         }
         val raw = File(context.cacheDir, "voice_userdb.txt")
         val learned = try {
-            if (engine.exportUserDict(raw.path)) raw.useLines(Charsets.UTF_8) { VoiceWords.learnedWords(it) } else null
+            if (engine.exportUserDict(raw.path)) raw.useLines(Charsets.UTF_8) { VoiceWords.learnedStats(it) } else null
         } finally { raw.delete() }
         // 用户词库暂时读不到（引擎在部署）时不覆盖已有文件，下次再试。
         if (learned == null && File(context.filesDir, VoiceWords.USER_FILE).isFile) return
         // 第十六版：纠错词不再置顶进 user_words（单独文件封顶参考），恢复原版词表构成。
-        val words = (own.filter(VoiceWords::eligible) + learned.orEmpty()).distinct()
+        // 每行带来源/次数/时间元数据供词库评分；旧版读词只取第一列，向后兼容。
+        val ownWords = own.filter(VoiceWords::eligible).distinct()
+        val words = ownWords.map { "$it\town" } + learned.orEmpty()
+            .filter { it.text !in ownWords }
+            .map { "${it.text}\tlearned\t${it.commits}\t${it.tick}" }
         val file = File(context.filesDir, VoiceWords.USER_FILE)
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp")

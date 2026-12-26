@@ -180,9 +180,9 @@ class V37ZeroDwellCrossZoneTest {
             .contains("DIGIT_LONG_PRESS_MS = 2000L"))
         val gradle = listOf(File("app/build.gradle.kts"), File("build.gradle.kts"))
             .first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionName = \"1.37.0\""))
-        assertTrue(gradle.contains("versionCode = 20261645"))
-        assertTrue(gradle.contains("\"SR_EDITION\", \"37\""))
+        assertTrue(gradle.contains("versionName = \"1.38.0\""))
+        assertTrue(gradle.contains("versionCode = 20261646"))
+        assertTrue(gradle.contains("\"SR_EDITION\", \"38\""))
     }
 
     private fun source(relative: String): String {

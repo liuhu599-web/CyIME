@@ -77,22 +77,6 @@ internal fun SelfLearnLexiconContent() {
         isolatedCount = VoiceSelfLearn.isolatedCount(context)
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) {
-            val words = VoiceSelfLearn.corrections(context)
-            val pairs = VoiceSelfLearn.pairs(context)
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use {
-                    val cand = CandidateLearning.exportLines(context)
-                    it.write((VoiceSelfLearn.exportText(words, pairs) +
-                        cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n"))
-                        .toByteArray(Charsets.UTF_8))
-                }
-            }.onSuccess { announce("自学习词库已导出，共 ${words.size} 个词、${pairs.size} 对错词正词") }
-                .onFailure { announce("导出失败：${it.message}") }
-        }
-    }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -140,7 +124,7 @@ internal fun SelfLearnLexiconContent() {
                 // 四字规则常驻：不用等导入失败才知道为什么没学上。
                 Text("语音改错学到的词都在这里。只学四个字以上的完整词和纠错对，不足四字的不学、" +
                     "不用于语音纠错和热词；扩张拼出的碎片只作纠错对，不作热词。" +
-                    "词库是一行一个词的文本文件，可以导出给别人，别人导入同样能用。",
+                    "第38版起自学习词库随「备份与恢复」的完整备份一起导出，不再单独导文件；旧的自学习 txt 仍可在这里导入。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (status.isNotEmpty()) Text(status,
@@ -219,10 +203,9 @@ internal fun SelfLearnLexiconContent() {
                             }
                             Switch(checked = replaceOnImport, colors = settingsSwitchColors(), onCheckedChange = null)
                         }
-                        Button(onClick = { exportLauncher.launch(AppIdentity.SELF_LEARN_FILE_NAME) },
-                            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("self-learn-export")) {
-                            Text("导出自学习词库")
-                        }
+                        Text("备份自学习词库请到「备份与恢复」导出完整备份，已包含热词、纠错对和候选计数。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
                             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("self-learn-import")) {
                             Text("导入自学习词库")

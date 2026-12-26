@@ -58,4 +58,76 @@ class VoiceWordsTest {
         assertEquals(listOf("可莉", "安柏", "迪卢克"), VoiceWords.cellWords(lines))
         assertEquals(listOf("可莉"), VoiceWords.cellWords(sequenceOf("可莉\tke li\t1")))
     }
+
+    @Test fun shadowScore_pureScelWord_staysBelowC() {
+        // 纯下载词库词：18 + 中性权重 6 = 24 分（两字），不进 C 档。
+        val report = VoiceWords.shadowScore(listOf(
+            VoiceWords.ScoreCandidate("烟绯", VoiceWords.ScoreSource.CELL,
+                weightPoints = 6.0, dictCount = 1, dictIndex = 0, code = "yanfei")), null)
+        assertTrue(report.a.isEmpty() && report.b.isEmpty() && report.c.isEmpty())
+        // 池计数必须真实填：词进了池只是未达40分，不能报池空。
+        assertEquals(1, report.pool); assertEquals(1, report.cellPool)
+        assertEquals(1, report.belowThreshold); assertEquals(0, report.commonExcluded)
+    }
+
+    @Test fun shadowScore_typedTwice_entersC_typedFiveRecent_entersB() {
+        val c = VoiceWords.shadowScore(listOf(
+            VoiceWords.ScoreCandidate("烟绯", VoiceWords.ScoreSource.CELL, commits = 2,
+                weightPoints = 6.0, dictCount = 1, dictIndex = 0, code = "yanfei")), null)
+        assertEquals(listOf("烟绯"), c.c.map { it.text })
+        val b = VoiceWords.shadowScore(listOf(
+            VoiceWords.ScoreCandidate("烟绯", VoiceWords.ScoreSource.CELL, commits = 5,
+                recentDays = 0.0, weightPoints = 6.0, dictCount = 1, dictIndex = 0,
+                code = "yanfei")), null)
+        assertEquals(listOf("烟绯"), b.b.map { it.text })
+    }
+
+    @Test fun shadowScore_corrected_entersA_commonExcludedUnlessTypedFive() {
+        val report = VoiceWords.shadowScore(listOf(
+            VoiceWords.ScoreCandidate("原神", VoiceWords.ScoreSource.CORRECTED, code = "yuanshen"),
+            VoiceWords.ScoreCandidate("我们", VoiceWords.ScoreSource.CELL, commits = 2,
+                weightPoints = 12.0, dictCount = 3, dictIndex = 0, code = "women"),
+            VoiceWords.ScoreCandidate("其中", VoiceWords.ScoreSource.CELL, commits = 5,
+                weightPoints = 12.0, dictCount = 3, dictIndex = 0, code = "qizhong"),
+        ), model)
+        assertEquals(listOf("原神"), report.a.map { it.text })
+        assertTrue(report.b.none { it.text == "我们" } && report.c.none { it.text == "我们" })
+        // 常见词选过 5 次豁免，但封顶 B 档。
+        assertEquals(listOf("其中"), report.b.map { it.text })
+        assertEquals(3, report.pool); assertEquals(1, report.correctedPool)
+        assertEquals(2, report.cellPool); assertEquals(1, report.commonExcluded)
+    }
+
+    @Test fun shadowScore_homophoneCluster_keepsTopTwo() {
+        val words = listOf("烟绯", "颜飞", "言非").mapIndexed { i, w ->
+            VoiceWords.ScoreCandidate(w, VoiceWords.ScoreSource.CELL, commits = 10 - i * 3,
+                weightPoints = 12.0, dictCount = 3, dictIndex = 0, code = "yanfei")
+        }
+        val report = VoiceWords.shadowScore(words, null)
+        val kept = report.a + report.b + report.c
+        assertEquals(2, kept.size)
+        assertTrue(kept.none { it.text == "言非" })
+    }
+
+    @Test fun shadowScore_ownThreeChars_firstTier_cellCappedSecondTier() {
+        val report = VoiceWords.shadowScore(listOf(
+            VoiceWords.ScoreCandidate("通达信", VoiceWords.ScoreSource.OWN, code = "tongdaxin"),
+            VoiceWords.ScoreCandidate("烟绯", VoiceWords.ScoreSource.CELL, commits = 20,
+                recentDays = 0.0, weightPoints = 12.0, dictCount = 3, dictIndex = 0, code = "yanfei"),
+        ), null)
+        assertEquals(listOf("通达信"), report.a.map { it.text })
+        assertEquals(listOf("烟绯"), report.b.map { it.text })
+    }
+
+    @Test fun selectScored_tierWeights() {
+        val (words, _) = VoiceWords.selectScored(listOf(
+            VoiceWords.ScoreCandidate("原神", VoiceWords.ScoreSource.CORRECTED, code = "yuanshen"),
+            VoiceWords.ScoreCandidate("烟绯", VoiceWords.ScoreSource.CELL, commits = 2,
+                weightPoints = 6.0, dictCount = 1, dictIndex = 0, code = "yanfei"),
+        ), null)
+        val a = words.first { it.text == "原神" }
+        val c = words.first { it.text == "烟绯" }
+        assertEquals(2.0f, a.xasrScore); assertEquals(3.0f, a.svLambda)
+        assertEquals(1.0f, c.xasrScore); assertEquals(1.2f, c.svLambda)
+    }
 }

@@ -61,4 +61,25 @@ class AutomaticPreparationTest {
             fail("cancel must propagate")
         } catch (_: CancellationException) { assertEquals(0, waits) }
     }
+
+    @Test fun unreadablePackageStopsInsteadOfLoopingForever() = runBlocking {
+        // 第38版：读不出安装包重试多少次都一样，3 次停下并常驻说明，不再 60 秒无限循环。
+        val assetRead = java.io.IOException("").apply {
+            stackTrace = arrayOf(StackTraceElement("android.content.res.AssetManager", "nativeAssetRead", null, -2))
+        }
+        val messages = mutableListOf<String>()
+        var tries = 0
+        val ready = retryPreparation(messages::add, {}) { tries++; throw assetRead }
+        assertFalse(ready)
+        assertEquals(PACKAGE_READ_MAX_ATTEMPTS, tries)
+        assertTrue(messages.last().startsWith(UNREADABLE_PACKAGE) && "已停止自动重试" in messages.last())
+    }
+    @Test fun repeatedFailuresStopWithResidentReason() = runBlocking {
+        val messages = mutableListOf<String>()
+        var tries = 0
+        val ready = retryPreparation(messages::add, {}) { tries++; error("故障注入") }
+        assertFalse(ready)
+        assertEquals(PREPARATION_MAX_ATTEMPTS, tries)
+        assertTrue("故障注入" in messages.last() && "已停止自动重试" in messages.last())
+    }
 }

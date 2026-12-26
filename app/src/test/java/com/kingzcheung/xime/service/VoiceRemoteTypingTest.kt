@@ -88,7 +88,7 @@ class VoiceRemoteTypingTest {
     @Test fun `toolbar sentences go to the computer and only preview on the phone`() {
         start(toolbar = true)
         onPartial("你好")
-        assertEquals("你好", composing)
+        assertEquals("", composing) // 预览只在候选区，不进编辑框
         onResult("你好世界")
         assertEquals("", composing)
         onPartial("今天")
@@ -124,6 +124,6 @@ class VoiceRemoteTypingTest {
         handler.finishRecognition()
         onResult("你好世界")
         assertTrue(sent.isEmpty())
-        verify(mockInputConnection).commitText(eq("世界"), anyInt())
+        verify(mockInputConnection).commitText(eq("你好世界"), anyInt()) // 整句一次上屏
     }
 }

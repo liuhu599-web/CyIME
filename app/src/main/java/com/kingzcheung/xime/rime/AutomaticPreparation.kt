@@ -34,19 +34,28 @@ internal fun preparationFailureText(failure: Throwable): String = when {
     else -> failure.message?.takeIf { it.isNotBlank() } ?: "准备失败（${failure.javaClass.simpleName}）"
 }
 
+/**
+ * 第38版：重试有上限，不再无限循环。读不出安装包重试也一样，3 次就停；
+ * 其他失败连续 6 次停。停下时发一条带「已停止自动重试」的常驻状态，
+ * 界面据此显示失败原因和导出日志入口，而不是 60 秒一轮静默重来。
+ * 返回 true=准备成功，false=已停止重试。
+ */
+internal const val PACKAGE_READ_MAX_ATTEMPTS = 3
+internal const val PREPARATION_MAX_ATTEMPTS = 6
+
 internal suspend fun retryPreparation(
     status: (String) -> Unit,
     wait: suspend (Long) -> Unit = { delay(it) },
     problem: () -> String = { "" },
     preparing: () -> String = { "正在自动准备中文输入，请稍候…" },
     prepare: suspend () -> Boolean,
-) {
+): Boolean {
     var attempt = 0
     while (true) {
         currentCoroutineContext().ensureActive()
         status(preparing())
         var userAction = false
-        val error = try { if (prepare()) return else problem().ifBlank { "词库尚未就绪" } }
+        val error = try { if (prepare()) return true else problem().ifBlank { "词库尚未就绪" } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             // 原来异常只取了一句 message，日志里看不到是哪一步失败（GitHub #36 新装一直卡在准备输入方案）。
@@ -54,10 +63,17 @@ internal suspend fun retryPreparation(
             userAction = isPackageReadFailure(failure)
             preparationFailureText(failure)
         }
-        val seconds = listOf(3L, 10L, 30L, 60L)[attempt.coerceAtMost(3)]
         attempt++
+        val limit = if (userAction) PACKAGE_READ_MAX_ATTEMPTS else PREPARATION_MAX_ATTEMPTS
+        if (attempt >= limit) {
+            FileLogger.w("AutomaticPreparation", "Preparation stopped after $attempt attempts: $error")
+            status("$error\n已停止自动重试（共试了 $attempt 次），请导出日志发给我们，或重新安装后再试")
+            return false
+        }
+        val seconds = listOf(3L, 10L, 30L, 60L)[(attempt - 1).coerceAtMost(3)]
         if (error == "词库尚未就绪") FileLogger.w("AutomaticPreparation", "Preparation attempt $attempt not ready")
-        status(if (userAction) "$error\n${seconds} 秒后再试一次" else "$error\n${seconds} 秒后自动重试，无需操作")
+        status(if (userAction) "$error\n${seconds} 秒后再试一次（第 $attempt/$limit 次）"
+               else "$error\n${seconds} 秒后自动重试，无需操作（第 $attempt/$limit 次）")
         wait(seconds * 1000)
     }
 }

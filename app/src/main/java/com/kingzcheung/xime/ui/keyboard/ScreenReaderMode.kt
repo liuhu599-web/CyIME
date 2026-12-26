@@ -873,13 +873,17 @@ fun AnnounceFirstCandidate(inputText: String, firstCandidate: String?, firstComm
  * 焦点停第一后缀、空格上屏它，@ 后打字母筛选换第一名也念新第一名。同一批不重复念。
  */
 @Composable
-fun AnnounceFirstAssociation(associationCandidates: List<String>, revision: Long = 0L) {
+fun AnnounceFirstAssociation(associationCandidates: List<String>, revision: Long = 0L,
+    announceAfterMs: Long = 0L) {
     if (!LocalScreenReaderTyping.current) return
     val view = LocalView.current
     val context = LocalContext.current
     // 第33版：朗读与候选栏同一批 revision，换批即取消旧效应，不念旧第一名；
     // 同一批重组不重复念，新一批即使第一名相同也念（空格会上的就是它）。
-    LaunchedEffect(revision, associationCandidates) {
+    LaunchedEffect(revision, associationCandidates, announceAfterMs) {
+        // 语音定稿全文朗读期间延后联想播报，防抢话；摸键/下一轮说话的朗读照常打断。
+        val waitMs = announceAfterMs - System.currentTimeMillis()
+        if (waitMs > 0) kotlinx.coroutines.delay(waitMs)
         val first = associationCandidates.firstOrNull()
         when {
             first.isNullOrEmpty() -> Unit

@@ -668,4 +668,57 @@ class BackupManagerTest {
         val randomBytes = "plain text".toByteArray(Charsets.UTF_8)
         assertEquals("所选文件不是离线输入法备份", BackupManager.unrecognizedBackupMessage(randomBytes))
     }
+
+    // ---- 第38版：语音自学习并入主 ZIP + 恢复前预检 ----
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun `inspect reads self learn counts and verifies inventory`() {
+        val settings = "{}".toByteArray()
+        val selfLearn = "# 离线输入法自学习词库，一行一个词；带箭头的是错词到正词\n" +
+            "离线输入法\n错词测试→正词测试\n候选:lixian 离线输入法 3\n"
+        val manifest = """{"app":"CyIME","format":3,"versionName":"1.38.0","personalData":true,""" +
+            """"selfLearn":{"words":2,"pairs":1,"candidates":1}}"""
+        val entries = linkedMapOf(
+            "_xime_backup/manifest.json" to manifest.toByteArray(),
+            "_xime_backup/settings.json" to settings,
+            BackupManager.SELF_LEARN_ENTRY to selfLearn.toByteArray(),
+        )
+        val inventory = org.json.JSONObject().put("entries", org.json.JSONArray().apply {
+            entries.forEach { (name, data) -> put(org.json.JSONObject()
+                .put("name", name).put("size", data.size).put("sha256", sha256(data))) }
+        }).toString()
+        val bytes = zipOf(entries + (BackupManager.INVENTORY_ENTRY to inventory.toByteArray()))
+        val preview = BackupManager.inspectBackup(bytes)
+        assertTrue(preview.problems.isEmpty())
+        assertTrue(preview.hasSelfLearn)
+        assertEquals(2, preview.selfLearnWords)
+        assertEquals(1, preview.selfLearnPairs)
+        assertEquals(1, preview.selfLearnCandidates)
+        assertTrue(preview.personalData)
+        assertEquals(selfLearn, BackupManager.selfLearnEntry(bytes))
+    }
+
+    @Test
+    fun `inspect flags tampered entry and legacy backup has no self learn`() {
+        val settings = "{}".toByteArray()
+        val inventory = org.json.JSONObject().put("entries", org.json.JSONArray().apply {
+            put(org.json.JSONObject().put("name", "_xime_backup/settings.json")
+                .put("size", 99).put("sha256", "00"))
+        }).toString()
+        val tampered = zipOf(mapOf(
+            "_xime_backup/settings.json" to settings,
+            BackupManager.INVENTORY_ENTRY to inventory.toByteArray()))
+        assertTrue(BackupManager.inspectBackup(tampered).problems.isNotEmpty())
+
+        // 旧包：没有自学习条目、没有清单，预检标旧版且不含自学习（恢复时保留现有自学习）。
+        val legacy = zipOfText(mapOf("_xime_backup/settings.json" to "{}"))
+        val preview = BackupManager.inspectBackup(legacy)
+        assertTrue(preview.legacy)
+        assertTrue(!preview.hasSelfLearn)
+        assertEquals(null, BackupManager.selfLearnEntry(legacy))
+    }
 }

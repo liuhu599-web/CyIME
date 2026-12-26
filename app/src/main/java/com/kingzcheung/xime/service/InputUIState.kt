@@ -54,6 +54,8 @@ data class InputUIState(
     val schemePreparing: String? = null,
     val voiceRecognitionState: RecognitionState = RecognitionState.IDLE,
     val voiceRecognizedText: String = "",
+    /** 语音整句定稿上屏后联想第一播报延后到此时刻（毫秒），防抢读屏念全文。 */
+    val voiceAssociationAnnounceAfterMs: Long = 0,
     val voiceAmplitude: Float = 0f,
     /** 语音输入中把键盘收成底部悬浮条（仿 Gboard），语音继续听写。 */
     val voiceCollapsed: Boolean = false,

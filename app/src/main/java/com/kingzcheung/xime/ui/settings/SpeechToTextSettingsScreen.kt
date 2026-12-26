@@ -1,6 +1,12 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +108,74 @@ private fun VoiceOtherAudioItem() {
         },
         confirmButton = { TextButton(onClick = { picking = false }) { Text("关闭") } },
     )
+}
+
+
+/**
+ * 词库评分测试（并存测试版）：三个明确单选项，读屏双击选中并播报；
+ * 打开本节或切档即在后台重算记录，不等下一次说话。
+ */
+@Composable
+internal fun HotwordScoreSection() {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val switchFile = java.io.File(context.filesDir,
+        com.kingzcheung.xime.speech.VoiceWords.SHADOW_SWITCH_FILE)
+    var mode by remember { mutableStateOf(
+        if (switchFile.isFile) switchFile.readText(Charsets.UTF_8).trim() else "shadow") }
+    var summary by remember { mutableStateOf("正在计算评分记录…") }
+    LaunchedEffect(mode) {
+        summary = withContext(Dispatchers.IO) {
+            runCatching {
+                com.kingzcheung.xime.speech.VoiceWords.refreshScoreReport(context.filesDir)
+                val f = java.io.File(context.filesDir,
+                    com.kingzcheung.xime.speech.VoiceWords.SHADOW_FILE)
+                if (f.isFile) f.readText(Charsets.UTF_8).trim()
+                else "还没有评分记录。候选池为空：测试版还没有用户词，也未启用下载词库。"
+            }.getOrElse { "评分记录计算失败，请导出日志。" }
+        }
+    }
+    val options = listOf(
+        "enabled" to "启用新分档",
+        "shadow" to "只影子记录",
+        "legacy" to "旧两档",
+    )
+    SettingsSection(title = "词库评分测试") {
+        Column(Modifier.selectableGroup()) {
+            options.forEach { (value, label) ->
+                val selected = mode == value
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .testTag("hotword-score:$value")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = label + if (selected) "，已选中" else "，未选中"
+                        }
+                        .selectable(selected = selected, role = Role.RadioButton) {
+                            if (mode != value) {
+                                mode = value
+                                switchFile.parentFile?.mkdirs()
+                                switchFile.writeText(value, Charsets.UTF_8)
+                                com.kingzcheung.xime.util.FileLogger.diagnostic(
+                                    "HotwordScore", "modeSwitch=$value")
+                            }
+                            val counts = summary.lineSequence()
+                                .firstOrNull { it.startsWith("A档") }.orEmpty()
+                            view.announceForAccessibility(
+                                "已选中$label。" + if (counts.isEmpty()) "评分计数计算中。" else counts)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        Text(summary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -215,6 +289,9 @@ fun SpeechToTextSettingsContent(
 
             // 数字转阿拉伯数字：第三版精简时被隐藏，第四版恢复并默认开（说一千元出 1000 元）。
             SettingsSection(title = "数字") { SpeechNumberSettings() }
+
+            // 评分节放数字之后独立成节，不插在标点与数字之间。
+            HotwordScoreSection()
 
             // 第三十一版：联网开关搬到模型管理页顶部、模型管理入口只留设置首页系统组，
             // 本页不再放这两行；下面语音包下载时联网关着会弹框，文案指向系统 › 模型管理。

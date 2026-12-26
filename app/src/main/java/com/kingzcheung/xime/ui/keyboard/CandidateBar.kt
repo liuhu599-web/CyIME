@@ -269,6 +269,10 @@ fun CandidateBar(
     voiceSpectrum: FloatArray = FloatArray(16),
     voiceRecognitionState: RecognitionState = RecognitionState.IDLE,
     voicePluginName: String = "",
+    /** 语音识别期预览：只在候选区显示尾部，不朗读、不进编辑框；定稿整句上屏才念全文。 */
+    voicePreviewText: String = "",
+    /** 联想第一播报延后到此时刻（语音定稿全文朗读期间防抢话）。 */
+    voiceAssociationAnnounceAfterMs: Long = 0,
     /** 点拼音打开编辑；参数是点在第几个字母后面（算不出来是 null，光标照旧）。 */
     onEditPreedit: ((Int?) -> Unit)? = null,
     showPreeditPreview: Boolean = true,
@@ -324,6 +328,7 @@ fun CandidateBar(
     AnnounceFirstAssociation(
         (state as? CandidateBarState.AssociationOnly)?.candidates.orEmpty(),
         (state as? CandidateBarState.AssociationOnly)?.revision ?: 0L,
+        voiceAssociationAnnounceAfterMs,
     )
 
     // Toolbar and keys share the selected keyboard palette, including in previews.
@@ -697,6 +702,24 @@ fun CandidateBar(
             if (autofillRoomPx > 0) com.kingzcheung.xime.service.InlineSuggestionViews.chipMaxWidthPx = autofillRoomPx
         }
 
+        if (voicePreviewText.isNotEmpty()) {
+            // 识别期预览占候选区：只显示尾部最新一段随识别滚动，清除无障碍语义不朗读。
+            Box(
+                Modifier.fillMaxWidth().height(candidateRowHeight)
+                    .clearAndSetSemantics {}
+                    .testTag("voice-preview-bar"),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    voicePreviewText.takeLast(40),
+                    color = protectedVisuals.textColor,
+                    fontSize = candidateTextSize.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+            return@Column
+        }
         if (autofillChips.isNotEmpty()) {
             AutofillSuggestionBar(autofillChips, protectedVisuals, callbacks, iconButtonContainer,
                 edgeSlot = edgeSlot, edgeCorner = edgeCorner)

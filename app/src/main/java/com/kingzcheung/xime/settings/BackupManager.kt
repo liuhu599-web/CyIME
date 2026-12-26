@@ -42,7 +42,9 @@ object BackupManager {
     internal fun incomingEntry(name: String): String =
         if (name.startsWith(NewerBackupNames.META_PREFIX)) META_PREFIX + name.removePrefix(NewerBackupNames.META_PREFIX) else name
 
-    const val FORMAT_VERSION = 2
+    /** 第38版升到 3：语音自学习并入主 ZIP（[SELF_LEARN_ENTRY]）+ 包尾清单校验（[INVENTORY_ENTRY]）。
+     * 旧版恢复不校验 format，新条目在元数据区会被旧版跳过，其余照常恢复；旧包在新版照常恢复。 */
+    const val FORMAT_VERSION = 3
 
     /** 设置项 SharedPreferences 文件名（SettingsPreferences.PREFS_NAME，此处避免依赖私有常量）。 */
     internal const val PREFS_NAME_SETTINGS = "kime_settings"
@@ -127,6 +129,122 @@ object BackupManager {
      * 放在元数据根下旧版会跳过。恢复不走文件覆盖：统计在输入法进程内存里，盖了文件也会被下一次写盘盖回去，改由 [importBackup] 合并。
      */
     internal const val TYPING_STATS_ENTRY = META_PREFIX + "typing_stats.txt"
+
+    /**
+     * 第38版：语音自学习（热词、纠错对、候选计数）并入主 ZIP，不再单独导 txt。
+     * 内容与旧自学习 txt 完全同格式（[com.kingzcheung.xime.service.VoiceSelfLearn.exportText]
+     * + 候选计数行），只读导出，不改自学习替换逻辑。放元数据区：旧版恢复跳过、
+     * 其余照常；旧包没有此条目时恢复绝不清现有自学习。
+     */
+    internal const val SELF_LEARN_ENTRY = META_PREFIX + "voice_selflearn.txt"
+
+    /** 包尾清单：每条目的名字、大小、SHA-256，恢复前预检逐条核对。写在最后，旧版恢复跳过。 */
+    internal const val INVENTORY_ENTRY = META_PREFIX + "inventory.json"
+
+    /** 本机语音自学习写成备份条目文本（旧 txt 格式）；读不到时为 null，不影响其余备份。 */
+    private fun selfLearnBackupText(context: Context): String? = runCatching {
+        val words = com.kingzcheung.xime.service.VoiceSelfLearn.corrections(context)
+        val pairs = com.kingzcheung.xime.service.VoiceSelfLearn.pairs(context)
+        val cand = com.kingzcheung.xime.service.CandidateLearning.exportLines(context)
+        com.kingzcheung.xime.service.VoiceSelfLearn.exportText(words, pairs) +
+            cand.joinToString("\n", postfix = if (cand.isEmpty()) "" else "\n")
+    }.onFailure { Log.w(TAG, "self-learn backup skipped", it) }.getOrNull()
+
+    /** 备份包里的语音自学习文本；旧备份没有时为 null（恢复时保留现有自学习）。 */
+    internal fun selfLearnEntry(bytes: ByteArray): String? =
+        metaTextEntry(bytes, SELF_LEARN_ENTRY, 16L * 1024 * 1024)
+
+    /** 导出结果：界面显示清单条数、总大小和校验码。 */
+    data class ExportReport(val entries: Int, val totalBytes: Long, val sha256: String,
+        val selfLearnWords: Int, val selfLearnPairs: Int, val selfLearnCandidates: Int) {
+        fun summary(): String {
+            val mb = totalBytes / 1024.0 / 1024.0
+            return "共 $entries 条、${"%.1f".format(mb)} MB，校验码 ${sha256.take(8)}" +
+                "；语音自学习 $selfLearnWords 个词、$selfLearnPairs 对纠错、$selfLearnCandidates 条候选计数" +
+                "。不含模型本体，换机或重装后需到模型页重新下载"
+        }
+    }
+
+    /** 恢复前预检结果：确认框展示，校验不一致时 [problems] 非空、界面不给确认。 */
+    data class BackupPreview(
+        val entries: Int, val totalBytes: Long, val createdAt: Long, val versionName: String,
+        val personalData: Boolean, val hasSelfLearn: Boolean, val selfLearnWords: Int,
+        val selfLearnPairs: Int, val selfLearnCandidates: Int,
+        val hasClipboard: Boolean, val legacy: Boolean, val problems: List<String>,
+    ) {
+        fun summary(): String = buildString {
+            append("共 $entries 条、${"%.1f".format(totalBytes / 1024.0 / 1024.0)} MB")
+            if (versionName.isNotEmpty()) append("，来自 $versionName 版")
+            append(if (personalData) "，含个人词库与学习记录" else "，不含个人词库与学习记录")
+            if (hasSelfLearn) append("；语音自学习 $selfLearnWords 个词、$selfLearnPairs 对纠错、$selfLearnCandidates 条候选计数")
+            else append("；不含语音自学习，现有自学习保留")
+            if (hasClipboard) append("；含剪贴板记录（合并）")
+            if (legacy) append("；旧版备份，没有清单校验，无法核对完整性")
+            append("。不含模型本体，恢复后需到模型页重新下载")
+            if (problems.isNotEmpty()) append("。校验发现问题：${problems.joinToString("；")}")
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** 恢复前预检：读 manifest 与包尾清单，逐条核对大小与 SHA-256，统计各类条数。 */
+    internal fun inspectBackup(bytes: ByteArray): BackupPreview {
+        var entries = 0; var total = 0L
+        var manifest: org.json.JSONObject? = null
+        var inventory: org.json.JSONObject? = null
+        var hasClipboard = false; var selfLearnText: String? = null
+        val actual = mutableMapOf<String, Pair<Long, String>>()
+        ZipInputStream(bytes.inputStream()).use { input ->
+            generateSequence { input.nextEntry }.forEach { entry ->
+                val name = incomingEntry(entry.name)
+                val data = input.readBytes()
+                entries++; total += data.size
+                actual[name] = data.size.toLong() to sha256Hex(data)
+                when (name) {
+                    META_PREFIX + "manifest.json" ->
+                        manifest = runCatching { org.json.JSONObject(data.toString(Charsets.UTF_8)) }.getOrNull()
+                    INVENTORY_ENTRY ->
+                        inventory = runCatching { org.json.JSONObject(data.toString(Charsets.UTF_8)) }.getOrNull()
+                    CLIPBOARD_ENTRY -> hasClipboard = true
+                    SELF_LEARN_ENTRY -> selfLearnText = data.toString(Charsets.UTF_8)
+                }
+            }
+        }
+        val problems = mutableListOf<String>()
+        val listed = inventory?.optJSONArray("entries")
+        if (listed != null) {
+            val seen = mutableSetOf<String>()
+            for (i in 0 until listed.length()) {
+                val item = listed.optJSONObject(i) ?: continue
+                val name = item.optString("name"); seen += name
+                val got = actual[name]
+                if (got == null) problems += "缺少条目 $name"
+                else if (got.first != item.optLong("size") || got.second != item.optString("sha256"))
+                    problems += "条目 $name 校验不一致"
+            }
+            actual.keys.filter { it != INVENTORY_ENTRY && it !in seen }
+                .forEach { problems += "清单外多出条目 $it" }
+        }
+        val sl = manifest?.optJSONObject("selfLearn")
+        return BackupPreview(
+            entries = entries, totalBytes = total,
+            createdAt = manifest?.optLong("createdAt") ?: 0L,
+            versionName = manifest?.optString("versionName").orEmpty(),
+            personalData = manifest?.optBoolean("personalData") ?: false,
+            hasSelfLearn = selfLearnText != null,
+            selfLearnWords = sl?.optInt("words") ?: selfLearnText?.let {
+                com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(it).size } ?: 0,
+            selfLearnPairs = sl?.optInt("pairs") ?: selfLearnText?.let {
+                com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(it).size } ?: 0,
+            selfLearnCandidates = sl?.optInt("candidates") ?: selfLearnText?.let {
+                com.kingzcheung.xime.service.CandidateLearning.parseImport(it).size } ?: 0,
+            hasClipboard = hasClipboard,
+            legacy = inventory == null,
+            problems = problems,
+        )
+    }
 
     /** 备份包里的打字统计文本；旧备份没有、或大得不像统计时为 null。 */
     internal fun typingStatsEntry(bytes: ByteArray): String? = metaTextEntry(bytes, TYPING_STATS_ENTRY, MAX_TYPING_STATS_BYTES)
@@ -254,7 +372,8 @@ object BackupManager {
      * [typingStats]：打字统计文本（[TYPING_STATS_ENTRY]），null 不写。
      */
     fun writeLocalBackup(context: Context, output: OutputStream, includePersonal: Boolean, clipboard: String? = null,
-        typingStats: String? = null): Int {
+        typingStats: String? = null, selfLearn: String? = null): Int {
+        lastExportReport = null
         val settingsPrefs = context.getSharedPreferences(PREFS_NAME_SETTINGS, Context.MODE_PRIVATE)
         if (!KeySettingsBackup.canonical(prefsToJson(settingsPrefs))) {
             runCatching {
@@ -266,9 +385,11 @@ object BackupManager {
         val settings = if (includePersonal) strippedSettings else stripPersonalLearningPrefs(strippedSettings)
         val keySnapshot = KeySettingsBackup.canSnapshotInArchive(settings)
         val files = localBackupFiles(context.filesDir, includePersonal)
+        val inventory = mutableListOf<Triple<String, Long, String>>()
         ZipOutputStream(output).use { zos ->
             fun put(name: String, bytes: ByteArray) {
                 zos.putNextEntry(ZipEntry(name)); zos.write(bytes); zos.closeEntry()
+                inventory += Triple(name, bytes.size.toLong(), sha256Hex(bytes))
             }
             val manifest = org.json.JSONObject()
                 .put("app", "CyIME")
@@ -278,6 +399,12 @@ object BackupManager {
                 .put("createdAt", System.currentTimeMillis())
                 .put("personalData", includePersonal)
             if (keySnapshot) manifest.put("keySettingsSnapshot", KeySettingsBackup.SNAPSHOT_VERSION)
+            // 第38版：清单里写清自学习条数，恢复预检不用解正文就知道带没带。
+            val slWords = selfLearn?.let { com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(it).size } ?: 0
+            val slPairs = selfLearn?.let { com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(it).size } ?: 0
+            val slCand = selfLearn?.let { com.kingzcheung.xime.service.CandidateLearning.parseImport(it).size } ?: 0
+            if (selfLearn != null) manifest.put("selfLearn", org.json.JSONObject()
+                .put("words", slWords).put("pairs", slPairs).put("candidates", slCand))
             put(META_PREFIX + "manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
             put(META_PREFIX + "settings.json", settings.toByteArray(Charsets.UTF_8))
             SETTINGS_PREFS.forEach { name ->
@@ -291,29 +418,59 @@ object BackupManager {
             }
             clipboard?.let { put(CLIPBOARD_ENTRY, it.toByteArray(Charsets.UTF_8)) }
             typingStats?.let { put(TYPING_STATS_ENTRY, it.toByteArray(Charsets.UTF_8)) }
+            selfLearn?.let { put(SELF_LEARN_ENTRY, it.toByteArray(Charsets.UTF_8)) }
             files.forEach { (name, file) ->
                 zos.putNextEntry(ZipEntry(name))
-                file.inputStream().use { it.copyTo(zos) }
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                file.inputStream().use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) { val n = input.read(buf); if (n < 0) break
+                        zos.write(buf, 0, n); digest.update(buf, 0, n); size += n }
+                }
                 zos.closeEntry()
+                inventory += Triple(name, size,
+                    digest.digest().joinToString("") { "%02x".format(it) })
             }
+            // 包尾清单最后写：每条目大小与 SHA-256，恢复前预检逐条核对。
+            val invJson = org.json.JSONObject().put("entries", org.json.JSONArray().apply {
+                inventory.forEach { (name, size, hash) -> put(org.json.JSONObject()
+                    .put("name", name).put("size", size).put("sha256", hash)) }
+            })
+            val invBytes = invJson.toString().toByteArray(Charsets.UTF_8)
+            zos.putNextEntry(ZipEntry(INVENTORY_ENTRY)); zos.write(invBytes); zos.closeEntry()
+            lastExportReport = ExportReport(
+                entries = inventory.size + 1,
+                totalBytes = inventory.sumOf { it.second } + invBytes.size,
+                sha256 = sha256Hex(inventory.joinToString("\n") { "${it.first}\t${it.second}\t${it.third}" }
+                    .toByteArray(Charsets.UTF_8)),
+                selfLearnWords = slWords, selfLearnPairs = slPairs, selfLearnCandidates = slCand)
         }
         Log.i(TAG, "Local backup written: files=${files.size} personal=$includePersonal")
         return files.size
     }
 
-    /** 导出到用户选择的文档 Uri。 */
-    fun exportTo(context: Context, uri: Uri, includePersonal: Boolean, includeClipboardHistory: Boolean = false): Result<Int> = runCatching {
+    /** 最近一次 [writeLocalBackup] 的清单报告，[exportTo] 读它给界面显示。 */
+    @Volatile private var lastExportReport: ExportReport? = null
+
+    /** 导出到用户选择的文档 Uri。第38版默认完整备份：词库学习与剪贴板历史都带，语音自学习随词库开关并入。 */
+    fun exportTo(context: Context, uri: Uri, includePersonal: Boolean = true,
+        includeClipboardHistory: Boolean = true): Result<ExportReport> = runCatching {
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
+        val selfLearn = if (includePersonal) selfLearnBackupText(context) else null
         val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入所选位置")
-        output.use { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }
+        output.use { writeLocalBackup(context, it, includePersonal, clipboard, typingStats, selfLearn) }
+        lastExportReport ?: error("备份清单生成失败")
     }.onFailure { Log.e(TAG, "exportTo failed", it) }
 
     /** 备份包字节，内容和「导出备份」一样（WebDAV 上传用）。 */
     fun archiveBytes(context: Context, includePersonal: Boolean, includeClipboardHistory: Boolean): ByteArray {
         val clipboard = clipboardBackupJson(context, includeClipboardHistory)
         val typingStats = typingStatsBackupText(context)
-        return java.io.ByteArrayOutputStream().also { writeLocalBackup(context, it, includePersonal, clipboard, typingStats) }.toByteArray()
+        val selfLearn = if (includePersonal) selfLearnBackupText(context) else null
+        return java.io.ByteArrayOutputStream().also {
+            writeLocalBackup(context, it, includePersonal, clipboard, typingStats, selfLearn) }.toByteArray()
     }
 
     /** 从别处（WebDAV）下载的备份包：太大或不是 CyIME 备份时拒绝，和 [readBackup] 同一条规矩。 */
@@ -461,6 +618,17 @@ object BackupManager {
                     .importItems(com.kingzcheung.xime.clipboard.ClipboardImport.parse(json))
             }
         }.onFailure { Log.w(TAG, "restore clipboard failed", it) }
+        // 第38版：语音自学习随主 ZIP 恢复（覆盖语义，与旧 txt 替换导入一致）。
+        // 旧包没有此条目时绝不清现有自学习；条目在但为空才替换为空。
+        runCatching {
+            selfLearnEntry(bytes)?.let { text ->
+                com.kingzcheung.xime.service.VoiceSelfLearn.replaceAll(context,
+                    com.kingzcheung.xime.service.VoiceSelfLearn.parseImport(text),
+                    com.kingzcheung.xime.service.VoiceSelfLearn.parseImportPairs(text))
+                com.kingzcheung.xime.service.CandidateLearning.replaceCounts(context,
+                    com.kingzcheung.xime.service.CandidateLearning.parseImport(text))
+            }
+        }.onFailure { Log.w(TAG, "restore self-learn failed", it) }
         // 打字统计合并进现在的（不覆盖，重装后新打的不丢）；这一步失败也不算恢复失败。
         runCatching {
             typingStatsEntry(bytes)?.let { com.kingzcheung.xime.stats.TypingStats.restoreBackup(context, it) }

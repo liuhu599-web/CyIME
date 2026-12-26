@@ -2177,6 +2177,8 @@ fun KeyboardView(
                 voiceSpectrum = voiceSpectrumState.value,
                 voiceRecognitionState = state.voiceRecognitionState,
                 voicePluginName = state.voicePluginName,
+                voicePreviewText = if (state.voiceSticky) state.voiceRecognizedText else "",
+                voiceAssociationAnnounceAfterMs = state.voiceAssociationAnnounceAfterMs,
                 toolbarActions = toolbarQuickActions,
                 visuals = CandidateBarVisuals(
                     backgroundColor = Color.Transparent,

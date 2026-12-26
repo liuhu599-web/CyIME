@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -213,6 +215,9 @@ internal fun LongPressMenuOverlay(
     surfaceTag: String = "clipboard-item-actions",
     /** Row highlighted for physical-keyboard navigation; null when navigating by touch. */
     focusedIndex: Int? = null,
+    announceOpen: String? = null,
+    focusFirst: Boolean = false,
+    onScrimDismiss: (() -> Unit)? = null,
     /** Corner of the bright area left around [anchor]; the pressed card's own corner. */
     highlightCorner: androidx.compose.ui.unit.Dp = 8.dp,
 ) {
@@ -223,17 +228,21 @@ internal fun LongPressMenuOverlay(
     val cardColor = cardColors.card
     // 输入法窗口没有返回键分发器；无条件调用 BackHandler 会直接崩溃。
     if (androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current != null)
-        androidx.activity.compose.BackHandler(onBack = onDismiss)
+        androidx.activity.compose.BackHandler(onBack = { onScrimDismiss?.invoke() ?: onDismiss() })
     val density = LocalDensity.current
     val scrim = cardColors.scrim
     val enterProgress = remember { Animatable(0f) }
+    val overlayView = LocalView.current
+    LaunchedEffect(announceOpen) {
+        announceOpen?.let { overlayView.announceForAccessibility(it) }
+    }
     LaunchedEffect(Unit) {
         enterProgress.animateTo(1f, com.kingzcheung.xime.ui.theme.CyMotion.emphasizedEnter())
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Dim everything except the pressed record, which stays visible beside its actions.
         androidx.compose.foundation.Canvas(Modifier.matchParentSize().testTag("$tag-dismiss")
-            .clickable(onClick = onDismiss)) {
+            .clickable(onClick = { onScrimDismiss?.invoke() ?: onDismiss() })) {
             val hole = androidx.compose.ui.graphics.Path().apply {
                 addRoundRect(androidx.compose.ui.geometry.RoundRect(anchor,
                     androidx.compose.ui.geometry.CornerRadius(highlightCorner.toPx())))
@@ -277,15 +286,17 @@ internal fun LongPressMenuOverlay(
                             color = cardText.copy(alpha = .10f))
                         // 禁用行明眼人看灰字、读屏听标签里的「已停用」（第三十一版审计）。
                         val tint = (entry.tint ?: cardText).let { if (entry.enabled) it else it.copy(alpha = it.alpha * .38f) }
+                        Box {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .then(entry.tag?.let { Modifier.testTag(it) } ?: Modifier)
                             .background(if (index == focusedIndex) cardText.copy(alpha = .12f) else Color.Transparent)
                             // 整行一个无障碍节点：摸到念菜单名（如删除，禁用带「已停用」），双击执行；不和条目双击粘贴冲突。
                             // 只留 contentDescription 一份：不设同名 onClickLabel、子 Text 清语义，
                             // 否则合并后读屏把菜单名念两遍（带 onClickLabel 是三遍）。
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled)
-                            }
+                            .then(if (focusFirst && index == 0) Modifier.clearAndSetSemantics { }
+                                else Modifier.semantics(mergeDescendants = true) {
+                                    contentDescription = compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled)
+                                })
                             .clickable(enabled = entry.enabled, role = androidx.compose.ui.semantics.Role.Button) {
                                 onDismiss(); entry.onClick()
                             }
@@ -297,6 +308,17 @@ internal fun LongPressMenuOverlay(
                             }
                             Text(entry.label, modifier = Modifier.clearAndSetSemantics { }, color = tint,
                                 fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (focusFirst && index == 0 && entry.enabled) {
+                            AndroidView(factory = { ClipboardFocusAnchorView(it) },
+                                update = { anchorView ->
+                                    anchorView.bind("$tag:first:${entry.label}",
+                                        compactMenuRowAccessibilityLabel(entry.label, null, entry.enabled),
+                                        activate = { onDismiss(); entry.onClick() },
+                                        longActivate = null)
+                                },
+                                modifier = Modifier.matchParentSize().testTag("$tag-first-anchor"))
+                        }
                         }
                     }
                 }

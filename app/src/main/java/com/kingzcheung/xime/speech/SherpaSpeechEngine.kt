@@ -323,7 +323,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         val words = VoiceWords.forFiles(filesDir)
         val ids = if (words.isEmpty()) greedy(r.frames) else {
             val search = ctcSearch?.takeIf { ctcWords === words } ?: CtcHotwordSearch(words.mapNotNull { w ->
-                sv.encode(w.text)?.let { it to if (w.user) VoiceWords.SV_USER_LAMBDA else VoiceWords.SV_CELL_LAMBDA }
+                sv.encode(w.text)?.let { it to w.svLambda }
             }).also { ctcSearch = it; ctcWords = words }
             search.search(r.frames, SenseVoiceCtc.BLANK)
         }
@@ -380,7 +380,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         if (words) {
             val list = VoiceWords.forFiles(filesDir)
             val search = ctcSearch?.takeIf { ctcWords === list } ?: CtcHotwordSearch(list.mapNotNull { w ->
-                sv.encode(w.text)?.let { it to if (w.user) VoiceWords.SV_USER_LAMBDA else VoiceWords.SV_CELL_LAMBDA }
+                sv.encode(w.text)?.let { it to w.svLambda }
             }).also { ctcSearch = it; ctcWords = list }
             return RichTranscript(sv.text(search.search(r.frames, SenseVoiceCtc.BLANK)), r.lang, r.event)
         }

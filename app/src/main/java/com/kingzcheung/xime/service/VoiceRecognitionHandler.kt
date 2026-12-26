@@ -29,6 +29,8 @@ class VoiceRecognitionHandler(
     private val getState: () -> InputUIState,
     private val getInputConnection: () -> InputConnection?,
     private val onVoiceComplete: () -> Unit = {},
+    /** 语音整句定稿已一次性上屏：宿主据此延后联想第一播报，防抢读屏念全文。 */
+    private val onVoiceFinalCommitted: (String) -> Unit = {},
     /** 录音停止即恢复工具栏；最终文本仍允许后台收尾。 */
     private val onRecordingStopped: () -> Unit = {},
     private val onAmplitudeChanged: (Float) -> Unit = {},
@@ -372,6 +374,7 @@ class VoiceRecognitionHandler(
         finishDeadlineMs = 0L
         mainHandler.removeCallbacks(finishTimeoutRunnable)
         lastPartialText = ""
+        onStateChanged(getState().copy(voiceRecognizedText = ""))
     }
 
     /** 无痕状态/密码框/剪贴板搜索激活时：禁止发起新校正请求，并立即取消在途请求、回退本地定稿。 */
@@ -409,17 +412,8 @@ class VoiceRecognitionHandler(
             cancelPendingWriteOnSelectionChange()
             return
         }
-        if (lastPartialText.isNotEmpty()) {
-            val validComposingEcho = candidatesStart >= 0 &&
-                candidatesEnd >= candidatesStart &&
-                newSelStart == candidatesEnd &&
-                (candidatesEnd - candidatesStart) == lastPartialText.length &&
-                (voiceStartCursor == null || candidatesStart == voiceStartCursor)
-            if (!validComposingEcho) {
-                cancelPendingWriteOnSelectionChange()
-            }
-            return
-        }
+        // 预览只在候选区、不进编辑框：收尾期间光标应停在说话开始处（或上一句定稿句尾），
+        // 用户主动移光标/选区就放弃写入，绝不覆盖用户文字。
         val expectedCaret = lastKnownHostCaret ?: voiceStartCursor
         if ((expectedCaret != null && newSelStart != expectedCaret) ||
             (oldSelStart >= 0 && oldSelStart == oldSelEnd && newSelStart != oldSelStart)
@@ -437,13 +431,10 @@ class VoiceRecognitionHandler(
 
     private fun canSafelyCommitPreview(ic: InputConnection): Boolean {
         if (!ic.getSelectedText(0).isNullOrEmpty()) return false
-        val start = voiceStartCursor
+        // 预览不在编辑框里：光标应仍在说话开始处（或上一句定稿句尾）。
+        val expected = lastKnownHostCaret ?: voiceStartCursor
         val now = cursorOf(ic)
-        if (start != null && now != null && now != start + lastPartialText.length) return false
-        if (lastPartialText.isNotEmpty() && !TerminalEditor.active) {
-            val before = ic.getTextBeforeCursor(lastPartialText.length, 0)?.toString()
-            if (before != null && before != lastPartialText) return false
-        }
+        if (expected != null && now != null && now != expected) return false
         return true
     }
 
@@ -463,8 +454,8 @@ class VoiceRecognitionHandler(
         if (ic != null && remoteSink == null && !TerminalEditor.active) {
             ic.beginBatchEdit()
             try {
+                // 预览只在候选区：上滑取消只清预览；工具栏已定稿上屏的句子照旧撤掉。
                 if (toolbarSession) spokenLength(ic).takeIf { it > 0 }?.let { ic.deleteSurroundingText(it, 0) }
-                else if (lastPartialText.isNotEmpty()) { ic.setComposingText("", 1); ic.finishComposingText() }
             } finally { ic.endBatchEdit() }
         }
         abandonSession()
@@ -498,17 +489,15 @@ class VoiceRecognitionHandler(
             val ic = getInputConnection()
             if (ic != null && canSafelyCommitPreview(ic)) {
                 val cleanText = normalizeResult(pending.original, pending.parts, isFinal = true)
-                if (cleanText.isEmpty() && lastPartialText.isEmpty()) {
-                    ic.setComposingText("", 1)
-                    ic.finishComposingText()
-                } else if (cleanText.isEmpty()) {
-                    ic.finishComposingText()
+                if (cleanText.isEmpty() && lastPartialText.isNotEmpty()) {
+                    // 定稿为空不删已识别文字：预览整句上屏（第九版铁律）。
+                    commitFinal(ic, lastPartialText)
                 } else if (
                     cleanText.isNotEmpty() &&
                     !pending.original.trimStart().startsWith("错误:") &&
                     !pending.original.trimStart().startsWith("错误：")
                 ) {
-                    commitFinal(ic, cleanText, if (TerminalEditor.active) "" else lastPartialText)
+                    commitFinal(ic, cleanText)
                 }
             }
             suppressDuplicateFinal = true
@@ -540,8 +529,7 @@ class VoiceRecognitionHandler(
         Log.d(TAG, "commitPendingOnRelease: ic=${ic != null}, suppress=$suppressDuplicateFinal")
         if (ic == null) return
         if (partial.isEmpty()) return
-        val finalText = partial
-        commitFinal(ic, finalText, partial)
+        commitFinal(ic, partial)
         suppressDuplicateFinal = true
         lastPartialText = ""
     }
@@ -746,7 +734,8 @@ class VoiceRecognitionHandler(
                 !(wasFinishing && lastPartialText.isEmpty() && cleanText == lastToolbarFinal)) {
                 getInputConnection()?.let { updateToolbarText(it, cleanText) }
                 lastToolbarFinal = cleanText
-            } else if (cleanText.isEmpty() && lastPartialText.isNotEmpty() && !SettingsPreferences.isSttUseLocal(context)) {
+            } else if (cleanText.isEmpty() && lastPartialText.isNotEmpty()) {
+                // 预览没进编辑框：定稿为空时把预览整句上屏，绝不丢字（第九版铁律）。
                 getInputConnection()?.let { updateToolbarText(it, lastPartialText) }
             }
             // 第九版铁律：最终结果为空绝不清除已显示的文字（第八版声纹误判/定稿为空时
@@ -761,11 +750,10 @@ class VoiceRecognitionHandler(
             return
         }
         val ic = getInputConnection()
-        if (ic != null && cleanText.isEmpty() && lastPartialText.isEmpty()) {
-            // 没识别到任何字才清组合区；已有预览文字时保留定格，绝不删字（第九版）。
-            ic.setComposingText("", 1); ic.finishComposingText()
-        } else if (ic != null && cleanText.isEmpty() && lastPartialText.isNotEmpty()) {
-            ic.finishComposingText()
+        val isErrorText = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
+        if (ic != null && (cleanText.isEmpty() || isErrorText) && lastPartialText.isNotEmpty()) {
+            // 预览没进编辑框：定稿为空/出错时把已识别预览整句上屏，绝不丢字（第九版）。
+            commitFinal(ic, lastPartialText)
         }
         // 最终结果为空或引擎回了错误文字：明确提示，不静默吞掉。
         if (wasFinishing && cleanText.isEmpty() && lastPartialText.isEmpty()) {
@@ -775,11 +763,12 @@ class VoiceRecognitionHandler(
             }
             if (errorText != null) showVoiceNotice(errorText) else showEmptyRecognitionNotice()
         }
-        if (ic != null && cleanText.isNotEmpty() && !text.trimStart().startsWith("错误:") && !text.trimStart().startsWith("错误：")) {
-            // 终端里临时结果没写进去（见 handlePartialResult），整句按新文字上屏。
-            commitFinal(ic, cleanText, if (TerminalEditor.active) "" else lastPartialText)
+        if (ic != null && cleanText.isNotEmpty() && !isErrorText) {
+            // 整句定稿一次性上屏，读屏念本次全文一次。
+            commitFinal(ic, cleanText)
         }
         lastPartialText = ""
+        onStateChanged(getState().copy(voiceRecognizedText = ""))
 
         if (!wasFinishing) {
             // 用户尚未松手就收到 final：流式在线插件按句回调属正常行为，该句已上屏，
@@ -791,8 +780,9 @@ class VoiceRecognitionHandler(
         onVoiceComplete()
     }
     
-    // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
-    private fun commitFinal(ic: InputConnection, finalText: String, partial: String) {
+    // 整句定稿一次性上屏：预览从未进编辑框，无增量补写、无删改重写，
+    // 读屏收到完整新增念全文一次，不念删除、不只念后半。
+    private fun commitFinal(ic: InputConnection, finalText: String) {
         // 自学习语音纠错（第十一版修）：在真正上屏处记下语音文字。
         // 以前只在 receiveFinal 记，松手先提交预览/超时兜底时最终结果被抑制或不来，
         // 记录缺失，用户改字选词就不算纠错、学不进去。
@@ -800,29 +790,11 @@ class VoiceRecognitionHandler(
         com.kingzcheung.xime.stats.TypingStats.onCommit(finalText, isPaste = false,
             source = com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE)
         ic.finishComposingText()
-        if (partial.isNotEmpty() && finalText.startsWith(partial)) {
-            val remainder = finalText.substring(partial.length)
-            if (remainder.isNotEmpty()) {
-                ic.commitText(remainder, 1)
-            } else {
-                Log.d(TAG, "commitFinal: remainder empty, only finished composing")
-            }
-        } else {
-            // 最终结果与部分结果不一致：先核对光标前确实是已上屏的预览，核对上才删了重写；
-            // 核对不上（宿主没收组合区、光标被动过）绝不盲删——盲删会删掉编辑框原有文字。
-            // 宁可保留预览，也不误删（第九版）。
-            val before = if (partial.isNotEmpty())
-                ic.getTextBeforeCursor(partial.length, 0)?.toString() else null
-            if (partial.isEmpty() || before == partial) {
-                if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
-                ic.commitText(finalText, 1)
-            } else {
-                // 第十六版：核对不上也不能把定稿整句丢掉。用组合区替换预览上屏定稿，
-                // 不盲删编辑框原有文字，定稿（带标点）不丢。
-                ic.setComposingText(finalText, 1)
-                ic.finishComposingText()
-            }
-        }
+        ic.commitText(finalText, 1)
+        lastKnownHostCaret = (lastKnownHostCaret ?: voiceStartCursor)?.plus(finalText.length)
+        recentDictation = finalText
+        dictationCaret = lastKnownHostCaret
+        onVoiceFinalCommitted(finalText)
     }
     
     /** 隔空输入：清掉手机输入框里的预览，把这一句发到电脑。 */
@@ -836,9 +808,8 @@ class VoiceRecognitionHandler(
     }
 
     private fun clearRemotePreview() {
-        if (!remotePreview) return
+        // 预览只在候选区，手机编辑框里没有要清的组合区。
         remotePreview = false
-        getInputConnection()?.let { it.setComposingText("", 1); it.finishComposingText() }
     }
 
     // 引擎逐句返回时，只在下一句真正开始后插入一个分隔空格；句尾不留空格。
@@ -853,6 +824,9 @@ class VoiceRecognitionHandler(
         toolbarText.update(ic, toolbarSentencePrefix.orEmpty() + text)
         recentDictation = toolbarSentencePrefix.orEmpty() + text
         dictationCaret = toolbarText.writeEnd
+        lastKnownHostCaret = dictationCaret ?: lastKnownHostCaret
+        // 工具栏定稿同样整句一次上屏：延后联想播报防抢全文朗读。
+        onVoiceFinalCommitted(recentDictation)
     }
 
     /** 工具栏听写最近写进输入框的字和写完后的光标位置：宿主重启输入框后靠它们回到原处接着写。 */
@@ -868,9 +842,9 @@ class VoiceRecognitionHandler(
         if (!::speechRecognitionManager.isInitialized || inputSession == null || sessionAbandoned || finishing ||
             suppressDuplicateFinal || remoteSink != null || TerminalEditor.active) return false
         val ic = getInputConnection() ?: return false
-        // 按住说话的临时结果在组合区里：重启时框架把它定成了正文，要重新标回组合区，否则下一次临时结果会重复写一遍。
-        val composing = !toolbarSession && lastPartialText.isNotEmpty()
-        val tail = if (composing) lastPartialText else recentDictation.takeIf { it.isNotBlank() }?.takeLast(8).orEmpty()
+        // 预览只在候选区、不进编辑框：重启后只需把光标放回上一句定稿句尾（或说话开始处）。
+        val composing = false
+        val tail = recentDictation.takeIf { it.isNotBlank() }?.takeLast(8).orEmpty()
         val candidates = listOfNotNull(dictationCaret.takeIf { toolbarSession }) + hostCarets
         val at = ic.restoreDictationPosition(candidates, tail, composing) ?: return false
         if (composing) onComposingWritten()
@@ -960,19 +934,9 @@ class VoiceRecognitionHandler(
         if (cleanText == lastPartialText) return
         lastPartialText = cleanText
 
-        val ic = getInputConnection()
-        if (ic != null && remoteSink != null) {
-            // 隔空输入：只在手机输入框里预览（composing），说完发到电脑后清掉。
-            if (!TerminalEditor.active) { onComposingWritten(); ic.setComposingText(cleanText, 1); remotePreview = true }
-        } else if (ic != null) {
-            if (toolbarSession) {
-                updateToolbarText(ic, cleanText)
-            } else if (!TerminalEditor.active) {
-                // 终端收到组合区文字就直接发出去，之后每次改写都会再发一遍：临时结果只显示在键盘上。
-                onComposingWritten()
-                ic.setComposingText(cleanText, 1)
-            }
-        }
+        // 识别期预览只放候选区显示（voiceRecognizedText），不进编辑框、不朗读：
+        // 编辑框文本变化会让读屏零星念预览、定稿删改又念删除，互相打断。
+        // 松手整句定稿一次性上屏后读屏念全文一次（讯飞/天坦同款）。
         onStateChanged(getState().copy(voiceRecognizedText = cleanText))
     }
 

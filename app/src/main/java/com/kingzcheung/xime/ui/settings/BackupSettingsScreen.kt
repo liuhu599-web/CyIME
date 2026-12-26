@@ -71,7 +71,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
     var busyOp by remember { mutableStateOf<String?>(null) }
     val busy = busyOp != null
     var message by remember { mutableStateOf<String?>(null) }
-    var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingImport by remember { mutableStateOf<Pair<ByteArray, BackupManager.BackupPreview>?>(null) }
     var pendingKeyImport by remember { mutableStateOf<KeySettingsBackup.Plan?>(null) }
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
@@ -174,7 +174,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
             val result = withContext(Dispatchers.IO) { BackupManager.exportTo(context, uri, includePersonal, includeClipboardHistory) }
             busyOp = null
             message = result.fold(
-                onSuccess = { "备份已导出" + if (includePersonal) "(含个人词库与学习数据)" else "" },
+                onSuccess = { "备份已导出。" + it.summary() },
                 onFailure = { "导出失败：${it.message ?: "未知错误"}" }
             )
         }
@@ -224,19 +224,22 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
             val result = withContext(Dispatchers.IO) { BackupManager.readBackup(context, uri) }
             busyOp = null
             result.fold(
-                onSuccess = { pendingImport = it },
+                onSuccess = { bytes ->
+                    // 第38版恢复前预检：清单、条数、大小、校验先摆出来，校验不过不给确认。
+                    pendingImport = bytes to BackupManager.inspectBackup(bytes)
+                },
                 onFailure = { message = "无法导入：${it.message ?: "未知错误"}" }
             )
         }
     }
 
-    pendingImport?.let { bytes ->
+    pendingImport?.let { (bytes, preview) ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
             title = { Text("从备份恢复") },
-            text = { Text("备份里的设置和词库会覆盖现在的，剪贴板记录和打字统计会合并。") },
+            text = { Text("备份里的设置和词库会覆盖现在的，剪贴板记录和打字统计会合并。" + preview.summary()) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = preview.problems.isEmpty(), onClick = {
                     pendingImport = null
                     busyOp = "import"
                     message = null
@@ -244,7 +247,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
                         val result = withContext(Dispatchers.IO) { BackupManager.importBackup(context, bytes) }
                         busyOp = null
                         message = result.fold(
-                            onSuccess = { "恢复完成，设置已生效" },
+                            onSuccess = { "恢复完成，设置已生效。模型本体不在备份里，如还没下载请到模型页重新下载" },
                             onFailure = { "恢复失败：${it.message ?: "未知错误"}" }
                         )
                     }
@@ -288,7 +291,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
                     SettingsToggleItem(
                         icon = Icons.TwoTone.Person,
                         title = "包含词库和学习记录",
-                        subtitle = "自造词、词频和个人词库",
+                        subtitle = "自造词、词频、个人词库和语音自学习词库",
                         checked = includePersonal,
                         onCheckedChange = { includePersonal = it; BackupChoices.setIncludePersonal(context, it) }
                     )
@@ -300,7 +303,7 @@ fun BackupSettingsContent(onBack: () -> Unit, @Suppress("UNUSED_PARAMETER") onOp
                         onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) }
                     )
                     Text(
-                        text = "手机 ZIP 备份总会包含设置、主题、布局、打字统计和固定的剪贴板记录。不含插件、模型、图片和密码。",
+                        text = "完整备份包含设置、词库、学习记录（含语音自学习）和剪贴板历史，两个开关默认打开。不含插件、图片和密码；不含语音等模型本体，换机或重装后需到模型页重新下载。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
@@ -417,16 +420,16 @@ private fun BusyIcon(busy: Boolean, icon: @Composable () -> Unit) {
 internal object BackupChoices {
     const val KEY_INCLUDE_PERSONAL = "backup_include_personal"
     fun includePersonal(context: android.content.Context): Boolean =
-        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_PERSONAL, false)
+        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_PERSONAL, true)
     fun setIncludePersonal(context: android.content.Context, include: Boolean) {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit()
             .putBoolean(KEY_INCLUDE_PERSONAL, include).apply()
     }
 
-    /** 「包含剪贴板历史」，默认关（用户 11-11 转述）；固定和分组的记录不看它，总会备份。 */
+    /** 「包含剪贴板历史」第38版起默认开（完整备份口径）；固定和分组的记录不看它，总会备份，密码记录永不带。 */
     const val KEY_INCLUDE_CLIPBOARD_HISTORY = "backup_include_clipboard_history"
     fun includeClipboardHistory(context: android.content.Context): Boolean =
-        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_CLIPBOARD_HISTORY, false)
+        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(KEY_INCLUDE_CLIPBOARD_HISTORY, true)
     fun setIncludeClipboardHistory(context: android.content.Context, include: Boolean) {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit()
             .putBoolean(KEY_INCLUDE_CLIPBOARD_HISTORY, include).apply()

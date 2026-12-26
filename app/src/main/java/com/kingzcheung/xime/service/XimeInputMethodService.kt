@@ -1279,6 +1279,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         getState = { uiState.value },
         getInputConnection = { voiceTarget.connection() },
         onRecordingStopped = { restoreAfterVoiceFinish() },
+        onVoiceFinalCommitted = { text ->
+            // 定稿全文朗读期间延后联想第一播报：按约每字 160ms 估算，上限 12 秒。
+            val delayMs = (600L + text.length * 160L).coerceAtMost(12_000L)
+            uiState.value = uiState.value.copy(
+                voiceAssociationAnnounceAfterMs = System.currentTimeMillis() + delayMs)
+        },
         onVoiceComplete = {
             val action = pendingVoiceAction
             pendingVoiceAction = null
@@ -4084,6 +4090,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     schemePreparing = state.schemePreparing,
                                     voiceRecognitionState = state.voiceRecognitionState,
                                     voiceRecognizedText = state.voiceRecognizedText,
+                                    voiceAssociationAnnounceAfterMs = state.voiceAssociationAnnounceAfterMs,
                                     isSttEnabled = state.isSttEnabled,
                                     toolbarButtons = state.toolbarButtons,
                                     menuButtons = state.menuButtons,

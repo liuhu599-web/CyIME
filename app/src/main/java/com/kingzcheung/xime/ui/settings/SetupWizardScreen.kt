@@ -14,6 +14,9 @@ import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -197,7 +200,11 @@ fun SetupWizardScreen(
             val schemas = withContext(Dispatchers.IO) {
                 // 准备没过时会一直自动重试；把原因摆出来，不再只有一根进度条转十几分钟看不出卡在哪（GitHub #36）。
                 RimeConfigHelper.prepareAutomatically(context) { message ->
-                    preparationDetail = message.takeIf { "重试" in it }
+                    // 第38版：失败原因常驻。原来只认带「重试」的消息，读不出安装包的
+                    // 「X 秒后再试一次」被过滤掉，向导上什么原因都看不到；下一轮
+                    // 「正在准备」也不许把已显示的失败原因清掉。
+                    if ("重试" in message || "再试" in message || "已停止" in message || "失败" in message)
+                        preparationDetail = message
                 }
                 // 用方案文件里的名字（小鹤双拼等），和「语言与方案」页一致；读不到才退回内置名或 ID。
                 val names = SchemaManager.discoverSchemas(context).associate { it.schemaId to it.name }
@@ -206,9 +213,10 @@ fun SetupWizardScreen(
                     ChineseSchemas.displayName(id, names[id] ?: id)
                 }
             }
-            preparationDetail = null
+            val stopped = preparationDetail?.takeIf { "已停止" in it }
+            if (stopped == null) preparationDetail = null
             status = status.copy(preparing = false, schemas = schemas,
-                error = if (schemas.isEmpty()) "请至少启用一个输入方案" else null)
+                error = stopped ?: if (schemas.isEmpty()) "请至少启用一个输入方案" else null)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e("SetupWizard", "Automatic preparation failed", e)
@@ -231,7 +239,10 @@ fun SetupWizardScreen(
         view.keepScreenOn = visible && status.preparing
         onDispose { view.keepScreenOn = false }
     }
-    val lastChange = maxOf(progress.lastChangeAt, preparingSince)
+    // 第38版：失败重试会不断刷新进度时间，超时卡片永远出不来；有失败原因时
+    // 按开始准备的时间算超时，180 秒卡片和导出日志入口不被重试刷新掉。
+    val lastChange = if (preparationDetail != null) preparingSince
+        else maxOf(progress.lastChangeAt, preparingSince)
     val quiet = status.preparing && now - lastChange >= PREPARATION_STALL_MS
     LaunchedEffect(quiet, lastChange) {
         if (!quiet) { stall = null; return@LaunchedEffect }
@@ -331,13 +342,18 @@ internal fun SetupWizardContent(
                         }
                         status.detail?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                         }
                         stall?.let { PreparationStallNotice(it, onExportLog, onRestart) }
                     }
                     status.error != null -> {
-                        Text(status.error, color = MaterialTheme.colorScheme.error)
-                        OutlinedButton(onClick = onRetry) { Text("重试准备") }
+                        Text(status.error, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onRetry) { Text("重试准备") }
+                            OutlinedButton(onClick = onExportLog) { Text("导出日志") }
+                        }
                     }
                     else -> Text(status.schemas.joinToString(" · "))
                 }
