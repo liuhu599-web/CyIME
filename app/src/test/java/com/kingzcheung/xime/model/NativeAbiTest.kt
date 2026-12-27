@@ -13,10 +13,10 @@ class NativeAbiTest {
         assertEquals("x86", NativeAbi.of("i686"))
     }
 
-    @Test fun ocrEngineIsOneVerifiedLibraryForThisAbi() {
-        val version = BuiltinModelCatalog.models.first { it.id == BuiltinModelCatalog.OCR_ENGINE }.resolvedVersion()!!
-        assert(version.archiveUrl!!.endsWith("-${NativeAbi.current}.tar.bz2"))
-        assertEquals(listOf("libopencv_java4.so"), version.files.map { it.name })
-        assert(version.files.single().sha256.length == 64 && version.sha256.length == 64)
+    @Test fun ocrEngineIsGoneFromTheCatalog() {
+        // 拍照识字已全删：模型目录里不再有 OCR 模型/引擎条目（常量留着认旧下载）。
+        assert(BuiltinModelCatalog.models.none {
+            it.id == BuiltinModelCatalog.OCR_ENGINE || it.id == BuiltinModelCatalog.OCR_MODEL
+        })
     }
 }

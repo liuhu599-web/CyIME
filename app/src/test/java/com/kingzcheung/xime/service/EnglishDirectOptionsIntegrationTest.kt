@@ -48,8 +48,10 @@ class EnglishDirectOptionsIntegrationTest {
         EnglishPhrases.setEnabled(app, false)
         assertTrue(manager.getDirectWordSuggestions("i", true).isEmpty())
         assertEquals("The", manager.getDirectWordSuggestions("Teh", true).first())
+        // 第二十七版英文补全强制关：旧开关写成开也不出补全（拼写纠正/短语/i 改 I 照各自开关）。
         SettingsPreferences.setDirectWordCompletionEnabled(app, true)
-        assertTrue("hello" in manager.getDirectWordSuggestions("hel", true, 20))
+        assertFalse(SettingsPreferences.isDirectWordCompletionEnabled(app))
+        assertFalse("hello" in manager.getDirectWordSuggestions("hel", true, 20))
         assertFalse("the" in AssociationService.getEnglishKeyboardWords(app, "teh", 10, englishOptions = false))
         val malay = PredictionManager(app, this, {}, completionLanguage = { InputLanguage.MALAY })
         assertFalse("the" in malay.getDirectWordSuggestions("teh", true))

@@ -26,11 +26,14 @@ class PickAndSpaceEditorTest {
         return System.nanoTime()
     }
 
-    @Test fun chooseThankAfterThaThenAddManualSpaceAndSeeYou() = runBlocking<Unit> {
+    @Test fun englishCompletionAndNextWordsStayOff() = runBlocking<Unit> {
+        // 英文单词补全与「英文下一词」已删、旧值强制关：打 tha 不再出 thank 联想，
+        // 手打空格照旧只是空格，不接下一词。
         val app = ApplicationProvider.getApplicationContext<Application>()
         SettingsPreferences.getPrefsPublic(app).edit()
             .putBoolean(EnglishNextWords.PREF_KEY, true)
             .putBoolean(EnglishAutoSpace.PREF_KEY, false).commit()
+        assertFalse(EnglishNextWords.isEnabled(app))
         val editor = EditText(app)
         editor.setText("I ")
         editor.setSelection(2)
@@ -45,23 +48,10 @@ class PickAndSpaceEditorTest {
             })
             state = state.copy(associationCandidates = manager.getEnglishAssociations(state.pendingEnglishText, 20))
         }
-
-        val index = (0..state.associationCandidates.size).first { associationWordAt(state, it) == "thank" }
-        val selection = SelectedEnglishCompletion()
-        val caret = SelectedEnglishCompletion.caret(connection)
-        assertEquals(5, caret)
-        assertTrue(commitAssociationSelection(state, index, { false }, connection::commitEnglishCompletion))
-        selection.arm("tha", "thank", 10L, caret, false)
-        assertEquals("I thank", editor.text.toString())
-
-        val pick = requireNotNull(selection.take("space", false))
+        assertTrue(state.associationCandidates.toString(),
+            state.associationCandidates.none { it == "thank" })
         assertTrue(connection.commitText(" ", 1))
-        assertTrue(selection.onSpaceCommitted(pick))
-        assertTrue(selection.isCurrent(pick))
-        assertTrue(pick.matchesSpace(10L, SelectedEnglishCompletion.caret(connection),
-            connection.getTextBeforeCursor(6, 0).toString()))
-        assertEquals("I thank ", editor.text.toString())
-        assertEquals("you", EnglishNextWords.predict(app, pick.word).first())
-        assertNull(selection.take("space", false))
+        assertEquals("I tha ", editor.text.toString())
     }
+
 }

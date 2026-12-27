@@ -93,7 +93,28 @@ class KeyGesturePagesRenderTest {
         shot("key-gesture-page-t9")
     }
 
-    /** 12-18：正在用内置 17 键时，合并键那一页拿 17 键自己的键举例，不列它做不到的「左右滑选字母」。 */
+    /** 17 键已迁移：合并键那一页拿 14 键举例（qw 合并键），左右滑选字母照列。 */
+    @Test fun mergedKeyPageShowsFourteenKeyExample() {
+        KeysConfigHelper.loadConfig(rule.activity)
+        AppFonts.initialize(rule.activity)
+        KeyboardInputPreferences().save(rule.activity)
+        SettingsPreferences.setCurrentSchema(rule.activity, "pinyin_17jian")
+        rule.setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { KeyGestureSettingsSections() }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("gesture-keyboard:MERGED").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf("qw", "1", "+"), texts("corner-mode-plan-merged:SWIPE").take(3))
+        rule.onNodeWithTag("key-gesture-merged:CORNER").assertExists()
+        rule.onNodeWithTag("key-gesture-merged:KEY_LETTERS").assertExists()
+        shot("key-gesture-page-merged")
+    }
+
     @Test fun seventeenKeyPageShowsItsOwnKeyAndHidesLetterSlide() {
         KeysConfigHelper.loadConfig(rule.activity)
         AppFonts.initialize(rule.activity)

@@ -246,14 +246,18 @@ class KeyboardResizeGeometryTest {
         }
     }
 
-    @Test fun qwertyPunctuationFitsUnderXAndMatchesLanguageKey() {
+    @Test fun qwertyBottomRowFollowsTiantianWeights() {
+        // 照天坦底行：符2/123 2/逗号1.5/空格4/句号1.5/中英2/回车2，总15（space 字段含两个标点槽）。
         val row = QwertyBottomRowWeights.Standard
         val old = QwertyBottomRowWeights.Legacy
-        assertEquals(row.punctuation, row.language, 0f)
-        assertTrue((2 * row.mode + row.punctuation) / row.total <= (1.4f + 2f) / 9.8f)
+        assertEquals(2f, row.mode, 0f)
+        assertEquals(1.5f, row.punctuation, 0f)
+        assertEquals(2f, row.language, 0f)
+        assertEquals(2f, row.enter, 0f)
+        assertEquals(15f, row.total, 0f)
         assertTrue(row.mode / row.total > old.mode / old.total)
         assertEquals(1f / 10f, row.punctuation / row.total, 0.00001f)
-        assertEquals(1f / 10f, row.language / row.total, 0.00001f)
+        assertEquals(2f / 15f, row.language / row.total, 0.00001f)
     }
 
     private val bounds = ResizeRect(0f, 0f, 1000f, 800f)

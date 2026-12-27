@@ -54,21 +54,14 @@ class SetupMoreTest {
         assertEquals(true, now.cancelButton)
     }
 
-    /** 12-13 起键上滑动按键盘选：开滑行只改英文键盘、中文字母键盘；12-18 起输入角标和滑行能同时开，开滑行不去掉角标。 */
-    @Test fun glideOnlyChangesItsKeyboards() {
-        val glide = now.copy(glide = GlideChoice.BOTH)
-        assertEquals(listOf("滑行输入已设为「中英文滑行」，开了滑行的键盘角标临时只长按输入。"), SetupMore.changes(now, glide))
+    /** 读屏版滑行已封死：引导页已删，滑行题选什么都不再给任何键盘加 GLIDE，角标照常。 */
+    @Test fun glideChoiceNoLongerChangesKeyboards() {
         val after = SetupMore.slidesAfter(KeySlides(), GlideChoice.BOTH)
-        assertEquals(setOf(KeySlide.CORNER, KeySlide.GLIDE), after.chineseLetters)
-        assertEquals(setOf(KeySlide.CORNER, KeySlide.GLIDE), after.otherLetters)
-        assertEquals(KeySlides().t9, after.t9)
-        assertEquals(KeySlides().merged, after.merged)
-        // 九键、合并键上下滑空着、照角标方式输入：角标方式照常问。
-        assertTrue(MoreQuestion.CORNER in SetupMore.shown(SetupMoreFacts(now), glide))
-        // 关掉滑行：只拿掉滑行，输入角标留着。
-        val back = SetupMore.slidesAfter(after, GlideChoice.OFF)
-        assertEquals(setOf(KeySlide.CORNER), back.chineseLetters)
-        assertEquals(setOf(KeySlide.CORNER), back.otherLetters)
+        assertEquals(KeySlides(), after)
+        assertEquals(setOf(KeySlide.CORNER), after.chineseLetters)
+        assertEquals(setOf(KeySlide.CORNER), after.otherLetters)
+        // 滑行选了也不占上下滑，角标方式照常问。
+        assertTrue(MoreQuestion.CORNER in SetupMore.shown(SetupMoreFacts(now), now.copy(glide = GlideChoice.BOTH)))
     }
 
     @Test fun reverseAndCancelButtonAreListed() {
@@ -101,10 +94,10 @@ class SetupMoreTest {
         // 四个键盘的输入角标都关着：不问。
         val off = KeySlides(emptySet(), setOf(KeySlide.KEY_LETTERS), emptySet(), emptySet())
         assertTrue(MoreQuestion.CORNER !in SetupMore.shown(SetupMoreFacts(now, keySlides = off), now))
-        // 只有中文字母键盘上下滑空着，这页又给它开了中文滑行：不再有键盘用角标方式。
+        // 只有中文字母键盘上下滑空着：问。滑行已封死，选滑行也不占上下滑，照样问。
         val onlyChinese = taken.copy(chineseLetters = setOf(C))
         assertTrue(MoreQuestion.CORNER in SetupMore.shown(SetupMoreFacts(now, keySlides = onlyChinese), now))
-        assertTrue(MoreQuestion.CORNER !in SetupMore.shown(SetupMoreFacts(now, keySlides = onlyChinese),
+        assertTrue(MoreQuestion.CORNER in SetupMore.shown(SetupMoreFacts(now, keySlides = onlyChinese),
             now.copy(glide = GlideChoice.BOTH)))
         assertTrue(MoreQuestion.CORNER in SetupMore.shown(SetupMoreFacts(now), now))
     }

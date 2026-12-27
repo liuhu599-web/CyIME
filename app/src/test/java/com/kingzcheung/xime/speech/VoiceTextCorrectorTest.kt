@@ -48,6 +48,13 @@ class VoiceTextCorrectorTest {
         ShadowLog.clear()
         context.getSharedPreferences(VoiceTextCorrectionApi.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences(BackupManager.PREFS_NAME_SETTINGS, Context.MODE_PRIVATE).edit().clear().commit()
+        SettingsPreferences.setNetworkEnabled(context, false)
+    }
+
+    /** 明文直写配置：save() 要走 AndroidKeyStore 加密，Robolectric 没有密钥库；无 enc: 前缀按明文读。 */
+    private fun savePlain(baseUrl: String, apiKey: String, model: String) {
+        context.getSharedPreferences(VoiceTextCorrectionApi.PREFS, Context.MODE_PRIVATE).edit()
+            .putString("base_url", baseUrl).putString("api_key", apiKey).putString("model", model).commit()
     }
 
     @Test
@@ -195,15 +202,17 @@ class VoiceTextCorrectorTest {
         assertEquals(0, networkHits.get())
 
         // 2. Offline APK (#19) hard-blocks both createCorrector and HttpVoiceTextCorrector
-        VoiceTextCorrectionApi.save(
-            context,
-            VoiceTextCorrectionApi.Config("https://api.openai.com/v1", "sk-valid-key", "gpt-4o-mini"),
-        )
+        savePlain("https://api.openai.com/v1", "sk-valid-key", "gpt-4o-mini")
         SettingsPreferences.setSttUseLocal(context, true)
         SettingsPreferences.setSttOnlineCorrection(context, true)
         assertFalse(VoiceTextCorrectionApi.isSupported(offlineBuild = true))
         assertFalse(VoiceTextCorrectionApi.isConfigured(context, offlineBuild = true))
         assertNull(VoiceTextCorrectionApi.createCorrector(context, baseClient = client, offlineBuild = true))
+        // 在线校正已强制关（第二十三版）：联网开关打开、旧开关存成开，也建不出校正器，识别文字不发网上。
+        SettingsPreferences.setNetworkEnabled(context, true)
+        assertFalse(SettingsPreferences.isSttOnlineCorrection(context))
+        assertNull(VoiceTextCorrectionApi.createCorrector(context, baseClient = client, offlineBuild = false))
+        SettingsPreferences.setNetworkEnabled(context, false)
 
         val offlineCorrector = HttpVoiceTextCorrector(
             endpointUrl = "https://api.openai.com/v1",
@@ -259,19 +268,16 @@ class VoiceTextCorrectorTest {
             })
             .build()
 
-        VoiceTextCorrectionApi.save(
-            context,
-            VoiceTextCorrectionApi.Config("https://api.openai.com/v1", secretKey, "gpt-4o-mini"),
-        )
+        savePlain("https://api.openai.com/v1", secretKey, "gpt-4o-mini")
         SettingsPreferences.setSttOnlineCorrection(context, true)
+        // 联网关着时检测直接拒绝；打开后也只探接口，校正器因强制关建不出来，正文不会发出去。
+        assertEquals("联网开关关着，先打开联网开关再检测",
+            VoiceTextCorrectionApi.test(context, baseClient = failingClient, offlineBuild = false))
+        SettingsPreferences.setNetworkEnabled(context, true)
+        assertNull(VoiceTextCorrectionApi.createCorrector(context, baseClient = failingClient, offlineBuild = false))
 
         FileLogger.init(context)
         FileLogger.setVerboseLoggingEnabled(true)
-
-        val corrector = VoiceTextCorrectionApi.createCorrector(context, baseClient = failingClient, offlineBuild = false)!!
-        val latch = CountDownLatch(1)
-        corrector.request(secretTranscript, InputLanguage.CHINESE) { latch.countDown() }
-        assertTrue(latch.await(2, TimeUnit.SECONDS))
 
         val probeStatus = VoiceTextCorrectionApi.test(context, baseClient = failingClient, offlineBuild = false)
         FileLogger.flushNow()

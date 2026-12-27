@@ -36,14 +36,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** 11-30 他定：编辑面板长按段尾打 Tab、长按段首打 Shift+Tab，键上有一眼看懂的动画；点按照旧是段尾、段首。 */
+/** 编辑面板照天坦：长按结尾打 Tab、长按开头打 Shift+Tab，键上有一眼看懂的动画；点按直接到全文首尾。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w440dp-h760dp-hdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EditorTabKeyTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun tappingParagraphEdgesAgainReachesTheDocumentEdges() {
+    @Test fun tappingDocEdgesReachesTheDocumentEdges() {
         val editor = EditText(rule.activity).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -67,12 +67,10 @@ class EditorTabKeyTest {
                 editor.requestFocus()
                 editor.setText(text)
             }
+            // 照天坦编辑面板：第二行是开头/结尾，点一下直接到全文首尾（不再先到段首段尾）。
             for (toEnd in listOf(false, true)) {
                 rule.runOnIdle { editor.setSelection(150) }
-                val key = rule.onNodeWithContentDescription(if (toEnd) "段尾" else "段首")
-                assertTrue(key.fetchSemanticsNode().config[SemanticsActions.OnClick].label.orEmpty().contains("全文"))
-                key.performTouchInput { click() }
-                rule.runOnIdle { assertEquals(if (toEnd) text.lastIndexOf('\n') else 3, editor.selectionStart) }
+                val key = rule.onNodeWithContentDescription(if (toEnd) "结尾" else "开头")
                 key.performTouchInput { click() }
                 rule.runOnIdle {
                     assertEquals(if (toEnd) text.length else 0, editor.selectionStart)
@@ -92,7 +90,7 @@ class EditorTabKeyTest {
         } finally { ToolPanelEditTextHolder.editText = null }
     }
 
-    @Test fun holdingParagraphEndTypesTabWithVisibleFeedbackAndTapStillMoves() {
+    @Test fun holdingDocEndTypesTabWithVisibleFeedbackAndTapStillMoves() {
         val editor = EditText(rule.activity).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -119,7 +117,7 @@ class EditorTabKeyTest {
             }
             rule.onNodeWithTag("editor-tab-feedback", useUnmergedTree = true).assertDoesNotExist()
             rule.mainClock.autoAdvance = false
-            rule.onNodeWithContentDescription("段尾").performTouchInput { longClick() }
+            rule.onNodeWithContentDescription("结尾").performTouchInput { longClick() }
             rule.mainClock.advanceTimeBy(100)
             // 动画在手指还按着、刚打出 Tab 时就出来：→| 和「Tab」。
             rule.onNodeWithTag("editor-tab-feedback", useUnmergedTree = true).assertExists()
@@ -131,14 +129,14 @@ class EditorTabKeyTest {
                 assertEquals(listOf("tab"), actions)
                 assertEquals("a\tb", editor.text.toString())
             }
-            rule.onNodeWithContentDescription("段尾").performTouchInput { click() }
-            rule.runOnIdle { assertEquals(listOf("tab", "end"), actions) }
-            rule.onNodeWithContentDescription("段首").performTouchInput { longClick() }
-            rule.runOnIdle { assertEquals(listOf("tab", "end", "shift_tab"), actions) }
+            rule.onNodeWithContentDescription("结尾").performTouchInput { click() }
+            rule.runOnIdle { assertEquals(listOf("tab", "doc_end"), actions) }
+            rule.onNodeWithContentDescription("开头").performTouchInput { longClick() }
+            rule.runOnIdle { assertEquals(listOf("tab", "doc_end", "shift_tab"), actions) }
         } finally { ToolPanelEditTextHolder.editText = null }
     }
 
-    @Test fun selectionModeKeepsParagraphKeysAsSelection() {
+    @Test fun selectionModeKeepsDocEdgeKeysAsSelection() {
         val actions = mutableListOf<String>()
         rule.setContent {
             EditKeyboardLayout(onAction = { actions.add(it) }, onBack = {},
@@ -146,10 +144,10 @@ class EditorTabKeyTest {
                 modifier = Modifier.fillMaxWidth().height(240.dp))
         }
         rule.onNodeWithContentDescription("选择").performTouchInput { click() }
-        rule.onNodeWithContentDescription("段尾").performTouchInput { longClick() }
+        rule.onNodeWithContentDescription("结尾").performTouchInput { longClick() }
         rule.runOnIdle {
             assertFalse(actions.toString(), "tab" in actions)
-            assertTrue(actions.toString(), "select_paragraph_end" in actions)
+            assertTrue(actions.toString(), "select_doc_end" in actions)
         }
     }
 

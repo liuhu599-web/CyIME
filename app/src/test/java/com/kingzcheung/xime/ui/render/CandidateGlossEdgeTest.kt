@@ -43,40 +43,23 @@ class CandidateGlossEdgeTest {
     private val notes = listOf("backyard", "candidate", "reinforcement and support", "")
     private val visuals = CandidateBarVisuals(Color(0xff292a30), Color.White, Color.Gray)
 
-    @Test fun rightmostWordCanBeTappedBeforeItsWholeGlossFits() {
+    /** 候选注释整组已删（第二十七版强制隐藏）：旧存值 SHOW 也不显示释义，候选照常点、右键照常展开。 */
+    @Test fun storedCommentShowStillHidesGloss() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         SettingsPreferences.setCandidateCommentMode(app, CandidateCommentMode.SHOW)
+        assertEquals(CandidateCommentMode.HIDE, SettingsPreferences.candidateCommentMode(app))
         var picked = -1
         var expanded = false
         rule.setContent { MaterialTheme {
-            Column(Modifier.testTag("comparison").width(346.dp).background(visuals.backgroundColor)) {
-                for (gloss in listOf(false, true)) {
-                    Text(if (gloss) "修复后" else "原先的整项隐藏规则", color = Color.LightGray,
-                        fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
-                    CandidateBar(state = CandidateBarState.ChineseCandidates(words, notes, inputText = "houyuan"),
-                        callbacks = CandidateBarCallbacks(onCandidateSelect = { picked = it }, onShowMoreCandidates = { expanded = true }),
-                        visuals = visuals, showPreeditPreview = false, commentsAreGlosses = gloss,
-                        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("row-$gloss"))
-                }
-            }
+            CandidateBar(state = CandidateBarState.ChineseCandidates(words, notes, inputText = "houyuan"),
+                callbacks = CandidateBarCallbacks(onCandidateSelect = { picked = it }, onShowMoreCandidates = { expanded = true }),
+                visuals = visuals, showPreeditPreview = false, commentsAreGlosses = true,
+                modifier = Modifier.width(346.dp).height(44.dp).testTag("row"))
         } }
-        fun inRow(gloss: Boolean, tag: String) = rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("row-$gloss")))
-        saveComparison()
-        // 右边放不下的候选照常显示、被栏边裁掉，不再整项藏起来（用户 11-11）。
-        inRow(false, "bar-candidate:2").assertExists()
-        val word = inRow(true, "bar-candidate:2")
-        word.assertIsDisplayed()
-        val edge = inRow(true, "candidate-fixed-strip").fetchSemanticsNode().boundsInWindow.right
-        val label = rule.onNode(hasText("后援") and hasAnyAncestor(hasTestTag("row-true")), useUnmergedTree = true)
-        assertTrue(label.fetchSemanticsNode().boundsInWindow.right <= edge)
-        word.performTouchInput { click(center) }
+        rule.onNodeWithText(notes[2], useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("bar-candidate:2", useUnmergedTree = true).assertExists().performClick()
         rule.runOnIdle { assertEquals(2, picked) }
-        inRow(true, "candidate-scroll-row").performScrollToIndex(2)
-        rule.waitForIdle()
-        val note = rule.onNode(hasText(notes[2]) and hasAnyAncestor(hasTestTag("row-true")), useUnmergedTree = true)
-        val bounds = note.fetchSemanticsNode().boundsInWindow
-        assertTrue("Full gloss fits after scrolling", bounds.width >= note.fetchSemanticsNode().size.width - 1)
-        inRow(true, "candidate-expansion").performClick()
+        rule.onNodeWithTag("candidate-expansion").performClick()
         rule.runOnIdle { assertTrue(expanded) }
     }
 

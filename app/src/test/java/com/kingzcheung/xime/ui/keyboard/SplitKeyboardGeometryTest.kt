@@ -112,11 +112,13 @@ class SplitKeyboardGeometryTest {
     }
 
     @Test fun bottomRowSplitsInsideTheSpaceKey() {
+        // 照天坦底行（符2/123 2/逗号1.5/空格4/句号1.5/中英2/回车2，总15）：中缝切在空格里，
+        // 左半边固定区 2+2+1.5 加左半空格 2 正好是总宽一半 7.5，右半空格 3.5（space 字段 5.5 含两个标点槽）。
         val (left, right) = SplitKeyboardGeometry.spaceSplit(QwertyBottomRowWeights.Standard)
-        assertEquals(1.6f, left, 0.0001f)
-        assertEquals(2.3f, right, 0.0001f)
+        assertEquals(2f, left, 0.0001f)
+        assertEquals(3.5f, right, 0.0001f)
         val b = QwertyBottomRowWeights.Standard
-        assertEquals(5f, b.mode * 2 + b.punctuation + left, 0.0001f)
+        assertEquals(b.total / 2, b.mode * 2 + b.punctuation + left, 0.0001f)
     }
 
     @Test fun automaticGapRestoresTheCalibratedPitchWithinLimits() {

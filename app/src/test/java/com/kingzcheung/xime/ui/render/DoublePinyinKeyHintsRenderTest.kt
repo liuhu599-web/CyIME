@@ -158,7 +158,7 @@ class DoublePinyinKeyHintsRenderTest {
         }
         File(out!!).mkdirs()
         fun shown(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        for (id in listOf("double_pinyin_flypy", "double_pinyin_microsoft")) {
+        for (id in listOf("double_pinyin_flypy")) // 双拼只留小鹤，微软双拼已删 {
             KeysConfigHelper.setActiveKeyboardSchema(id)
             for ((w, h) in listOf(360 to 240, 800 to 300)) for ((themeId, isDark) in listOf("soft_blue" to false,
                 "soft_blue" to true, "pure_black" to true)) for (g in listOf(false, true)) for (on in listOf(false, true)) {

@@ -97,10 +97,11 @@ class VoiceTargetTest {
         focused = "bar"
         start(toolbar = false)
         onPartial("你好")
+        // 预览只在候选区、不进编辑框（第三十九版）；松手整句一次上屏。
+        verify(barConnection, never()).setComposingText(any(), anyInt())
         handler.finishRecognition()
         onResult("你好世界")
-        verify(barConnection).setComposingText(eq("你好"), anyInt())
-        verify(barConnection).commitText(eq("世界"), anyInt())
+        verify(barConnection).commitText(eq("你好世界"), anyInt())
         verify(hostConnection, never()).setComposingText(any(), anyInt())
         verify(hostConnection, never()).commitText(any(), anyInt())
         assertEquals(0, hostComposingMarks)
@@ -123,7 +124,8 @@ class VoiceTargetTest {
         onPartial("你好")
         handler.commitPendingOnRelease()
         assertEquals(listOf("你好"), sent)
-        assertEquals(1, hostComposingMarks)
+        // 预览不进编辑框、不标组合区；松手才把整句发到电脑。
+        assertEquals(0, hostComposingMarks)
         verify(barConnection, never()).setComposingText(any(), anyInt())
     }
 
@@ -141,20 +143,21 @@ class VoiceTargetTest {
     }
 
     @Test fun `工具栏听写中点了翻译栏：说过的留在应用输入框，之后的字进翻译栏`() {
-        // 没连电脑：说的字直接上屏到应用输入框（连着电脑时预览、发到电脑，见上一条）。
+        // 没连电脑：定稿整句上屏到应用输入框（预览只在候选区，不逐字进框）。
         remoteConnected = false
         focused = null
         start(toolbar = true)
         onPartial("今天")
+        verify(hostConnection, never()).commitText(any(), anyInt())
+        onResult("今天")
         verify(hostConnection).commitText(eq("今天"), anyInt())
         focused = "bar"
         handler.retarget { target.follow() }
         assertSame("bar", target.editor)
-        onPartial("今天天气")
-        onResult("今天天气不错")
-        verify(barConnection).commitText(eq("天气"), anyInt())
-        verify(barConnection).commitText(eq("不错"), anyInt())
-        verify(hostConnection, never()).commitText(eq("天气"), anyInt())
+        onPartial("天气不错")
+        onResult("天气不错")
+        verify(barConnection).commitText(eq("天气不错"), anyInt())
+        verify(hostConnection, never()).commitText(eq("天气不错"), anyInt())
         verify(hostConnection, never()).deleteSurroundingText(anyInt(), anyInt())
     }
 

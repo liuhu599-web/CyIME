@@ -59,41 +59,24 @@ class InputGesturePresetsTest {
         }
     }
 
-    @Test fun `space hold and keyboard swipe cursor no longer switch each other off`() {
-        // 原「滑动移动光标：长按空格」= 长按空格三选一的「移动光标」。
-        assertEquals(SpaceHoldAction.CURSOR, CursorChoices.spaceHold(base))
+    @Test fun `space hold is fixed voice and old cursor choices do not come back`() {
+        // 第二十七版长按空格固定语音：旧存值「长按空格移光标」、键盘选了移动光标，都不恢复长按移光标。
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, CursorChoices.spaceHold(base))
         assertFalse(CursorChoices.keyboardSwipe(base))
-        // 12-13：键盘滑动移光标是每个键盘「键上滑动」的一项；某个键盘选了它，长按空格照样移光标（记在 spaceHold）。
         val t9Cursor = base.withKeySlide(SlideKeyboard.T9, KeySlide.CURSOR)
         assertTrue(CursorChoices.keyboardSwipe(t9Cursor))
-        assertEquals(CursorGestureMode.KEYBOARD, t9Cursor.cursorGesture)
-        assertEquals(SpaceHoldAction.CURSOR, CursorChoices.spaceHold(t9Cursor))
-        assertEquals(SpaceHoldAction.CURSOR, t9Cursor.effectiveSpaceHold)
-        assertEquals(SpaceHoldAction.CURSOR, t9Cursor.forSlideKeyboard(SlideKeyboard.T9).effectiveSpaceHold)
-        // 长按空格换成语音：不碰九键的选择。
-        val voice = CursorChoices.withSpaceHold(t9Cursor, SpaceHoldAction.VOICE_TOGGLE)
-        assertEquals(SpaceHoldAction.VOICE_TOGGLE, CursorChoices.spaceHold(voice))
-        assertEquals(SpaceHoldAction.VOICE_TOGGLE, voice.forSlideKeyboard(SlideKeyboard.T9).effectiveSpaceHold)
-        assertTrue(KeySlide.CURSOR in voice.keySlides.t9)
-        // 从「移动光标」换成连续空格：不再顺带打开整个键盘移光标（那会占掉所有键盘的滑动）。
-        val repeat = CursorChoices.withSpaceHold(base, SpaceHoldAction.REPEAT)
-        assertEquals(SpaceHoldAction.REPEAT, CursorChoices.spaceHold(repeat))
-        assertEquals(CursorGestureMode.NONE, repeat.cursorGesture)
-        // 总开关：开 = 每个键盘都加上移动光标，角标照旧；开着总开关再把长按空格改回「移动光标」，每个键盘上长按空格都生效而非卡在连续空格。
-        val all = CursorChoices.withKeyboardSwipe(repeat, true)
-        assertTrue(SlideKeyboard.entries.all { all.keySlides[it] == setOf(KeySlide.CORNER, KeySlide.CURSOR) })
-        val backToCursor = CursorChoices.withSpaceHold(all, SpaceHoldAction.CURSOR)
-        assertEquals(SpaceHoldAction.CURSOR, CursorChoices.spaceHold(backToCursor))
-        for (kb in SlideKeyboard.entries + null) {
-            assertEquals("kb=$kb", SpaceHoldAction.CURSOR, backToCursor.forSlideKeyboard(kb).effectiveSpaceHold)
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, CursorChoices.spaceHold(t9Cursor))
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, t9Cursor.effectiveSpaceHold)
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, t9Cursor.forSlideKeyboard(SlideKeyboard.T9).effectiveSpaceHold)
+        // 旧选择写成移动光标/连续空格：读出来仍是语音，也不顺带改键盘滑动选择。
+        for (action in SpaceHoldAction.entries) {
+            val written = CursorChoices.withSpaceHold(t9Cursor, action)
+            assertEquals(action.name, SpaceHoldAction.VOICE_TOGGLE, CursorChoices.spaceHold(written))
+            assertTrue(action.name, KeySlide.CURSOR in written.keySlides.t9)
         }
-        val none = CursorChoices.withKeyboardSwipe(all, false)
-        assertEquals(KeySlides().set(SlideKeyboard.MERGED, setOf(KeySlide.CORNER)), none.keySlides)
-        assertEquals(SpaceHoldAction.REPEAT, CursorChoices.spaceHold(none))
         assertNull(CursorChoices.keyboardSwipeLock(base.copy(glideTyping = true)))
     }
 
-    /** 合成一个选择的几对不再产生锁；剩下的锁照旧。 */
     @Test fun `merged pairs no longer lock each other, the remaining locks still do`() {
         val everything = base.copy(symbolInputMode = SymbolInputMode.LONG_PRESS, letterLongPressMenu = true,
             doublePinyinKeyHints = true, uppercaseKeyLabels = true, chineseUppercaseKeyLabels = true)

@@ -18,6 +18,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.FrostedGlassPreferences
 import com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent
 import com.kingzcheung.xime.ui.settings.SettingsSearchFocus
+import com.kingzcheung.xime.ui.settings.SettingsRoutes
+import com.kingzcheung.xime.ui.settings.SettingsSearchEntry
 import com.kingzcheung.xime.ui.settings.SettingsSearchIndex
 import com.kingzcheung.xime.ui.settings.ThemeSettingsContent
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -46,9 +48,11 @@ class SettingsSearchJumpRenderTest {
         Triple("pure_black", false, "纯白"), Triple("pure_black", true, "纯黑"))
 
     /** 页面 → 要定位的搜索结果标题。 */
+    // 按键字号、长按语言键已不在跳转表（设置精简）；主题页用页面上还在的「按键字号」锚点，
+    // 手势页用现行条目「删除键连删速度」。
     private val pages: List<Pair<String, String>> = listOf(
         "theme" to "按键字号",
-        "gestures" to "长按语言键",
+        "gestures" to "删除键连删速度",
         "candidates" to "每页候选词数",
     )
 
@@ -59,7 +63,9 @@ class SettingsSearchJumpRenderTest {
         else -> LayoutDisplaySettingsContent(onBack = {}, initialPage = "candidates")
     }
 
-    private fun open(title: String) = SettingsSearchFocus.open(SettingsSearchIndex.first { it.title == title })
+    private fun open(title: String) = SettingsSearchFocus.open(
+        SettingsSearchIndex.firstOrNull { it.title == title }
+            ?: SettingsSearchEntry(title, "外观 › 主题与外观", SettingsRoutes.Theme, anchor = title))
 
     @Test fun jumpScrollsDeepItemIntoView() {
         val context = ApplicationProvider.getApplicationContext<Context>()

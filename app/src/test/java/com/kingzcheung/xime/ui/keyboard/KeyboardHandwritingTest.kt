@@ -56,20 +56,23 @@ class KeyboardHandwritingTest {
         assertTrue(englishGlidePlusChineseHandwriting.keyboardHandwritingActive)
     }
 
-    @Test fun `handwriting and keyboard cursor are separate per keyboard choices`() {
-        // 键盘手写和移动光标冲突（都要在键上横着划），同一个键盘只会有其中一种；别的键盘不受影响。手写占了上下滑，角标改长按。
+    @Test fun `handwriting choice is no longer accepted on any keyboard`() {
+        // 第二十六版滑行/键盘手写已删：各键盘选项里都没有手写，选了不收；
+        // 旧存值读出来剥掉、剥空补角标（decodeSlideSet）。
         val prefs = base.withKeySlide(SlideKeyboard.CHINESE_LETTERS, KeySlide.HANDWRITING)
             .withKeySlide(SlideKeyboard.T9, KeySlide.CURSOR)
         val chinese = prefs.forSlideKeyboard(SlideKeyboard.CHINESE_LETTERS)
-        assertTrue(chinese.keyboardHandwritingActive)
-        assertFalse(chinese.cursorGesture == CursorGestureMode.KEYBOARD)
+        assertFalse(chinese.keyboardHandwritingActive)
+        assertFalse(KeySlide.HANDWRITING in prefs.keySlides[SlideKeyboard.CHINESE_LETTERS])
         assertTrue(chinese.cornerSymbolInput)
-        assertEquals(CornerMode.LONG_ONLY, prefs.effectiveCornerMode(SlideKeyboard.CHINESE_LETTERS))
         val nine = prefs.forSlideKeyboard(SlideKeyboard.T9)
         assertFalse(nine.keyboardHandwritingActive)
         assertTrue(nine.cursorGesture == CursorGestureMode.KEYBOARD)
-        // 14 键也能选键盘手写（GitHub 1044）。
-        assertTrue(base.withKeySlide(SlideKeyboard.MERGED, KeySlide.HANDWRITING).forSlideKeyboard(SlideKeyboard.MERGED).keyboardHandwritingActive)
+        // 14 键同样选不了键盘手写。
+        assertFalse(base.withKeySlide(SlideKeyboard.MERGED, KeySlide.HANDWRITING)
+            .forSlideKeyboard(SlideKeyboard.MERGED).keyboardHandwritingActive)
+        assertEquals(setOf(KeySlide.CORNER), decodeSlideSet("HANDWRITING"))
+        assertEquals(setOf(KeySlide.CORNER), decodeSlideSet("GLIDE"))
         assertTrue(InputGestureLocks.of(prefs).none { it.option == InputGestureLock.Option.SYMBOL_INPUT_MODE })
     }
 

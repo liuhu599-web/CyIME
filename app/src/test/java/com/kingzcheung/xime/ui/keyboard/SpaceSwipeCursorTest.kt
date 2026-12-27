@@ -22,8 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 长按空格给了语音、开着「键盘面板滑动光标」：不长按直接横滑空格移光标（用户 11-22）；
- * 长按到点开了语音以后横着挪不移光标；移动光标关闭时不接横滑。
+ * 空格横滑移光标已删：横滑空格不移光标、不出空格、不开语音；长按空格固定按住说话，
+ * 旧存值「长按移光标」也不恢复。键盘面板滑动光标是另一条路，不受影响。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -68,26 +68,25 @@ class SpaceSwipeCursorTest {
         rule.waitForIdle()
     }
 
-    @Test fun `quick horizontal swipe on space moves the cursor when keyboard swipe is on`() {
+    @Test fun `quick horizontal swipe on space does not move the cursor`() {
         setKey(CursorGestureMode.KEYBOARD)
         rule.mainClock.autoAdvance = false
         swipeRight()
-        assertTrue("没移光标：$moved", moved > 0)
+        assertEquals("横滑不该移光标：$moved", 0, moved)
         assertEquals("横滑不该出空格", 0, spaces)
         assertEquals("横滑不该开语音", 0, voiceStarts)
     }
 
-    /** 12-13：空格是功能键，不归各键盘「键上滑动」管；没有键盘选「移动光标」时横滑空格照样移光标。 */
-    @Test fun `swipe on space moves the cursor even when no keyboard chose cursor`() {
+    @Test fun `swipe on space does not move the cursor when no keyboard chose cursor`() {
         setKey(CursorGestureMode.NONE)
         rule.mainClock.autoAdvance = false
         swipeRight()
-        assertTrue("没移光标：$moved", moved > 0)
+        assertEquals(0, moved)
         assertEquals(0, spaces)
         assertEquals(0, voiceStarts)
     }
 
-    @Test fun singleMoveInsidePhoneSpaceKeyDoesNotWaitForAnotherMotionEvent() {
+    @Test fun singleMoveInsidePhoneSpaceKeyDoesNotMoveCursor() {
         setKey(CursorGestureMode.KEYBOARD)
         rule.onNodeWithTag("space").performTouchInput {
             down(center)
@@ -95,7 +94,7 @@ class SpaceSwipeCursorTest {
             up()
         }
         rule.runOnIdle {
-            assertTrue(moved < 0)
+            assertEquals(0, moved)
             assertEquals(0, spaces)
             assertEquals(0, voiceStarts)
         }
@@ -239,7 +238,51 @@ class SpaceSwipeCursorTest {
         assertEquals("跨行滑光标不应触发任何字母或角标上屏", emptyList<String>(), pressed)
     }
 
-    /** 开着「键盘面板滑动光标」（或当前键盘键上滑动含「移动光标」）且长按空格设为「移动光标」时，长按空格必须进光标模式而非连出空格。 */
+    /** 旧存值长按空格「移动光标」+ 键盘滑动光标开着：长按仍是语音，拖动不移光标、不出空格。 */
+    @Test fun `holding space starts voice instead of cursor whatever was stored`() {
+        var cursorMode = false
+        val prefs = CursorChoices.withSpaceHold(
+            CursorChoices.withKeyboardSwipe(KeyboardInputPreferences(), true),
+            SpaceHoldAction.CURSOR,
+        ).forSlideKeyboard(SlideKeyboard.MERGED)
+        assertEquals(SpaceHoldAction.VOICE_TOGGLE, prefs.effectiveSpaceHold)
+
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalKeyboardInputPreferences provides prefs,
+                LocalKeyboardInputActions provides KeyboardInputActions(
+                    onCursorMove = { moved += it },
+                    onCursorModeChange = { cursorMode = it },
+                    onVoiceToggle = { voiceStarts++ },
+                    onVoiceHoldEnd = {}),
+            ) {
+                Box(Modifier.size(320.dp, 64.dp)) {
+                    SpaceKeyButton(
+                        onClick = { spaces++ },
+                        backgroundColor = Color.White,
+                        textColor = Color.Black,
+                        modifier = Modifier.testTag("space"),
+                    )
+                }
+            }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("space").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(600L)
+        assertEquals("长按空格应开语音", 1, voiceStarts)
+        assertFalse("长按空格不应进移动光标模式", cursorMode)
+        assertEquals("长按空格不应变成连续空格", 0, spaces)
+
+        rule.onNodeWithTag("space").performTouchInput {
+            repeat(6) { moveBy(Offset(14.dp.toPx(), 0f)) }
+            up()
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("按住拖动不该移动光标: $moved", 0, moved)
+        assertEquals("松手后仍不应输出连续空格", 0, spaces)
+    }
+
     @Test fun `holding space moves cursor instead of repeating spaces when keyboard swipe cursor is also on`() {
         var cursorMode = false
         val prefs = CursorChoices.withSpaceHold(

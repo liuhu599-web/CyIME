@@ -94,15 +94,8 @@ class MenuSwipeBackTest {
         }
     }
 
-    @Test fun swipeInAnEditedSettingsFormUsesItsExistingBackConfirmation() {
-        rule.setContent { XimeTheme { SettingsScreen(initialRoute = SettingsRoutes.DoublePinyin) } }
-        rule.onNodeWithTag("double-pinyin-new").performScrollTo().performClick()
-        rule.onAllNodes(hasSetTextAction())[0].performTextReplacement("保留这份方案")
-        rule.onRoot().performTouchInput { edgeSwipe() }
-        rule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
-        rule.onNodeWithText("继续编辑").performClick()
-        rule.onNodeWithText("保留这份方案").assertExists()
-    }
+    // 自定义双拼新建表单已删（双拼只留小鹤），原「编辑表单里边缘滑回弹放弃确认」用例随之删除；
+    // 边缘滑回本身由本文件其余用例覆盖。
 
     @Test fun shortDiagonalRightwardReversedHeldAndMultitouchSwipesDoNotReturn() {
         var backs = 0

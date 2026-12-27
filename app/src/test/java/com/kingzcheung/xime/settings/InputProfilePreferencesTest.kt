@@ -20,11 +20,13 @@ class InputProfilePreferencesTest {
             if (value != null) values[it.getArgument(0)] = value
             editor
         }
-        assertEquals("t9_pinyin", InputModes.rememberedModes(context)[InputLanguage.CHINESE])
+        // 九键已删：老用户存着的 t9_pinyin 读时迁移成全拼 rime_ice。
+        assertEquals("rime_ice", InputModes.rememberedModes(context)[InputLanguage.CHINESE])
         InputModes.selectProfile(context, SchemaInfo("rime_ice", "26键", "", "", ""))
         InputModes.rememberMode(context, "t9_pinyin", InputLanguage.CHINESE)
         assertEquals("rime_ice", InputModes.rememberedModes(context)[InputLanguage.CHINESE])
-        assertEquals("japanese_kana", InputModes.rememberedModes(context)[InputLanguage.JAPANESE])
+        // 日语已删、不在支持语言里：存着的 japanese_kana 不再记。
+        assertEquals("", InputModes.rememberedModes(context)[InputLanguage.JAPANESE])
         InputModes.selectProfile(context, SchemaInfo("double_pinyin_flypy", "双拼", "", "", ""))
         assertEquals("double_pinyin_flypy", InputModes.rememberedModes(context)[InputLanguage.CHINESE])
         val entries = listOf("rime_ice", "t9_pinyin", "double_pinyin_flypy", "japanese_kana").map {

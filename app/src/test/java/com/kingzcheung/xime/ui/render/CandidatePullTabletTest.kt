@@ -1,14 +1,13 @@
 package com.kingzcheung.xime.ui.render
 
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
@@ -19,8 +18,6 @@ import com.kingzcheung.xime.ui.keyboard.CandidateBar
 import com.kingzcheung.xime.ui.keyboard.CandidateBarCallbacks
 import com.kingzcheung.xime.ui.keyboard.CandidateBarState
 import com.kingzcheung.xime.ui.keyboard.CandidateBarVisuals
-import com.kingzcheung.xime.ui.keyboard.LocalSplitKeyboardGap
-import com.kingzcheung.xime.ui.keyboard.SplitKeyboardGap
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -30,8 +27,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * 平板上开着「候选滑到头回弹展开」（11-22 他：「平板上我划不到头呢」）：候选栏宽、引擎一页 20 个候选带拼音，
- * 横屏竖屏都可能是分体键盘（候选栏也分到中缝两边）。照手指真实划法（一下一下往左划）要能滑到头、再拉就展开。
+ * 平板宽候选栏：左右滑展开已删（强制关）、分体键盘已删（强制关），旧存值开着往左划多少下都不展开，
+ * 展开只靠右键 ▾。候选本身照旧能左右滑着看后面的。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "w1000dp-h700dp-xhdpi")
@@ -47,17 +44,15 @@ class CandidatePullTabletTest {
 
     @After fun reset() { prefs.edit().remove(SettingsPreferences.KEY_CANDIDATE_SWIPE_EXPAND).commit() }
 
-    private fun setBar(gap: SplitKeyboardGap?, opens: () -> Unit) {
+    private fun setBar(opens: () -> Unit) {
         val expanded = mutableStateOf(false)
         rule.setContent {
-            CompositionLocalProvider(LocalSplitKeyboardGap provides gap) {
-                CandidateBar(state = CandidateBarState.ChineseCandidates(words, pinyin, inputText = "nihao", hasMore = true),
+            CandidateBar(state = CandidateBarState.ChineseCandidates(words, pinyin, inputText = "nihao", hasMore = true),
                     candidatePageExpanded = expanded.value, visuals = visuals,
                     callbacks = CandidateBarCallbacks(onCandidateSelect = {}, onCancelInput = {},
                         onShowMoreCandidates = { opens(); expanded.value = true },
                         onCollapseCandidates = { expanded.value = false }),
-                    showPreeditPreview = false, modifier = Modifier.width(1000.dp))
-            }
+                showPreeditPreview = false, modifier = Modifier.width(1000.dp))
         }
     }
 
@@ -69,46 +64,14 @@ class CandidatePullTabletTest {
         rule.waitForIdle()
     }
 
-    /** 不分体：一下一下快划，划到头以后再划一下就展开（十下以内）。 */
-    @Test fun wideBarFlingsToTheEndThenPullExpands() {
+    /** 不分体宽栏：一下一下快划、慢慢拖，划多少下都不展开；点右键 ▾ 才展开。 */
+    @Test fun wideBarSwipesNeverExpandOnlyArrowDoes() {
         var opens = 0
-        setBar(null) { opens++ }
-        var swipes = 0
-        while (opens == 0 && swipes < 10) { swipeLeft(); swipes++ }
-        rule.runOnIdle { assertEquals("划了 $swipes 下还没展开", 1, opens) }
-    }
-
-    /** 不分体：慢慢拖（不甩），拖到头再拉过门槛也展开。 */
-    @Test fun wideBarSlowDragsToTheEndThenPullExpands() {
-        var opens = 0
-        setBar(null) { opens++ }
-        var swipes = 0
-        while (opens == 0 && swipes < 10) { swipeLeft(ms = 900); swipes++ }
-        rule.runOnIdle { assertEquals("划了 $swipes 下还没展开", 1, opens) }
-    }
-
-    private fun splitGap(): SplitKeyboardGap {
-        val px = rule.density.density
-        return SplitKeyboardGap().apply { reportRow(0, Rect(450f * px, 300f * px, 550f * px, 360f * px)) }
-    }
-
-    /** 分体：候选栏分到中缝两边，在右半边往左拉一下就展开。 */
-    @Test fun splitBarPullOnRightHalfExpands() {
-        var opens = 0
-        setBar(splitGap()) { opens++ }
-        rule.waitForIdle()
-        var swipes = 0
-        while (opens == 0 && swipes < 10) { swipeLeft(from = 0.95f, to = 0.6f); swipes++ }
-        rule.runOnIdle { assertEquals("划了 $swipes 下还没展开", 1, opens) }
-    }
-
-    /** 分体：在左半边往左拉一下也展开。 */
-    @Test fun splitBarPullOnLeftHalfExpands() {
-        var opens = 0
-        setBar(splitGap()) { opens++ }
-        rule.waitForIdle()
-        var swipes = 0
-        while (opens == 0 && swipes < 10) { swipeLeft(from = 0.4f, to = 0.05f); swipes++ }
-        rule.runOnIdle { assertEquals("划了 $swipes 下还没展开", 1, opens) }
+        setBar { opens++ }
+        repeat(5) { swipeLeft() }
+        repeat(3) { swipeLeft(ms = 900) }
+        rule.runOnIdle { assertEquals("左右滑不该展开", 0, opens) }
+        rule.onNodeWithTag("candidate-expansion").performClick()
+        rule.runOnIdle { assertEquals(1, opens) }
     }
 }

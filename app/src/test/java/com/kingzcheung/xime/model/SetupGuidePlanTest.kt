@@ -29,7 +29,8 @@ class SetupGuidePlanTest {
     @Test fun lightPhoneOnLiteGetsTheSmallestWorkingSet() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT), SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
         // 全拼 26 键整句也用词组模型（11-15）：轻量版没带，下小模型（12-02）。X-ASR 不再推荐下载（11-22）。
-        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, "ochwpro", CandidateModelCatalog.NGRAM_LITE),
+        // 手写模型 ochwpro 已删，向导不再管它。
+        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, CandidateModelCatalog.NGRAM_LITE),
             plan.keepIds())
         assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
         assertTrue(plan.keep.all { it.source == SetupSource.DOWNLOAD })
@@ -37,18 +38,20 @@ class SetupGuidePlanTest {
     }
 
     @Test fun fullEditionDropsWhatThePersonDoesNotUse() {
-        // 瘦身完整版：SenseVoice、声纹、手写解压在手机上，九键词组模型在词库目录里。
+        // 瘦身完整版：SenseVoice 解压在手机上，九键词组模型在词库目录里。
+        // 声纹、手写已删：手机上就算还留着旧文件，向导也不再管（删除走模型管理「已停用的旧模型」）。
         val bundled = setOf(SpeechModelCatalog.SENSEVOICE,
             BuiltinModelCatalog.SPEAKER_MODEL, "ochwpro", CandidateModelCatalog.NGRAM)
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, installed = bundled, inPackage = bundled),
             SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
         // 全拼 26 键整句也用词组模型（11-15）：安装包带的完整档留着，不删。
-        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, "ochwpro", CandidateModelCatalog.NGRAM),
+        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, CandidateModelCatalog.NGRAM),
             plan.keepIds())
-        assertEquals(setOf(BuiltinModelCatalog.SPEAKER_MODEL), plan.removeIds())
-        assertEquals(27 * mb, plan.freedBytes)
+        assertTrue(plan.remove.isEmpty())
+        assertEquals(0L, plan.freedBytes)
         assertEquals(0L, plan.downloadBytes) // everything needed is in the package
-        assertTrue(plan.notes.any { "安装包" in it })
+        // 没有要删的，就没有「仅删除已解压副本」那条安装包提示。
+        assertTrue(plan.notes.none { "安装包" in it })
     }
 
     @Test fun frequentVoiceOnStrongPhoneStreamsAndRefines() {
@@ -82,7 +85,8 @@ class SetupGuidePlanTest {
         val answers = SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false, memorySaver = true)
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED, installed = installed), answers)
         assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
-        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, CandidateModelCatalog.NGRAM_LITE, "ochwpro"), plan.keepIds())
+        // ochwpro 已删、不再托管，装着也不进 keep/remove。
+        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, CandidateModelCatalog.NGRAM_LITE), plan.keepIds())
         assertEquals(setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR, CandidateModelCatalog.NGRAM), plan.removeIds())
         assertTrue(plan.remove.all { "优先节省内存" in it.reason })
         assertEquals(SetupGuidePlanner.SAVER_VOICE_IDLE_MINUTES, plan.voiceIdleMinutes)
@@ -122,7 +126,7 @@ class SetupGuidePlanTest {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED),
             SetupAnswers(VoiceUse.NEVER, t9 = false, caption = false, memorySaver = true))
         assertNull(plan.voiceIdleMinutes)
-        assertEquals(setOf("ochwpro", CandidateModelCatalog.NGRAM_LITE), plan.keepIds())
+        assertEquals(setOf(CandidateModelCatalog.NGRAM_LITE), plan.keepIds())
     }
 
     @Test fun memorySaverKeepsFullT9ModelWhenOfflineAndSmallIsMissing() {
@@ -163,8 +167,9 @@ class SetupGuidePlanTest {
     @Test fun captionKeepsVoiceModelsEvenWithoutVoiceTyping() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD), SetupAnswers(VoiceUse.NEVER, t9 = false, caption = true))
         assertFalse(plan.sttEnabled)
-        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER,
-            BuiltinModelCatalog.SPEAKER_MODEL)))
+        // 声纹模型已删：字幕只留语音模型，不再带声纹。
+        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER)))
+        assertFalse(BuiltinModelCatalog.SPEAKER_MODEL in plan.keepIds())
         assertFalse(SpeechModelCatalog.XASR in plan.keepIds())
     }
 

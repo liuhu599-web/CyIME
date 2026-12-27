@@ -109,14 +109,16 @@ class SpeechSegmentationTest {
         val t = SpeechTranscript()
         t.update(1, "错误预览", SpeechBoundary.PAUSE)
         t.update(2, "下一句话", SpeechBoundary.PAUSE)
-        assertEquals("正确结果 下一句话", t.update(1, "正确结果", SpeechBoundary.PAUSE))
-        assertEquals("正确结果 下一句话", t.update(2, "下一句话", SpeechBoundary.PAUSE))
+        // 现行生产行为（第二十三版）：中文停顿不再出空格，自动标点关时直接连上。
+        assertEquals("正确结果下一句话", t.update(1, "正确结果", SpeechBoundary.PAUSE))
+        assertEquals("正确结果下一句话", t.update(2, "下一句话", SpeechBoundary.PAUSE))
     }
     @Test fun `forced window cut does not insert a fake Chinese word boundary`() {
         val t = SpeechTranscript()
         t.update(1, "都不会", SpeechBoundary.LIMIT)
         assertEquals("都不会打字了", t.update(2, "打字了", SpeechBoundary.PAUSE))
-        assertEquals("都不会打字了 怎么", t.update(3, "怎么", SpeechBoundary.STOP))
+        // 停顿后中文直接连上，不补空格（现行行为，见上）。
+        assertEquals("都不会打字了怎么", t.update(3, "怎么", SpeechBoundary.STOP))
     }
     @Test fun `empty final removes only the unsupported preview`() {
         val t = SpeechTranscript()
@@ -261,7 +263,8 @@ class SpeechSegmentationTest {
         s.acceptPcm(pcm(16000)); s.acceptPcm(pcm(24000, 0)) // > 1 s pause ends the region (streaming minimum 1000 ms)
         assertTrue(entered.await(2, TimeUnit.SECONDS))
         s.acceptPcm(pcm(16000)); release.countDown()
-        assertEquals("校正 校正", s.finish())
+        // 两段中文停顿相接不再出空格（现行行为）。
+        assertEquals("校正校正", s.finish())
     }
     @Test fun `cancel rejects a late multilingual correction`() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1)

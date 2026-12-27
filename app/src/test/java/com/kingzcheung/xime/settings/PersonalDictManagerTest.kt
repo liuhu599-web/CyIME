@@ -212,23 +212,17 @@ class PersonalDictManagerTest {
     }
 
     @Test
-    fun `my phrases typed in full pinyin work on double pinyin keyboards`() {
+    fun `my phrases typed in full pinyin work on the flypy keyboard`() {
+        // 第二十七版双拼只留小鹤 26 键：微软双拼/九键双拼/14 键双拼已删，不再生成短语副本。
         val context = mockContext()
         val dir = File(context.filesDir, "rime").apply { mkdirs() }
-        val schemas = listOf("double_pinyin_flypy", "double_pinyin_microsoft", "double_pinyin_flypy_t9", "double_pinyin_flypy_14jian")
-        for (schema in listOf("double_pinyin_flypy", "double_pinyin_microsoft")) {
-            File(dir, "$schema.schema.yaml").writeText("custom_phrase:\n  user_dict: custom_phrase_double\n")
-        }
-        File(dir, "double_pinyin_flypy_t9.schema.yaml").writeText(DoublePinyinScheme.FLYPY.t9Schema())
-        File(dir, "double_pinyin_flypy_14jian.schema.yaml").writeText("custom_phrase:\n  user_dict: custom_phrase\n")
+        val schemas = listOf("double_pinyin_flypy")
+        File(dir, "double_pinyin_flypy.schema.yaml").writeText("custom_phrase:\n  user_dict: custom_phrase_double\n")
         val privateFile = File(dir, "custom_phrase_double.txt").apply { writeText("专用短语\tqqw\t99\n") }
         // 上一版：双拼挂的是全拼码的共享表，九键双拼挂的是全拼数字码的那一份。
         File(dir, "double_pinyin_flypy.custom.yaml").writeText("patch:\n" +
             "  \"engine/translators/@before 0\": table_translator@cyime_shared_phrase\n" +
             "  \"cyime_shared_phrase\":\n    dictionary: \"\"\n    user_dict: custom_phrase\n    db_class: stabledb\n")
-        File(dir, "double_pinyin_flypy_t9.custom.yaml").writeText("patch:\n" +
-            "  \"engine/translators/@before 0\": table_translator@custom_phrase\n" +
-            "  \"custom_phrase\":\n    dictionary: \"\"\n    user_dict: custom_phrase_t9\n    db_class: stabledb\n")
         PersonalDictManager.saveCustomPhrases(context, entries = listOf(DictEntry("B站", "bzhan", 1),
             DictEntry("你好呀", "nihao", 1), DictEntry("❤️", "oof", 1)))
         runBlocking { schemas.forEach { PersonalDictManager.ensureSchemaPack(context, it) } }
@@ -238,11 +232,7 @@ class PersonalDictManagerTest {
         // 26 键：原编码留着，再加这套双拼的编码。
         assertEquals(listOf("bzhan", "bvj"), codes("double_pinyin_flypy", "B站"))
         assertEquals(listOf("nihao", "nihc"), codes("double_pinyin_flypy", "你好呀"))
-        assertEquals(listOf("nihao", "nihk"), codes("double_pinyin_microsoft", "你好呀"))
         assertTrue("oof" in codes("double_pinyin_flypy", "❤️"))
-        // 九键双拼按双拼键所在的数字，14 键双拼按合并键。
-        assertEquals(listOf("29426", "285"), codes("double_pinyin_flypy_t9", "B站"))
-        assertEquals(listOf("BZGAB", "bzhan", "BCJ", "bvj"), codes("double_pinyin_flypy_14jian", "B站"))
 
         // 小鹤自带的专用短语表不动，「我的短语」挂成换好编码的那一份。
         assertEquals("专用短语\tqqw\t99\n", privateFile.readText())
@@ -250,9 +240,9 @@ class PersonalDictManagerTest {
         val flypyPatch = File(dir, "double_pinyin_flypy.custom.yaml").readText()
         assertTrue(flypyPatch.contains("    user_dict: custom_phrase_sp_double_pinyin_flypy\n"))
         assertEquals(1, Regex("table_translator@cyime_shared_phrase").findAll(flypyPatch).count())
-        assertTrue(File(dir, "double_pinyin_microsoft.custom.yaml").readText().contains("custom_phrase_sp_double_pinyin_microsoft"))
-        for (schema in listOf("double_pinyin_flypy_t9", "double_pinyin_flypy_14jian")) {
-            assertEquals("custom_phrase_sp_$schema", PersonalDictManager.getCustomPhraseDictName(dir, schema))
+        // 已删的双拼方案不生成短语副本文件。
+        for (schema in listOf("double_pinyin_microsoft", "double_pinyin_flypy_t9", "double_pinyin_flypy_14jian")) {
+            assertTrue(schema, !File(dir, "custom_phrase_sp_$schema.txt").exists())
         }
         // 再跑一遍不再改配置。
         val configs = schemas.associateWith { File(dir, "$it.custom.yaml").readText() }

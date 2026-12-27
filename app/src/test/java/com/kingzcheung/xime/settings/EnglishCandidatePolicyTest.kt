@@ -39,9 +39,11 @@ class EnglishCandidatePolicyTest {
     @Test fun resourceLabelsDistinguishLayoutAndSourceWithoutChangingTheirIdentity() {
         KeysConfigHelper.clearSchemaBindingsForTest()
         fun info(id: String, name: String) = SchemaInfo(id, name, "", "", "")
-        assertEquals("小鹤双拼 · 26键", info("double_pinyin_flypy", "小鹤双拼").resourceLabel)
-        assertEquals("小鹤双拼 · 14键", info("double_pinyin_flypy_14jian", "小鹤双拼").resourceLabel)
-        assertEquals("Cyletix10 · 自定义", info("custom_pinyin_fixture", "Cyletix10").resourceLabel)
-        assertEquals("Cyletix10（实验） · 内置", info(Cyletix10Layout.ID, "Cyletix10（实验）").resourceLabel)
+        // 第二十七版标签不再带「· 26键/· 内置/· 自定义」后缀：全拼、小鹤固定名，其余用原名。
+        assertEquals("全拼", info("rime_ice", "雾凇拼音").resourceLabel)
+        assertEquals("小鹤双拼", info("double_pinyin_flypy", "小鹤双拼").resourceLabel)
+        assertEquals("小鹤双拼", info("double_pinyin_flypy_14jian", "小鹤双拼").resourceLabel)
+        assertEquals("Cyletix10", info("custom_pinyin_fixture", "Cyletix10").resourceLabel)
+        assertEquals("Cyletix10（实验）", info(Cyletix10Layout.ID, "Cyletix10（实验）").resourceLabel)
     }
 }

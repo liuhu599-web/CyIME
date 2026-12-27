@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 内置在线语音：地址怎么拼、返回里怎么找字、从「在线语音」插件搬设置。 */
+/** 内置在线语音已删（第二十六版强制本地、入口隐藏）：只留地址/回包纯逻辑与强制本地门控，联网转写不再测。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class OnlineSpeechApiTest {
@@ -56,9 +56,8 @@ class OnlineSpeechApiTest {
         assertNull(OnlineSpeechApi.serverMessage(null, "<html>502</html>"))
     }
 
-    @Test fun `插件里填过的接口搬回内置，并改选内置`() {
+    @Test fun `在线语音已删：不搬插件密钥，旧存值也不能选回在线`() {
         app.getSharedPreferences("online_speech_api", 0).edit().clear().commit()
-        // 插件设置文件；没有 enc: 前缀的值按明文读（测试环境没有 Android 密钥库）。
         app.getSharedPreferences("plugin_cfg_com.kingzcheung.xime.plugin.online_asr", 0).edit()
             .putString("apiKey", "sk-test").putString("baseUrl", "https://api.siliconflow.cn/v1")
             .putString("model", "FunAudioLLM/SenseVoiceSmall").commit()
@@ -67,12 +66,22 @@ class OnlineSpeechApiTest {
 
         OnlineSpeechApi.migrateFromPlugin(app)
 
-        val config = OnlineSpeechApi.config(app)
-        assertEquals("sk-test", config.apiKey)
-        assertEquals("https://api.siliconflow.cn/v1", config.baseUrl)
-        assertEquals("FunAudioLLM/SenseVoiceSmall", config.model)
-        assertTrue(OnlineSpeechApi.isSelected(app))
-        assertTrue(OnlineSpeechApi.isActive(app))
+        // 不搬密钥、不改选内置；强制本地，旧存值读不回来。
+        assertEquals("", OnlineSpeechApi.config(app).apiKey)
+        assertFalse(OnlineSpeechApi.isSelected(app))
+        assertFalse(OnlineSpeechApi.isActive(app))
+        assertTrue(SettingsPreferences.isSttUseLocal(app))
+        assertEquals("", SettingsPreferences.getSttOnlinePluginId(app))
+    }
+
+    @Test fun `联网开关关着时转写直接拒绝、不发请求`() {
+        SettingsPreferences.setNetworkEnabled(app, false)
+        // 明文直写配置（无 enc: 前缀按明文读；测试环境没有 Android 密钥库，不能走 save 加密）。
+        app.getSharedPreferences("online_speech_api", 0).edit().clear()
+            .putString("base_url", "http://127.0.0.1:9/v1")
+            .putString("api_key", "sk-test").putString("model", "whisper-1").commit()
+        val result = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE)
+        assertEquals("联网开关关着，先打开联网开关", result.exceptionOrNull()?.message)
     }
 
     @Test fun `小米 MiMo、qwen3-asr 走对话接口，其他照旧`() {
@@ -100,138 +109,6 @@ class OnlineSpeechApiTest {
         assertNull(OnlineSpeechApi.chatText(JSONObject("""{"text":"x"}""")))
     }
 
-    /**
-     * 本机起一个假接口（单元测试里没有 MockWebServer、也没有 JDK 的 HttpServer，用 ServerSocket 手写最小 HTTP/1.1）：
-     * 记下每次请求的路径、api-key 头和请求体，每次回完就断开连接。
-     */
-    private class FakeServer(val handler: (path: String) -> Pair<Int, String>) : AutoCloseable {
-        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val apiKeyHeaders = java.util.Collections.synchronizedList(mutableListOf<String?>())
-        private val socket = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-        private val thread = Thread {
-            while (!socket.isClosed) {
-                val client = runCatching { socket.accept() }.getOrNull() ?: break
-                client.use { serve(it) }
-            }
-        }.apply { isDaemon = true; start() }
-
-        private fun serve(client: java.net.Socket) {
-            val input = java.io.BufferedInputStream(client.getInputStream())
-            fun readLine(): String {
-                val line = java.io.ByteArrayOutputStream()
-                while (true) {
-                    val b = input.read()
-                    if (b == -1 || b == '\n'.code) break
-                    if (b != '\r'.code) line.write(b)
-                }
-                return line.toString("UTF-8")
-            }
-            val requestLine = readLine()
-            if (requestLine.isEmpty()) return
-            val path = requestLine.split(' ').getOrElse(1) { "/" }.substringBefore('?')
-            var length = 0
-            var apiKey: String? = null
-            while (true) {
-                val header = readLine()
-                if (header.isEmpty()) break
-                val name = header.substringBefore(':').trim().lowercase()
-                val value = header.substringAfter(':').trim()
-                if (name == "content-length") length = value.toInt()
-                if (name == "api-key") apiKey = value
-            }
-            val body = ByteArray(length)
-            var read = 0
-            while (read < length) {
-                val n = input.read(body, read, length - read)
-                if (n == -1) break
-                read += n
-            }
-            paths += path; bodies += String(body, 0, read, Charsets.UTF_8); apiKeyHeaders += apiKey
-            val (code, text) = handler(path)
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            val out = client.getOutputStream()
-            out.write(("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
-                "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
-            out.write(bytes)
-            out.flush()
-        }
-
-        val base get() = "http://127.0.0.1:${socket.localPort}/v1"
-        override fun close() { socket.close(); thread.join(2000) }
-    }
-
-    @Test fun customRequestTestsUseTheSameEndpointAndResponsePathAsDictation() {
-        FakeServer {  path -> if (path == "/v1/custom") 200 to """{"data":[{"value":"测试"}]}""" else 404 to "{}" }.use { server ->
-            val config = OnlineSpeechApi.Config(server.base + "/custom", "test-key", "custom-model",
-                bodyTemplate = """{"model":"{{model}}","audio":"{{audio}}"}""", textPath = "data.0.value")
-            OnlineSpeechApi.save(app, config)
-            assertTrue(OnlineSpeechApi.test(app).startsWith("可用"))
-            val request = JSONObject(server.bodies.single())
-            assertEquals("custom-model", request.getString("model"))
-            assertTrue(request.getString("audio").startsWith("UklGR"))
-            OnlineSpeechApi.save(app, config.copy(textPath = "data.0.missing"))
-            assertTrue(OnlineSpeechApi.test(app).startsWith("不可用"))
-        }
-        FakeServer { 401 to """{"error":{"message":"denied"}}""" }.use { server ->
-            configure(server.base, "whisper-1")
-            assertTrue(OnlineSpeechApi.test(app).startsWith("不可用"))
-        }
-    }
-
-    private fun configure(baseUrl: String, model: String) {
-        app.getSharedPreferences("online_speech_api", 0).edit().clear().commit()
-        OnlineSpeechApi.save(app, OnlineSpeechApi.Config(baseUrl, "sk-test", model))
-    }
-
-    @Test fun `MiMo：直接走对话接口，带 api-key 头，文字从 choices 取`() {
-        FakeServer { path ->
-            if (path == "/v1/chat/completions") 200 to """{"choices":[{"message":{"content":" 明天见 "}}]}""" else 404 to "{}"
-        }.use { server ->
-            configure(server.base, "mimo-v2.5-asr")
-            val text = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE).getOrThrow()
-            assertEquals("明天见", text)
-            assertEquals(listOf("/v1/chat/completions"), server.paths)
-            assertEquals("sk-test", server.apiKeyHeaders.single())
-            assertTrue(server.bodies.single().contains("\"input_audio\""))
-        }
-    }
-
-    @Test fun `不认识的服务商：audio transcriptions 404 就换对话接口再试`() {
-        FakeServer { path ->
-            if (path == "/v1/chat/completions") 200 to """{"choices":[{"message":{"content":"你好"}}]}""" else 404 to """{"error":{"message":"Not Found"}}"""
-        }.use { server ->
-            configure(server.base, "some-asr")
-            assertEquals("你好", OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE).getOrThrow())
-            assertEquals(listOf("/v1/audio/transcriptions", "/v1/chat/completions"), server.paths)
-        }
-    }
-
-    @Test fun `两个地址都 404：把试过的完整地址写出来`() {
-        FakeServer { 404 to "{}" }.use { server ->
-            configure(server.base, "whisper-1")
-            val message = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-                .exceptionOrNull()!!.message!!
-            assertTrue(message, message.contains("${server.base}/audio/transcriptions") && message.contains("${server.base}/chat/completions"))
-        }
-        FakeServer { 404 to "{}" }.use { server ->
-            configure("${server.base}/audio/transcriptions", "whisper-1")
-            val message = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-                .exceptionOrNull()!!.message!!
-            // 地址填全了就不猜：只试这一个，原样写出来
-            assertEquals(1, server.paths.size)
-            assertTrue(message, message.contains("${server.base}/audio/transcriptions"))
-        }
-    }
-
-    @Test fun `Groq、硅基流动：OpenAI 式上传，文字从 text 取`() {
-        FakeServer { path -> if (path == "/v1/audio/transcriptions") 200 to """{"text":"测试"}""" else 404 to "{}" }.use { server ->
-            configure(server.base, "FunAudioLLM/SenseVoiceSmall")
-            assertEquals("测试", OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE).getOrThrow())
-            assertTrue(server.bodies.single().contains("name=\"file\""))
-            assertNull(server.apiKeyHeaders.single())
-        }
-    }
     @Test fun `地址栏连着说明文字粘进来：只取网址；密钥、模型去掉换行空格`() {
         assertEquals("https://api.groq.com/openai/v1",
             OnlineSpeechApi.cleanUrl("https://api.groq.com/openai/v1\n• API 密钥: 粘贴刚复制的 key\n• 模型: whisper-large-v3"))
@@ -240,42 +117,6 @@ class OnlineSpeechApiTest {
         assertEquals("https://api.xiaomimimo.com/v1", OnlineSpeechApi.cleanUrl("https://api.xiaomimimo.com/v1"))
         assertEquals("abc", OnlineSpeechApi.cleanUrl(" abc "))
         assertEquals("gsk_abc", OnlineSpeechApi.cleanToken(" gsk_a\u200Bb c\n"))
-    }
-
-    @Test fun `Groq：地址带着说明文字、密钥和模型带换行也能请求到 audio transcriptions`() {
-        FakeServer { path -> if (path == "/v1/audio/transcriptions") 200 to """{"text":"你好"}""" else 404 to "{}" }.use { server ->
-            app.getSharedPreferences("online_speech_api", 0).edit().clear().commit()
-            OnlineSpeechApi.save(app, OnlineSpeechApi.Config("${server.base}\n• API 密钥: 粘贴刚复制的 key\n• 模型: …",
-                "sk-\ntest", "whisper-large-v3\n"))
-            assertEquals("你好", OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE).getOrThrow())
-            assertEquals(listOf("/v1/audio/transcriptions"), server.paths)
-            val body = server.bodies.single()
-            assertTrue(body, body.contains("whisper-large-v3\r\n") && body.contains("name=\"language\"") && body.contains("name=\"response_format\""))
-        }
-    }
-
-    @Test fun `模型名不对（Groq 404 model_not_found）：不换接口，直接说模型名`() {
-        FakeServer {
-            404 to """{"error":{"message":"The model `whisper-lerga-v3` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}"""
-        }.use { server ->
-            configure(server.base, "whisper-lerga-v3")
-            val message = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-                .exceptionOrNull()!!.message!!
-            assertEquals(listOf("/v1/audio/transcriptions"), server.paths)
-            assertTrue(message, message.startsWith("模型名不对（404）：whisper-lerga-v3"))
-        }
-    }
-
-    @Test fun `密钥里混进中文：不发请求，报错里不带密钥`() {
-        FakeServer { 200 to """{"text":"x"}""" }.use { server ->
-            app.getSharedPreferences("online_speech_api", 0).edit().clear().commit()
-            OnlineSpeechApi.save(app, OnlineSpeechApi.Config(server.base, "sk-secret粘贴", "whisper-1"))
-            val message = OnlineSpeechApi.transcribe(app, ByteArray(3200), com.kingzcheung.xime.settings.InputLanguage.CHINESE)
-                .exceptionOrNull()!!.message!!
-            assertEquals("密钥里有多余的文字，请重新粘贴密钥", message)
-            assertFalse(message.contains("secret"))
-            assertTrue(server.paths.isEmpty())
-        }
     }
 
     @Test fun `本地补识别录音缓冲有 10 分钟上限且按原始字节块送检`() {

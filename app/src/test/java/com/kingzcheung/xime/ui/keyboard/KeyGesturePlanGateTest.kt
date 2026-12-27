@@ -312,11 +312,11 @@ class KeyGesturePlanGateTest {
             val both = merged.shownLayout(id, listOf(id, "pinyin_14jian"))
             assertTrue(id, KeySlide.KEY_LETTERS in both.offered && KeySlide.KEY_LETTERS !in both.features)
         }
-        // 滑行只有英文直接输入能用：德语、韩语键盘上开着也不起作用，英文键盘照列。
-        for (id in listOf("german", "korean")) {
+        // 滑行已删：德语、韩语、英文键盘都不再列滑行。
+        for (id in listOf("german", "korean", "english")) {
             val shown = SlideKeyboard.OTHER_LETTERS.shownLayout(id, listOf(id))
             assertEquals(id, shown.schemaId)
-            assertTrue(id, KeySlide.GLIDE !in shown.features && KeySlide.GLIDE in shown.offered)
+            assertTrue(id, KeySlide.GLIDE !in shown.features && KeySlide.GLIDE !in shown.offered)
         }
         for (k in SlideKeyboard.entries) {
             val default = k.shownLayout("", emptyList())

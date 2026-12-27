@@ -95,33 +95,34 @@ class SpaceVoiceHoldHintTest {
         rule.onNodeWithTag("space").performTouchInput { up() }
     }
 
-    @Test fun `swipe-to-cancel keeps its hint next to the microphone`() {
+    @Test fun `swipe-to-cancel shows no cancel words on the key`() {
+        // 第三十三版用户定：空格上滑取消键面不写「上滑取消」，只靠震动区分；键面只写正在听。
         setKey(micStarts = true, swipeCancel = true)
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("space").performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(600L)
-        rule.onNodeWithTag("space-voice-cancel-hint").assertTextEquals("上滑取消")
+        rule.onNodeWithTag("space-voice-cancel-hint").assertDoesNotExist()
+        rule.onNodeWithTag("space-voice-hold-hint").assertTextEquals("正在听…")
         rule.onNodeWithTag("space-voice-hold-mic").assertExists()
         rule.onNodeWithTag("space").performTouchInput { up() }
     }
 
-    @Test fun `sliding up warns gradually and only says release-to-cancel past the line`() {
+    @Test fun `sliding up past the line shows no release-to-cancel words and sliding back ends normally`() {
         setKey(micStarts = true, swipeCancel = true)
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("space").performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(600L)
-        // 往上走了半个键高：删除色只是透出来，字还是「上滑取消」。
         rule.onNodeWithTag("space").performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(centerX, -height * 0.5f)) }
         rule.mainClock.advanceTimeBy(100L)
-        rule.onNodeWithTag("space-voice-cancel-hint").assertTextEquals("上滑取消")
-        // 过了取消线：「松手取消」。
+        rule.onNodeWithTag("space-voice-cancel-hint").assertDoesNotExist()
+        rule.onNodeWithTag("space-voice-hold-hint").assertTextEquals("正在听…")
+        // 过了取消线：键面仍不写「松手取消」。
         rule.onNodeWithTag("space").performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(centerX, -height * 1.5f)) }
         rule.mainClock.advanceTimeBy(200L)
-        rule.onNodeWithTag("space-voice-cancel-hint").assertTextEquals("松手取消")
-        // 滑回来：恢复，松手照常上屏。
+        rule.onNodeWithTag("space-voice-cancel-hint").assertDoesNotExist()
+        // 滑回来：松手照常结束，不取消。
         rule.onNodeWithTag("space").performTouchInput { moveTo(center) }
         settle()
-        assertEquals(tree(), listOf("上滑取消"), texts("space-voice-cancel-hint"))
         rule.onNodeWithTag("space").performTouchInput { up() }
         settle()
         assertFalse("松手后还在听\n${tree()}", listening)
@@ -220,7 +221,8 @@ class SpaceVoiceHoldHintTest {
     @Test fun `straight up past the line still cancels`() {
         setKeyWithBar(swipeCancel = true)
         holdAndSlide { androidx.compose.ui.geometry.Offset(centerX, -height * 1.3f) }
-        assertEquals(state(), listOf("松手取消"), hint())
+        // 键面不写「松手取消」（只靠震动），仍写正在听；松手照样取消。
+        assertEquals(state(), listOf("正在听…"), hint())
         rule.onNodeWithTag("space").performTouchInput { up() }
         settle()
         assertTrue("straight up past the line cancels\n${state()}", cancelled && !listening && !lock.locked)

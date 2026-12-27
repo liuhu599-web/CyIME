@@ -137,15 +137,15 @@ class LetterGeometryOverrideTest {
             LetterGeometryOverride(shiftKeyEnabled = false), LetterGeometryOverride(middleRowInset = 0f, shiftKeyWeight = 1f)))
     }
 
-    @Test fun `用了应用内字母排列也保留参数`() {
+    @Test fun `旧字母排列存值忽略但几何参数保留`() {
         val zh = LetterGeometryOverride(middleRowInset = 0f, shiftKeyEnabled = false)
         val en = LetterGeometryOverride(deleteKeyWeight = 1.5f)
         KeysConfigHelper.setSectionGeometryForTest(mapOf("qwerty" to zh, "qwerty_en" to en))
         LetterLayouts.setForTest(InputLanguage.CHINESE, ColemakLayout.ID)
-        assertNotNull(KeysConfigHelper.letterLayout("double_pinyin_flypy", false))
+        assertNull(KeysConfigHelper.letterLayout("double_pinyin_flypy", false))
         assertEquals(zh, KeysConfigHelper.letterGeometryOverride("double_pinyin_flypy", false))
         LetterLayouts.setForTest(InputLanguage.ENGLISH, Cyletix10Layout.ID)
-        assertNotNull(KeysConfigHelper.letterLayout("rime_ice", true))
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", true))
         assertEquals(en, KeysConfigHelper.letterGeometryOverride("rime_ice", true))
     }
 

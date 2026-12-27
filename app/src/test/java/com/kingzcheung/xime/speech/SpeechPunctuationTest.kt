@@ -147,11 +147,13 @@ class SpeechPunctuationTest {
         t.update(1, "你之前好好给我保证了，说的。", SpeechBoundary.PAUSE)
         t.update(2, "不用流式，用整句识别。", SpeechBoundary.LIMIT)
         t.update(3, "那肯定是哪里有问题的？", SpeechBoundary.PAUSE)
-        assertEquals("你之前好好给我保证了，说的 不用流式，用整句识别那肯定是哪里有问题的？你看这能看吗。",
+        // 现行生产行为（第二十三版）：停顿段尾的句号摘掉，段间中文补逗号、不再拿空格填；
+        // LIMIT 段尾标点同样摘掉后直接连上。整句重读仍决定真正的句号。
+        assertEquals("你之前好好给我保证了，说的，不用流式，用整句识别那肯定是哪里有问题的？你看这能看吗。",
             t.update(4, "你看这能看吗。", SpeechBoundary.STOP))
         val streaming = SpeechTranscript(keepMarks = true, pauseMarks = false)
         streaming.update(1, "第一句。", SpeechBoundary.PAUSE)
-        assertEquals("第一句 第二句还在说", streaming.update(2, "第二句还在说"))
+        assertEquals("第一句，第二句还在说", streaming.update(2, "第二句还在说"))
         val english = SpeechTranscript(keepMarks = true, pauseMarks = false)
         english.update(1, "hello world.", SpeechBoundary.PAUSE)
         assertEquals("hello world next one.", english.update(2, "next one.", SpeechBoundary.STOP))
@@ -179,8 +181,10 @@ class SpeechPunctuationTest {
         val s = LocalSpeechSession(Engine(), { shown.add(it) }, {}, wholeSentence = true)
         s.acceptPcm(loud); s.acceptPcm(silence); s.acceptPcm(loud)
         assertEquals("你好，世界，你好，世界。", s.finish())
-        assertTrue(shown.toString(), shown.any { it.startsWith("你好，世界 预览") })
-        assertTrue(shown.toString(), shown.none { it.startsWith("你好，世界。") || it.startsWith("你好，世界，预览") })
+        // 现行预览语义：停顿段尾句号不显示，段间补逗号（不再空格），预览接在逗号后；
+        // 说话中不出现句号，句号由松手整句重读决定。
+        assertTrue(shown.toString(), shown.any { it.startsWith("你好，世界，预览") })
+        assertTrue(shown.toString(), shown.none { it.startsWith("你好，世界。") })
     }
 
     @Test fun `no pause space keeps English word spaces`() {
@@ -219,7 +223,8 @@ class SpeechPunctuationTest {
             words.forEachIndexed { i, word -> transcript.update(i.toLong(), word, boundaries[i]) }
             return transcript.text()
         }
-        assertEquals("介绍 周杰伦", join(listOf("介绍", "周杰", "伦")))
+        // 停顿处中文补逗号（现行行为），强制切分处直接连上；英文词间仍留空格。
+        assertEquals("介绍，周杰伦", join(listOf("介绍", "周杰", "伦")))
         assertEquals("介绍 Jay Chou", join(listOf("介绍", "Jay", "Chou")))
     }
 }

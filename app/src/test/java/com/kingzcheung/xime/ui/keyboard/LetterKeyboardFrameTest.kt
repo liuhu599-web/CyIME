@@ -93,7 +93,7 @@ class LetterKeyboardFrameTest {
                     assertEquals(expected, actual)
                     val bottom = candidateQwertyGeometry(rows, false, true, false)
                     assertEquals(referenceBottom, bottom)
-                    assertEquals(.17f * (width - actual.gutterX * 2),
+                    assertEquals(2f / 15f * (width - actual.gutterX * 2), // 删除键同天坦底行回车，占 2/15
                         bottom.deleteWidth(width - actual.gutterX * 2), .001f)
                 }
             }

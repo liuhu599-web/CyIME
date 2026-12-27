@@ -110,7 +110,8 @@ class BackgroundImageSettingsTest {
             viewModel.refreshThemes()
             viewModel.setColorTheme(CustomImageTheme.ID)
         }
-        SettingsSearchFocus.open(SettingsSearchIndex.first { it.title == "用自己的图片" })
+        // 跳转表里已无「用自己的图片/动态背景」条目（设置精简）；定位锚点还在页面上，直接构造条目。
+        SettingsSearchFocus.open(SettingsSearchEntry("背景图片", "外观 › 主题与外观", SettingsRoutes.Theme, anchor = "背景图片"))
         rule.mainClock.autoAdvance = false
         rule.setContent { XimeTheme(darkTheme = true, themeId = CustomImageTheme.ID) { ThemeSettingsContent(onBack = {}) } }
         settle()
@@ -125,7 +126,7 @@ class BackgroundImageSettingsTest {
             rule.onAllNodesWithText(it).assertCountEquals(0)
         }
         render("background-image-1-images.png")
-        rule.runOnIdle { SettingsSearchFocus.open(SettingsSearchIndex.first { it.title == "动态背景" }) }
+        rule.runOnIdle { SettingsSearchFocus.open(SettingsSearchEntry("动态背景", "外观 › 主题与外观", SettingsRoutes.Theme, anchor = "动态背景")) }
         settle()
         render("background-image-2-motion.png")
     }

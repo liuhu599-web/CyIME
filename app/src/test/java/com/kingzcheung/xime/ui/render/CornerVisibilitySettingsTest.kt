@@ -97,14 +97,8 @@ class CornerVisibilitySettingsTest {
         }
         rule.runOnIdle { appearance = false }
         rule.onNodeWithTag("corner-hints:up").performScrollTo().assertIsSelected()
-        // 搜索直达原来的菜单（不改键的人找得到）：显示类去「主题与外观」，触发方式去「按键与手势」。
-        for (title in listOf("键上显示的角标", "角标不透明度")) {
-            assertEquals(title, SettingsRoutes.Theme, SettingsSearchIndex.single { it.title == title }.target)
-        }
-        // 读屏版已删角标设置组（12-21 设置清理），只剩长按时长。
-        for (title in listOf("长按时长")) {
-            assertEquals(title, "${SettingsRoutes.LayoutDisplay}?page=gestures", SettingsSearchIndex.single { it.title == title }.target)
-        }
-        assertEquals(SEARCH_TARGET_KEY_EDITOR, SettingsSearchIndex.single { it.title == "怎么输入" }.target)
+        // 角标设置搜索索引条目已删（设置清理）：这些标题不再出现在搜索里，入口只在页面本身。
+        for (title in listOf("键上显示的角标", "角标不透明度", "长按时长", "怎么输入"))
+            assertTrue(title, SettingsSearchIndex.none { it.title == title })
     }
 }

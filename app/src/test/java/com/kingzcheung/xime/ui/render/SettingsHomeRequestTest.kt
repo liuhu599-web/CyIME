@@ -50,11 +50,12 @@ class SettingsHomeRequestTest {
         rule.onNodeWithText("启用按键音").assertDoesNotExist()
     }
 
-    /** 冷启动直接进了插件页（起始页不是首页），之后点「设置」也回到首页。 */
+    /** 插件页已删：冷启动带旧插件路由直接落首页，不出现插件管理；之后点「设置」仍在首页。 */
     @Test fun homeRequestReplacesAShortcutStartPage() {
         var request by mutableStateOf<SettingsNavigationRequest?>(null)
         rule.setContent { XimeTheme { SettingsScreen(initialRoute = "plugins", navigationRequest = request) } }
-        rule.onNodeWithContentDescription("从文件安装插件").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.settings_title)).assertIsDisplayed()
+        rule.onNodeWithContentDescription("从文件安装插件").assertDoesNotExist()
         request = SettingsNavigationRequest(SettingsRoutes.Main, 1)
         rule.onNodeWithText(rule.activity.getString(R.string.settings_title)).assertIsDisplayed()
         rule.onNodeWithContentDescription("从文件安装插件").assertDoesNotExist()

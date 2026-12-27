@@ -44,6 +44,8 @@ class ClipboardGalleryRefreshTest {
     }
 
     @Test fun keptScreenshotStaysOnBoardWithoutBecomingAPasteHint() = runTest {
+        // 第二十七版「最近图片」固定关：相册截图不再进剪贴板、也不出粘贴提示；
+        // 只有明确固定/分组的那张仍按 ID 取回留在板上。
         val app = ApplicationProvider.getApplicationContext<Application>()
         val start = 1_000_000L
         installScreenshot(app, start)
@@ -58,7 +60,8 @@ class ClipboardGalleryRefreshTest {
         prefs.edit().remove("group_members").apply()
         images.refresh()
         runCurrent()
-        assertNotNull(images.preview.value)
+        assertNull(images.preview.value)
+        assertEquals(0, images.images.value.size)
         prefs.edit().putStringSet("pins", setOf(key)).apply()
         images.refresh()
         runCurrent()
@@ -66,7 +69,8 @@ class ClipboardGalleryRefreshTest {
         assertEquals(1, images.images.value.size)
     }
 
-    @Test fun hiddenKeyboardAndExpiredHintDoNotQueryTheGallery() = runTest {
+    @Test fun galleryFeedIsNeverQueriedAndNoHintAppears() = runTest {
+        // 最近图片固定关后：键盘弹出/收起/手动刷新都不查相册动态、不出截图提示。
         val app = ApplicationProvider.getApplicationContext<Application>()
         var queries = 0
         val start = 1_000_000L
@@ -80,19 +84,20 @@ class ClipboardGalleryRefreshTest {
         assertEquals(0, queries)
         images.setKeyboardVisible(true)
         runCurrent()
-        assertNotNull(images.preview.value)
-        assertEquals(1, queries)
+        assertNull(images.preview.value)
+        assertEquals(0, queries)
         images.setKeyboardVisible(false)
         runCurrent()
         advanceTimeBy(60_000)
         runCurrent()
         assertNull(images.preview.value)
-        assertEquals(1, queries)
+        assertEquals(0, queries)
         images.refresh()
         runCurrent()
-        assertEquals(2, queries)
+        assertEquals(0, queries)
         images.setKeyboardVisible(true)
         runCurrent()
-        assertEquals(3, queries)
+        assertEquals(0, queries)
+        assertNull(images.preview.value)
     }
 }

@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 class OrientationLayoutsTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
     private val zh = InputLanguage.CHINESE
-    private val entries = listOf("rime_ice", "t9_pinyin", "japanese", "japanese_kana")
+    private val entries = listOf("rime_ice", "double_pinyin_flypy", "japanese", "japanese_kana")
         .map { SchemaInfo(it, it, "", "", "") }
 
     private fun portrait() = RuntimeEnvironment.setQualifiers("w411dp-h891dp-port")
@@ -25,7 +25,7 @@ class OrientationLayoutsTest {
     @Test fun offByDefaultChangesNothing() {
         portrait()
         assertFalse(OrientationLayouts.isEnabled(ctx))
-        InputModes.selectProfile(ctx, "t9_pinyin", zh)
+        InputModes.selectProfile(ctx, "double_pinyin_flypy", zh)
         landscape()
         InputModes.selectProfile(ctx, "rime_ice", zh)
         assertNull(OrientationLayouts.slot(ctx, zh, true))
@@ -35,20 +35,20 @@ class OrientationLayoutsTest {
         assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "rime_ice", entries))
     }
 
-    @Test fun landscapeQwertyPortraitNineKeys() {
+    @Test fun landscapeFullPinyinPortraitFlypy() {
         portrait()
-        InputModes.selectProfile(ctx, "t9_pinyin", zh)
+        InputModes.selectProfile(ctx, "double_pinyin_flypy", zh)
         OrientationLayouts.setEnabled(ctx, true)
-        // 竖屏九键时转横屏点 26 键：横屏记 26 键，竖屏补记成之前的九键。
+        // 竖屏小鹤双拼时转横屏点全拼：横屏记全拼，竖屏补记成之前的小鹤双拼。
         landscape()
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
         InputModes.selectProfile(ctx, "rime_ice", zh)
         assertEquals("rime_ice", OrientationLayouts.slot(ctx, zh, true))
-        assertEquals("t9_pinyin", OrientationLayouts.slot(ctx, zh, false))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.slot(ctx, zh, false))
         portrait()
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "rime_ice", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "rime_ice", entries))
         landscape()
-        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
         // 已在这个方向的条目上：不动。
         assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "rime_ice", entries))
     }
@@ -56,14 +56,14 @@ class OrientationLayoutsTest {
     @Test fun otherLanguagesRemovedEntriesAndSwitchingOffKeepTheCurrentEntry() {
         portrait()
         OrientationLayouts.setEnabled(ctx, true)
-        InputModes.selectProfile(ctx, "t9_pinyin", zh)
+        InputModes.selectProfile(ctx, "double_pinyin_flypy", zh)
         landscape()
         InputModes.selectProfile(ctx, "rime_ice", zh)
         // 日语没记过，中文的记录不影响日语。
         assertEquals("japanese_kana", OrientationLayouts.prepared(ctx, "japanese_kana", entries))
         // 记的条目被删掉了：留在当前条目。
         portrait()
-        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "rime_ice", entries.filter { it.schemaId != "t9_pinyin" }))
+        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "rime_ice", entries.filter { it.schemaId != "double_pinyin_flypy" }))
         // 关掉后清掉记录，再打开也不会带回旧布局。
         OrientationLayouts.setEnabled(ctx, false)
         OrientationLayouts.setEnabled(ctx, true)
@@ -74,36 +74,36 @@ class OrientationLayoutsTest {
     private fun outerScreen() = RuntimeEnvironment.setQualifiers("sw380dp-w380dp-h820dp-port")
     private fun innerScreen() = RuntimeEnvironment.setQualifiers("sw650dp-w650dp-h820dp-port")
 
-    /** GitHub #396：折叠屏外屏九键、内屏 26 键，两块屏都是竖屏，开合后各是各的。 */
+    /** GitHub #396：折叠屏外屏小鹤双拼、内屏全拼，两块屏都是竖屏，开合后各是各的。 */
     @Test fun foldableScreensKeepTheirOwnLayout() {
         outerScreen()
         OrientationLayouts.setEnabled(ctx, true)
         assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "rime_ice", entries))
-        InputModes.selectProfile(ctx, "t9_pinyin", zh)
-        // 展开到内屏：内屏还没记过，先不换；点 26 键记到内屏。
+        InputModes.selectProfile(ctx, "double_pinyin_flypy", zh)
+        // 展开到内屏：内屏还没记过，先不换；点全拼记到内屏。
         innerScreen()
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
         InputModes.selectProfile(ctx, "rime_ice", zh)
         assertEquals("rime_ice", OrientationLayouts.slot(ctx, zh, false))
-        // 合上回外屏是九键，再展开是 26 键。
+        // 合上回外屏是小鹤双拼，再展开是全拼。
         outerScreen()
-        assertEquals("t9_pinyin", OrientationLayouts.slot(ctx, zh, false))
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "rime_ice", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.slot(ctx, zh, false))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "rime_ice", entries))
         innerScreen()
-        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("rime_ice", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
     }
 
     /** 打开记忆后在外屏没选过布局：在内屏第一次换布局时，外屏补记成换之前用的。 */
     @Test fun foldableOuterScreenIsBackfilledWithThePreviousLayout() {
         outerScreen()
-        InputModes.selectProfile(ctx, "t9_pinyin", zh)
+        InputModes.selectProfile(ctx, "double_pinyin_flypy", zh)
         OrientationLayouts.setEnabled(ctx, true)
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
         innerScreen()
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "t9_pinyin", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "double_pinyin_flypy", entries))
         InputModes.selectProfile(ctx, "rime_ice", zh)
         outerScreen()
-        assertEquals("t9_pinyin", OrientationLayouts.prepared(ctx, "rime_ice", entries))
+        assertEquals("double_pinyin_flypy", OrientationLayouts.prepared(ctx, "rime_ice", entries))
     }
 
     /**

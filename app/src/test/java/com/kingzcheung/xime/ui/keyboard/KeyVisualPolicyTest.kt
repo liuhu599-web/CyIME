@@ -13,13 +13,13 @@ import org.junit.Test
 class KeyVisualPolicyTest {
     private val tolerance = 0.01f
 
-    @Test fun phoneQwertyUsesTargetGapsAndEightDpGutter() {
+    @Test fun phoneQwertyUsesTargetGapsAndFourDpGutter() {
         val m = keyVisualMetrics(KeyVisualPolicy.Qwerty, 360f, 260f, columns = 10f)
-        assertEquals(8f, m.gutterX, tolerance)          // 手机左右各 8dp 呼吸空间
+        assertEquals(4f, m.gutterX, tolerance)          // 第三十三版照天坦：手机左右 gutter 收至约 4dp
         assertEquals(2.25f, m.insetX!!, tolerance)      // 总缝 4.5dp
         assertEquals(2.75f, m.insetY!!, tolerance)      // 总缝 5.5dp
         assertEquals(1.0f, m.scale, tolerance)          // 格短边 34.4dp < 60dp 参考格，不再缩小
-        assertEquals(29.9f, m.capShortEdge, tolerance)  // 键帽短边 = 34.4 - 4.5
+        assertEquals(30.7f, m.capShortEdge, tolerance)  // 键帽短边 = 格宽 35.2 - 总缝 4.5
     }
 
     @Test fun wideKeysOnPhoneQwertyShrinkSidesAndColumnGapOnly() {
@@ -81,9 +81,9 @@ class KeyVisualPolicyTest {
         val m = keyVisualMetrics(KeyVisualPolicy.Qwerty, 800f, 420f, columns = 10f)
         // 内容宽被 10 × (62 + 4.5) 限制 → 66.5dp/格，多出的宽度全部变成左右 gutter
         assertEquals(67.5f, m.gutterX, tolerance)
-        assertEquals(5.75f, m.insetX!!, tolerance)
-        assertEquals(5.32f, m.insetY!!, tolerance)
-        assertEquals(1.93f, m.scale, tolerance)
+        assertEquals(5.58f, m.insetX!!, tolerance)
+        assertEquals(5.19f, m.insetY!!, tolerance)
+        assertEquals(1.89f, m.scale, tolerance)
         assertTrue("键帽宽度不超过 62dp：${m.capShortEdge}", m.capShortEdge <= 62f)
     }
 

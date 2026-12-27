@@ -173,8 +173,10 @@ class SpeechRecognitionLanguageSessionTest {
             whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_USE_LOCAL), any())).thenAnswer { useLocal }
             whenever(prefs.getString(eq(SettingsPreferences.KEY_STT_ONLINE_PLUGIN_ID), any())).thenAnswer { pluginId }
             whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_KEEP_ENGINE_ALIVE), any())).thenAnswer { keepAlive }
-            // Residency is now read as idle minutes (0 = keep), defaulting from the old switch; an unstubbed getInt was 0 = always resident.
+            // 常驻现读引擎空闲分钟（0 = 永不释放，默认 10 分钟）；旧开关存值不再决定常驻。
             whenever(prefs.getInt(any(), any())).thenAnswer { it.getArgument(1) }
+            whenever(prefs.getInt(eq(SettingsPreferences.KEY_STT_ENGINE_IDLE_MINUTES), any()))
+                .thenAnswer { if (keepAlive) 0 else 10 }
             if (duckMedia) {
                 val audio = mock<AudioManager>()
                 whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audio)
@@ -198,9 +200,8 @@ class SpeechRecognitionLanguageSessionTest {
                 delayed.removeAll { scheduled -> scheduled.first === runnable }
                 null
             }.whenever(handler).removeCallbacks(any())
-            manager = SpeechRecognitionManager(context, {
-                if (useLocal) backend else if (pluginId == "online-c") anotherOnlineBackend else onlineBackend
-            }, handler) {
+            // 生产工厂强制本地（selectedBackendConfiguration 恒 local）：旧在线存值不换后端。
+            manager = SpeechRecognitionManager(context, { backend }, handler) {
                 Microphone().also { microphones += it }.record
             }
             manager.setCallbacks(onResult = { results += it }, onPartialResult = { results += it },
@@ -256,7 +257,8 @@ class SpeechRecognitionLanguageSessionTest {
         assertTrue(f.results.isEmpty())
     }
 
-    @Test fun changingFromResidentLocalToOnlineReplacesTheActualBackend() = Fixture().use { f ->
+    @Test fun oldOnlinePluginValuesNeverReplaceTheLocalBackend() = Fixture().use { f ->
+        // 第二十六版强制本地：旧的在线插件/不用本地存值不读，后端恒为本地，不切到在线后端。
         f.manager.startRecognition()
         f.session()
         f.manager.stopRecognition()
@@ -265,43 +267,15 @@ class SpeechRecognitionLanguageSessionTest {
         f.useLocal = false
         f.pluginId = "online-b"
         f.manager.startRecognition()
-        f.await { f.onlineBackend.sessions.isNotEmpty() }
-        assertEquals(1, f.backend.events.count { it.startsWith("start:") })
-        assertEquals(1, f.onlineBackend.events.count { it.startsWith("start:") })
-        assertTrue(f.errors.isEmpty())
-    }
-
-    @Test fun changingOnlinePluginReplacesBackendBeforeNextRecording() = Fixture(preload = false).use { f ->
-        f.useLocal = false
-        f.pluginId = "online-a"
-        f.manager.startRecognition()
-        f.await { f.onlineBackend.sessions.isNotEmpty() }
+        f.session()
         f.manager.stopRecognition()
-        f.onlineBackend.allowClose.countDown()
-        f.await { f.onlineBackend.completedStops.get() == 1 }
-
+        f.await { f.backend.completedStops.get() == 2 }
         f.pluginId = "online-c"
         f.manager.startRecognition()
-        f.await { f.anotherOnlineBackend.sessions.isNotEmpty() }
-        assertEquals(1, f.onlineBackend.events.count { it.startsWith("start:") })
-        assertEquals(1, f.anotherOnlineBackend.events.count { it.startsWith("start:") })
-        assertTrue(f.errors.isEmpty())
-    }
-
-    @Test fun changingOnlineToLocalUsesNewLocalBackend() = Fixture(preload = false).use { f ->
-        f.useLocal = false
-        f.pluginId = "online-a"
-        f.manager.startRecognition()
-        f.await { f.onlineBackend.sessions.isNotEmpty() }
-        f.manager.stopRecognition()
-        f.onlineBackend.allowClose.countDown()
-        f.await { f.onlineBackend.completedStops.get() == 1 }
-
-        f.useLocal = true
-        f.manager.startRecognition()
         f.session()
-        assertEquals(1, f.onlineBackend.events.count { it.startsWith("start:") })
-        assertEquals(1, f.backend.events.count { it.startsWith("start:") })
+        assertEquals(3, f.backend.events.count { it.startsWith("start:") })
+        assertTrue(f.onlineBackend.events.isEmpty())
+        assertTrue(f.anotherOnlineBackend.events.isEmpty())
         assertTrue(f.errors.isEmpty())
     }
 
@@ -730,7 +704,7 @@ class SpeechRecognitionLanguageSessionTest {
         assertTrue(f.results.isEmpty())
     }
 
-    @Test fun localStopFinalMarksOnlyStopFinalFromLocalBackend() = Fixture().use { f ->
+    @Test fun localStopFinalMarksStopFinalFromLocalBackend() = Fixture().use { f ->
         f.backend.isLocalBackend = true
         f.backend.allowClose.countDown()
         val observed = CopyOnWriteArrayList<Pair<Boolean, List<SpeechSegment>>>()
@@ -752,22 +726,6 @@ class SpeechRecognitionLanguageSessionTest {
         f.await { observed.any { !it.first && it.second.any { s -> s.text == "closing result" } } }
         val stopFinal = observed.last { !it.first }.second.single()
         assertTrue(stopFinal.localStopFinal)
-
-        // Online backend stop: localStopFinal must be false
-        observed.clear()
-        f.pluginId = "online"
-        f.useLocal = false
-        f.onlineBackend.isLocalBackend = false
-        f.onlineBackend.allowClose.countDown()
-        f.manager.startRecognition(InputLanguage.CHINESE)
-        f.await { f.onlineBackend.sessions.isNotEmpty() }
-        f.onlineBackend.sessions.remove()
-        f.await { f.microphones.last().starts.get() == 1 }
-        f.microphones.last().feed(202)
-        f.await { f.onlineBackend.audio.isNotEmpty() }
-        f.manager.stopRecognition()
-        f.await { observed.any { !it.first } }
-        assertFalse(observed.last { !it.first }.second.single().localStopFinal)
     }
 
     @Test fun localModeNeverFallsBackToOnlineAudioUploadWhenLocalBackendUnavailable() {

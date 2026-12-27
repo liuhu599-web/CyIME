@@ -26,6 +26,97 @@ class LetterLayoutsTest {
         LetterLayouts.setForTest(InputLanguage.CHINESE, null)
     }
 
+    /** 导入全拼与双拼都只打标准 26 键：旧排列存值不换键序，方案与引擎不变。 */
+    @Test fun importedPinyinKeepsStandardKeysAndItsOwnDictionary() {
+        val external = SchemaInfo("example_zh", "我的全拼", "", "", "", language = InputLanguage.CHINESE,
+            scheme = InputScheme.PINYIN)
+        LetterLayouts.setForTest(InputLanguage.CHINESE, ColemakLayout.ID)
+        assertEquals(InputLayout.QWERTY.id, external.profile.layout.id)
+        assertEquals(EngineProfile.Rime("example_zh"), external.profile.engineProfile)
+        assertEquals(InputLayout.QWERTY, entry("rime_ice").profile.layout)
+        assertFalse(InputProfileSelection.sameScheme(entry("rime_ice"), external))
+    }
+
+    @Test fun doublePinyinTypesOnStandardKeysOnly() {
+        val all = entries + listOf("double_pinyin_flypy", "double_pinyin_flypy_14jian", DoublePinyinScheme.ZIRANMA_ID)
+            .map { SchemaInfo(it, if (it == DoublePinyinScheme.ZIRANMA_ID) "自然码" else "小鹤双拼", "", "", "") }
+        fun e(id: String) = all.first { it.schemaId == id }
+        for (id in listOf("double_pinyin_flypy", DoublePinyinScheme.ZIRANMA_ID))
+            assertEquals(listOf(InputLayout.QWERTY.id),
+                InputProfileSelection.layoutsOf(e(id), all).map { it.id })
+        assertEquals(listOf(InputLayout.MERGED14.id), InputProfileSelection.layoutsOf(e("double_pinyin_flypy_14jian"), all).map { it.id })
+        LetterLayouts.setForTest(InputLanguage.CHINESE, ColemakLayout.ID)
+        val profile = InputProfiles.current(DoublePinyinScheme.ZIRANMA_ID)
+        assertEquals(InputScheme.DOUBLE_PINYIN, profile.scheme)
+        assertEquals(EngineProfile.Rime(DoublePinyinScheme.ZIRANMA_ID), profile.engineProfile)
+        assertEquals(InputLayout.QWERTY.id, profile.layout.id)
+        assertNull(KeysConfigHelper.letterLayout("double_pinyin_flypy", false))
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", false))
+        assertEquals(InputLayout.QWERTY.id, InputProfiles.current("rime_ice", asciiMode = true).layout.id)
+    }
+
+    @Test fun colemakIsABuiltinLetterLayoutLikeCyletix10() {
+        val colemak = ColemakLayout.preset
+        assertEquals(listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm"), colemak.rows.map { it.joinToString("") })
+        assertTrue(colemak.valid())
+        assertEquals("Colemak", colemak.name)
+        assertEquals("Cyletix10（实验）", Cyletix10Layout.preset.name)
+        assertEquals(listOf(QwjrtkLayout.ID, Cyletix10Layout.ID, ColemakLayout.ID, TypewiseLayout.ID),
+            BuiltinLetterLayouts.ids.toList())
+        for (id in BuiltinLetterLayouts.ids) {
+            assertTrue(id in ChineseSchemas.ids)
+            assertTrue(CustomKeyboardLayouts.isCustom(id))
+            assertSame(BuiltinLetterLayouts.find(id), CustomKeyboardLayouts.find(id))
+            assertEquals(InputScheme.PINYIN, InputProfiles.describe(id).scheme)
+        }
+        assertEquals("Colemak", SchemaInfo(ColemakLayout.ID, "Colemak", "", "", "").resourceLabel)
+        // 第二十七版字母排列全删：预设数据还在，但不再作为可选布局出现，旧存值忽略。
+        for (language in InputLanguage.entries) {
+            assertEquals(emptyList<CustomKeyboardLayout>(), LetterLayouts.choices(entries, language))
+            assertNull(LetterLayouts.chosen(language))
+            assertNull(LetterLayouts.chosenSection(language))
+        }
+    }
+
+    @Test fun noLanguageOffersLetterArrangementsAnyMore() {
+        // 第二十七版只留标准 26 键：中文、英文、日语都不再列 Colemak/Cyletix10 等字母排列。
+        val chineseLetterLayouts = InputProfileSelection.layouts(entries, entry("rime_ice"))
+            .filter { CustomKeyboardLayouts.find(it.id)?.let(LetterLayouts::typable) == true }
+        assertEquals(emptyList<String>(), chineseLetterLayouts.map { it.id })
+        for (id in listOf(InputModes.ENGLISH, "japanese")) {
+            val offered = InputProfileSelection.layouts(entries, entry(id))
+            assertEquals(entry(id).baseProfile.layout, offered.first())
+            assertEquals(emptyList<String>(), offered.drop(1).map { it.id }
+                .filter { CustomKeyboardLayouts.find(it)?.let(LetterLayouts::typable) == true })
+        }
+        for (id in listOf("japanese_kana", "pinyin_14jian", "rime_ice"))
+            assertEquals(listOf(entry(id).profile.layout), InputProfileSelection.layoutsOf(entry(id), entries))
+    }
+
+    @Test fun storedArrangementsAreIgnoredEverywhere() {
+        // 旧存值写成 Cyletix10/Colemak：英文、日语、中文键盘都回到标准 26 键，方案与引擎不变。
+        LetterLayouts.setForTest(InputLanguage.ENGLISH, Cyletix10Layout.ID)
+        LetterLayouts.setForTest(InputLanguage.JAPANESE, ColemakLayout.ID)
+        val english = InputProfiles.current("rime_ice", asciiMode = true)
+        assertEquals(InputLanguage.ENGLISH, english.language)
+        assertEquals(InputScheme.DIRECT, english.scheme)
+        assertEquals(EngineProfile.Direct, english.engineProfile)
+        assertEquals(InputLayout.QWERTY.id, english.layout.id)
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", true))
+
+        val japanese = InputProfiles.current("japanese")
+        assertEquals(InputScheme.ROMAJI, japanese.scheme)
+        assertEquals(EngineProfile.Rime("japanese"), japanese.engineProfile)
+        assertEquals(InputLayout.QWERTY.id, japanese.layout.id)
+        assertNull(KeysConfigHelper.letterLayout("japanese", false))
+
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", false))
+        assertNull(KeysConfigHelper.letterLayout(Cyletix10Layout.ID, false))
+        assertNull(KeysConfigHelper.letterLayout("japanese_kana", false))
+        LetterLayouts.setForTest(InputLanguage.ENGLISH, null)
+        assertEquals(InputLayout.QWERTY.id, InputProfiles.current("rime_ice", asciiMode = true).layout.id)
+    }
+
     /** 双拼（小鹤、自然码、自定义）和英文、日语罗马字一样，能用中文拼音提供的字母布局；14 键版本照旧只有 14 键。 */
     @Test fun importedPinyinCanChangeLetterOrderWithoutSwitchingToTheBundledDictionary() {
         val external = SchemaInfo("example_zh", "我的全拼", "", "", "", language = InputLanguage.CHINESE,
@@ -83,20 +174,26 @@ class LetterLayoutsTest {
             assertSame(BuiltinLetterLayouts.find(id), CustomKeyboardLayouts.find(id))
             assertEquals(InputScheme.PINYIN, InputProfiles.describe(id).scheme)
         }
-        assertEquals("Colemak · 内置", SchemaInfo(ColemakLayout.ID, "Colemak", "", "", "").resourceLabel)
+        assertEquals("Colemak", SchemaInfo(ColemakLayout.ID, "Colemak", "", "", "").resourceLabel)
+        // 第二十七版字母排列全删：预设数据还在，但不再作为可选布局出现，旧存值忽略。
+        for (language in InputLanguage.entries) {
+            assertEquals(emptyList<CustomKeyboardLayout>(), LetterLayouts.choices(entries, language))
+            assertNull(LetterLayouts.chosen(language))
+            assertNull(LetterLayouts.chosenSection(language))
+        }
     }
 
-    @Test fun englishAndJapaneseOfferExactlyTheChineseLetterLayouts() {
+    @Test fun noLanguageOffersLetterArrangementsAnyMore() {
+        // 第二十七版只留标准 26 键：中文、英文、日语都不再列 Colemak/Cyletix10 等字母排列。
         val chineseLetterLayouts = InputProfileSelection.layouts(entries, entry("rime_ice"))
             .filter { CustomKeyboardLayouts.find(it.id)?.let(LetterLayouts::typable) == true }
-        assertEquals(listOf(Cyletix10Layout.ID, ColemakLayout.ID), chineseLetterLayouts.map { it.id })
+        assertEquals(emptyList<String>(), chineseLetterLayouts.map { it.id })
         for (id in listOf(InputModes.ENGLISH, "japanese")) {
             val offered = InputProfileSelection.layouts(entries, entry(id))
             assertEquals(entry(id).baseProfile.layout, offered.first())
-            // Same ids and the user's own names, never copies with new labels.
-            assertEquals(chineseLetterLayouts, offered.drop(1))
+            assertEquals(emptyList<String>(), offered.drop(1).map { it.id }
+                .filter { CustomKeyboardLayouts.find(it)?.let(LetterLayouts::typable) == true })
         }
-        // Kana and Chinese entries offer only their own layout (which one depends on loaded bindings).
         for (id in listOf("japanese_kana", "pinyin_14jian", "rime_ice"))
             assertEquals(listOf(entry(id).profile.layout), InputProfileSelection.layoutsOf(entry(id), entries))
     }
@@ -155,7 +252,7 @@ class LetterLayoutsTest {
         }
     }
 
-    /** Typewise: four staggered rows, offered like any other letter layout, swipes stay with their letters. */
+    /** Typewise 蜂窝预设数据还在，但排列已删、不再可选，旧存值忽略。 */
     @Test fun typewiseIsAHoneycombLetterLayout() {
         val typewise = TypewiseLayout.preset
         assertEquals(listOf("wetyio", "qsrgukp", "adfhjl", "zxcvbnm"), typewise.rows.map { it.joinToString("") })
@@ -171,11 +268,12 @@ class LetterLayoutsTest {
             "w" to KeyGestureConfig(swipeUp = GestureDef(label = "2", value = "2")))
         assertEquals("1", typewise.gestures(base)["q"]?.swipeUp?.label)
         assertEquals("2", typewise.gestures(base)["w"]?.swipeUp?.label)
+        // 蜂窝排列已删：英文/日语布局列表里不再有它，旧存值也不改变键盘。
         val all = entries + SchemaInfo(TypewiseLayout.ID, "Typewise", "", "", "")
         for (id in listOf(InputModes.ENGLISH, "japanese"))
-            assertTrue(InputProfileSelection.layouts(all, all.first { it.schemaId == id }).any { it.id == TypewiseLayout.ID })
+            assertFalse(InputProfileSelection.layouts(all, all.first { it.schemaId == id }).any { it.id == TypewiseLayout.ID })
         LetterLayouts.setForTest(InputLanguage.ENGLISH, TypewiseLayout.ID)
-        assertEquals(typewise.typingRows(), KeysConfigHelper.letterLayout("rime_ice", true)?.typingRows())
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", true))
     }
 
     /** Romaji needs only letters: each arrangement has all 26, and swipes stay where the finger expects them. */

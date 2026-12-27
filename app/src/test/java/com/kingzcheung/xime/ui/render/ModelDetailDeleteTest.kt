@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.model.ModelStorage
-import com.kingzcheung.xime.settings.LanguagePreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.settings.SettingsScreen
 import com.kingzcheung.xime.ui.settings.modelDeleteNote
@@ -23,7 +22,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** 11-03 截图：扩展 › 模型详情只能下载、删不掉。装好的模型在详情页也能删。 */
+/**
+ * 模型详情页已随市场路由整删（第二十七版，旧路由落首页）；模型删除在系统 › 模型管理：
+ * 语音/整句行给删除大按钮，白名单外已装旧模型（如俄语补全词表 words-ru，只留中英后已停用）
+ * 在「已停用的旧模型」组只给删除。
+ */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w360dp-h680dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,14 +42,10 @@ class ModelDetailDeleteTest {
             writeText("xime_index:\n  base_urls: []\n")
         }
         KeyboardThemes.initFromConfig(app)
-        // 直接写语言开关，不走 LanguagePreferences.save（那会顺带排下载和部署）。
-        SettingsPreferences.getPrefsPublic(app).edit()
-            .putStringSet(LanguagePreferences.KEY, setOf("zh", "en", "ru")).commit()
     }
 
     @After fun cleanUp() {
         ModelStorage.getModelDir(app, modelId).deleteRecursively()
-        SettingsPreferences.getPrefsPublic(app).edit().remove(LanguagePreferences.KEY).commit()
     }
 
     private fun installWordList() {
@@ -56,44 +55,61 @@ class ModelDetailDeleteTest {
         source.copyTo(wordList, overwrite = true)
     }
 
-    @Test fun installedModelCanBeDeletedFromDetailPage() {
+    private fun openModelManagement() {
+        rule.setContent { XimeTheme { SettingsScreen(initialRoute = "model_local") } }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-local-list").fetchSemanticsNodes().isNotEmpty() }
+        // 等扫盘加载完（旧模型组据此出现），再滚动定位。
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("语音模型").fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithText("正在检查已下载的模型…").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    /** 旧模型组在列表底部，LazyColumn 没滚到不组合，先滚到删除按钮。 */
+    private fun scrollToLegacyDelete() {
+        rule.onNodeWithTag("model-local-list").performScrollToNode(hasTestTag("model-legacy-delete:$modelId"))
+    }
+
+    @Test fun installedLegacyModelCanBeDeletedFromModelManagement() {
         installWordList()
-        rule.setContent { XimeTheme { SettingsScreen(initialRoute = "model_market_detail/$modelId") } }
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-detail-delete").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("model-detail-delete").performScrollTo().performClick()
-        rule.onNodeWithText("删除模型").assertIsDisplayed()
-        // 俄语开着：打俄语时词表会自动重新下载，确认框里说清楚。
-        rule.onNodeWithText("俄语还开着", substring = true).assertIsDisplayed()
-        rule.onNodeWithTag("model-delete-confirm").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-detail-delete").fetchSemanticsNodes().isEmpty() }
+        openModelManagement()
+        scrollToLegacyDelete()
+        rule.onNodeWithTag("model-legacy-delete:$modelId").performClick()
+        rule.onNodeWithText("删除旧模型").assertIsDisplayed()
+        rule.onNodeWithTag("model-legacy-delete-confirm").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-legacy-row:$modelId").fetchSemanticsNodes().isEmpty() }
         assertFalse(wordList.exists())
-        // 删掉后版本卡片回到「下载」，可以重新装。
-        rule.onNodeWithText("下载").assertExists()
     }
 
     @Test fun cancelKeepsTheModel() {
         installWordList()
-        rule.setContent { XimeTheme { SettingsScreen(initialRoute = "model_market_detail/$modelId") } }
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("model-detail-delete").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("model-detail-delete").performScrollTo().performClick()
+        openModelManagement()
+        scrollToLegacyDelete()
+        rule.onNodeWithTag("model-legacy-delete:$modelId").performClick()
         rule.onNodeWithText("取消").performClick()
-        rule.onNodeWithText("删除模型").assertDoesNotExist()
+        rule.onNodeWithText("删除旧模型").assertDoesNotExist()
         assertTrue(wordList.isFile)
-        rule.onNodeWithTag("model-detail-delete").assertExists()
+        rule.onNodeWithTag("model-legacy-delete:$modelId").assertExists()
     }
 
-    @Test fun notInstalledShowsNoDeleteButton() {
-        rule.setContent { XimeTheme { SettingsScreen(initialRoute = "model_market_detail/$modelId") } }
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("下载").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("model-detail-delete").assertDoesNotExist()
+    @Test fun notInstalledShowsNoLegacyRow() {
+        openModelManagement()
+        // 语音模型组出来了，说明页面已加载完；没装的旧模型不出现、更没有删除按钮。
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("语音模型").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("model-legacy-row:$modelId").assertDoesNotExist()
+        rule.onNodeWithTag("model-legacy-delete:$modelId").assertDoesNotExist()
     }
 
-    @Test fun reDownloadNoteOnlyWhenTheLanguageIsOn() {
-        assertEquals("俄语还开着，打俄语时会重新下载。", modelDeleteNote(app, modelId))
+    @Test fun reDownloadNoteNeverShowsNowThatOnlyChineseAndEnglishRemain() {
+        // 只留中文、英文（第二十七版）：旧存值里写了俄语也读不回来，删词表不再提示会重新下载。
         SettingsPreferences.getPrefsPublic(app).edit()
-            .putStringSet(LanguagePreferences.KEY, setOf("zh", "en")).commit()
-        assertNull(modelDeleteNote(app, modelId))
-        // 不是补全词表的模型不提示。
-        assertNull(modelDeleteNote(app, "not-a-word-list"))
+            .putStringSet(com.kingzcheung.xime.settings.LanguagePreferences.KEY, setOf("zh", "en", "ru")).commit()
+        try {
+            assertNull(modelDeleteNote(app, modelId))
+            assertNull(modelDeleteNote(app, "not-a-word-list"))
+        } finally {
+            SettingsPreferences.getPrefsPublic(app).edit()
+                .remove(com.kingzcheung.xime.settings.LanguagePreferences.KEY).commit()
+        }
     }
 }

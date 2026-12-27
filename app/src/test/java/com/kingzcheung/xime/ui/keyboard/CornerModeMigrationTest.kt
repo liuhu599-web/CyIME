@@ -92,14 +92,14 @@ class CornerModeMigrationTest {
 
     @Test fun `1_16_13 long press written into the corner cards converts back`() {
         // 1.16.13 选「长按」时四个键盘都去掉了角标（有多选存法）。
-        val stripped = KeySlides(emptySet(), setOf(L), emptySet(), setOf(G))
+        val stripped = KeySlides(emptySet(), setOf(L), emptySet(), emptySet())
         val m = old(stripped, mode = SymbolInputMode.LONG_PRESS).migrateCornerModes(setsStored = true)
         for (kb in SlideKeyboard.entries) {
             assertTrue("$kb", C in m.keySlides[kb])
             assertEquals("$kb", CornerMode.SWIPE_LONG, m.cornerModes[kb])
         }
         assertEquals(SymbolInputMode.LONG_PRESS, m.forSlideKeyboard(SlideKeyboard.CHINESE_LETTERS).symbolInputMode)
-        assertEquals(setOf(C, G), m.keySlides[SlideKeyboard.OTHER_LETTERS])
+        assertEquals(setOf(C), m.keySlides[SlideKeyboard.OTHER_LETTERS])
     }
 
     @Test fun `old bubble or swipe choice is copied to all four keyboards`() {
@@ -109,18 +109,19 @@ class CornerModeMigrationTest {
         for (kb in SlideKeyboard.entries) assertEquals("$kb", CornerMode.SWIPE, swipe.cornerModes[kb])
     }
 
-    @Test fun `keyboards whose swipes were taken keep bubble plus corners on long press`() {
-        // 原来开滑行的键盘没勾角标、长按弹气泡＋角标：加上输入角标，被占着时临时按「仅长按」走，手感同原来。
+    @Test fun `keyboards whose swipes are taken keep bubble plus corners on long press`() {
+        // 九键选字母占着滑动、没勾角标、长按弹气泡＋角标：加上输入角标，被占着时临时按「仅长按」走。
+        // 滑行已删：中文键盘旧滑行存值不合法、保持默认角标。
         val slides = defaults.set(SlideKeyboard.CHINESE_LETTERS, setOf(G)).set(SlideKeyboard.T9, setOf(L))
         val m = old(slides).migrateCornerModes(setsStored = true)
-        assertEquals(setOf(C, G), m.keySlides[SlideKeyboard.CHINESE_LETTERS])
+        assertEquals(setOf(C), m.keySlides[SlideKeyboard.CHINESE_LETTERS])
         assertEquals(setOf(C, L), m.keySlides[SlideKeyboard.T9])
-        assertEquals(CornerMode.SWIPE, m.cornerModes[SlideKeyboard.CHINESE_LETTERS])
-        assertEquals(CornerMode.LONG_ONLY, m.effectiveCornerMode(SlideKeyboard.CHINESE_LETTERS))
-        // 关掉滑行就回到存着的「滑动输入」。
-        val off = m.toggleKeySlide(SlideKeyboard.CHINESE_LETTERS, G, false)
-        assertEquals(CornerMode.SWIPE, off.effectiveCornerMode(SlideKeyboard.CHINESE_LETTERS))
-        assertTrue(off.forSlideKeyboard(SlideKeyboard.CHINESE_LETTERS).cornerSwipeActive)
+        assertEquals(CornerMode.SWIPE, m.cornerModes[SlideKeyboard.T9])
+        assertEquals(CornerMode.LONG_ONLY, m.effectiveCornerMode(SlideKeyboard.T9))
+        // 关掉选字母就回到存着的「滑动输入」。
+        val off = m.toggleKeySlide(SlideKeyboard.T9, L, false)
+        assertEquals(CornerMode.SWIPE, off.effectiveCornerMode(SlideKeyboard.T9))
+        assertTrue(off.forSlideKeyboard(SlideKeyboard.T9).cornerSwipeActive)
     }
 
     @Test fun `delete key keeps its old direction when it stops following the corner direction`() {

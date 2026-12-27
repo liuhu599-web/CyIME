@@ -124,7 +124,8 @@ class SpellingPatchesTest {
     }
 
     /** 双拼在自建合并键布局上的版本也写模糊音：只认这些版本的方案文件，不认全拼布局、14 键和补丁文件。 */
-    @Test fun doublePinyinLayoutVariantsAreListedFromTheRimeDirectory() {
+    @Test fun doublePinyinLayoutVariantsAreNoLongerPatched() {
+        // 第二十七版双拼只留小鹤 26 键：自建布局版本不再列、不再写拼写补丁。
         val dir = kotlin.io.path.createTempDirectory("spelling").toFile()
         try {
             val layout = "custom_pinyin_" + "2".repeat(32)
@@ -133,20 +134,20 @@ class SpellingPatchesTest {
             for (id in listOf("rime_ice", DoublePinyinScheme.FLYPY.id, layout, ziranma, flypy, DoublePinyinScheme.k14Id(DoublePinyinScheme.ZIRANMA_ID)))
                 java.io.File(dir, "$id.schema.yaml").writeText("schema:\n  schema_id: $id\n")
             java.io.File(dir, "$flypy.custom.yaml").writeText("patch:\n")
-            assertEquals(listOf(flypy, ziranma), SpellingPatches.doublePinyinLayoutVariants(dir))
+            assertEquals(emptyList<String>(), SpellingPatches.doublePinyinLayoutVariants(dir))
         } finally {
             dir.deleteRecursively()
         }
     }
 
-    /** 11-23 群里：导入的 18 键全拼开了模糊音不生效。认得出的中文全拼（不是九键、不是查表用的）也写模糊音。 */
-    @Test fun importedFullPinyinSchemasAlsoGetFuzzyRules() {
+    /** 第二十七版导入全拼方案已删：目录里就算有 18 键/朙月方案文件，也不再给它们写模糊音补丁。 */
+    @Test fun importedFullPinyinSchemasNoLongerGetFuzzyRules() {
         InputProfiles.updateInstalled(emptyList())
         val dir = kotlin.io.path.createTempDirectory("spelling").toFile()
         try {
             for (id in listOf("rime_ice", "pinyin_18jian", "luna_pinyin", "t9_pinyin", "cyime_cn_en", "wubi86", "my_import"))
                 java.io.File(dir, "$id.schema.yaml").writeText("schema:\n  schema_id: $id\n")
-            assertEquals(listOf("luna_pinyin", "pinyin_18jian"), SpellingPatches.otherFullPinyinSchemas(dir, setOf("rime_ice")))
+            assertEquals(emptyList<String>(), SpellingPatches.otherFullPinyinSchemas(dir, setOf("rime_ice")))
         } finally {
             dir.deleteRecursively()
         }
@@ -180,9 +181,9 @@ class SpellingPatchesTest {
         assertEquals(SpellingPatches.Fuzzy.entries.size, SpellingPatches.Fuzzy.entries.map { it.id }.toSet().size)
     }
 
-    /** 14 键全拼也写模糊音（11-01 反馈：设置在「九键与 14 键」页，14 键开了却不模糊）：规则排在合并键派生前面。 */
-    @Test fun builtinFourteenKeyPinyinGetsFuzzyRulesBeforeItsMergedKeyRules() {
-        assertTrue("pinyin_14jian" in SpellingPatches.builtinFullPinyinSchemas)
+    /** 第二十七版全拼只留雾凇 26 键，14 键不再写补丁；模糊音规则排在方案自身规则前面的顺序不变。 */
+    @Test fun fuzzyRulesComeBeforeMergedKeyRulesButFourteenKeyIsNoLongerPatched() {
+        assertEquals(listOf("rime_ice"), SpellingPatches.builtinFullPinyinSchemas)
         val algebra = SpellingPatches.algebraOf(java.io.File("src/main/assets/rime_chinese/pinyin_14jian.schema.yaml").readText())!!
         assertTrue(algebra.any { it.contains("[as]") })
         val items = linkedSetOf(SpellingPatches.Fuzzy.S, SpellingPatches.Fuzzy.AN, SpellingPatches.Fuzzy.EN)

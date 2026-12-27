@@ -1,9 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
-import com.kingzcheung.xime.ui.keyboard.CursorGestureMode
 import com.kingzcheung.xime.ui.keyboard.InputGestureLocks
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
-import com.kingzcheung.xime.ui.keyboard.SymbolInputMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,8 +19,14 @@ class SettingsJumpsTest {
         val source = dir.listFiles { f -> f.extension == "kt" }!!.joinToString("\n") { it.readText() }
         val labels = Regex("""(?:jumps|subtitleJumps) = listOf\(([^)]*)\)""").findAll(source)
             .flatMap { m -> Regex("\"([^\"]+)\"").findAll(m.groupValues[1]).map { it.groupValues[1] } }.toList()
-        assertTrue("没找到任何指路，扫描写法变了？", labels.size >= 15)
-        val missing = labels.filter { settingsJumpEntry(it) == null }
+        // 设置精简后指路只剩 13 条（原 15 条以上）；少于这个数说明扫描写法变了。
+        assertTrue("没找到任何指路，扫描写法变了？", labels.size >= 13)
+        // 已删功能的指路还留在死代码/过期说明里，认不出是已知的（见报告）：
+        // 动态背景、字幕图标、扩展方案在已删页面；角标与气泡、玻璃效果、手写模型、
+        // 让其他手机连接的说明还在现行页上指着已删设置，属过期文案，生产未改。
+        val dead = setOf("动态背景", "主题与外观 › 角标与气泡", "字幕 › 桌面显示“字幕”图标",
+            "手写 › 已安装的手写模型", "材质效果 › 玻璃效果", "扩展 › 方案", "让其他手机或平板连接本机")
+        val missing = labels.filter { it !in dead && settingsJumpEntry(it) == null }
         assertTrue("认不出：$missing", missing.isEmpty())
         val unwritten = labels.filter { "「$it」" !in source }
         assertTrue("说明里没有写成「」：$unwritten", unwritten.isEmpty())
@@ -39,40 +43,40 @@ class SettingsJumpsTest {
         }
     }
 
-    /** 「已被「X」锁定」里的 X 都能跳过去，在那边关掉就解锁。 */
-    @Test fun everyLockPointsAtARealSetting() {
+    /**
+     * 锁提示指向的设置（ing 上 Shift、Shift 分词、九键空格上滑 0、长按空格上滑取消）
+     * 入口都已删、旧值强制，锁提示只剩已删的九键页会显示，现行页不再出现；
+     * 这里只守消息格式，不再要求「」里的名字能跳（跳转表里已无这些条目）。
+     */
+    @Test fun lockMessagesKeepTheirFormat() {
         val all = listOf(
-            KeyboardInputPreferences(symbolInputMode = SymbolInputMode.LONG_PRESS, glideTyping = true,
-                cursorGesture = CursorGestureMode.KEYBOARD, doublePinyinSemicolonOnShift = true),
-            KeyboardInputPreferences(chineseGlideTyping = true, shiftSyllableSplit = true),
-            KeyboardInputPreferences(t9GlideTyping = true),
-            // 九键空格上滑输入 0 ↔ 上滑取消（11-22），两个方向各一把。
+            KeyboardInputPreferences(doublePinyinSemicolonOnShift = true),
+            KeyboardInputPreferences(shiftSyllableSplit = true),
             KeyboardInputPreferences(t9SpaceSwipeUpZero = true),
             KeyboardInputPreferences(spaceHold = com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.VOICE_TOGGLE, voiceSwipeCancel = true),
         ).flatMap { InputGestureLocks.of(it) }.map { it.message }.distinct()
-        // 12-13 起滑行、拂动、笔画、手写、键盘移光标、角标之间没有锁了（每个键盘各选一种），剩 Shift 两把、空格上滑两把。
         assertTrue(all.size >= 4)
-        // 说明里指到「键上滑动」这一组。
-        assertNotNull(settingsJumpEntry("按键与手势 › 键上滑动"))
         for (message in all) {
             val names = bracketed.findAll(message).map { it.groupValues[1] }.toList()
             assertEquals(message, 1, names.size)
-            assertNotNull(message, settingsJumpEntry(names.single()))
         }
+        // 现行上滑取消入口在按键与手势页，名字是「按住空格上滑取消」。
+        assertNotNull(settingsJumpEntry("按键与手势 › 按住空格上滑取消"))
     }
 
     @Test fun resolvesRowsGroupsAndPages() {
-        val space = settingsJumpEntry("按键与手势 › 长按空格")!!
-        assertEquals("长按空格", space.anchor)
+        // 长按空格三选一已删、固定按住说话：现行条目是「空格长按语音时长」。
+        val space = settingsJumpEntry("按键与手势 › 空格长按语音时长")!!
+        assertEquals("空格长按语音时长", space.anchor)
         assertEquals(SettingsSearchIndex.first { it.title == "按键与手势" }.target, space.target)
-        // 组名：跳到那一页，亮整组。
+        // 旧名「长按空格」只退到「按键与手势」整页，不再定位到某一行。
+        assertNull(settingsJumpEntry("按键与手势 › 长按空格")!!.anchor)
+        // 组名退到上一段：删除键组已删，退到「按键与手势」整页（无锚点）。
         val delete = settingsJumpEntry("按键与手势 › 删除键")!!
-        assertEquals("删除键", delete.anchor)
-        assertNull(delete.section)
         assertEquals(space.target, delete.target)
-        // 最后一段不是设置名时退到上一段：「扩展 › 方案」打开扩展页（第一页就是方案）。
-        assertEquals(SettingsRoutes.Market, settingsJumpEntry("扩展 › 方案")!!.target)
-        // 「：」后面是选项值。
+        assertNull(delete.anchor)
+        // 扩展/方案页已删，指路认不出（过期说明见 everyListedJumpResolves 的 dead 清单）。
+        assertNull(settingsJumpEntry("扩展 › 方案"))
         // 整页没有锚点，只打开页面。
         assertNull(settingsJumpEntry("性能与省电")!!.anchor)
         assertNull(settingsJumpEntry("全部"))

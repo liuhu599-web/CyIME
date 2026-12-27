@@ -73,12 +73,15 @@ class HandwritingUploadTest {
                 }
             }
         }
+        // 联网总开关默认关（第二十六版）：上传前先打开，测完关回去。
+        com.kingzcheung.xime.settings.SettingsPreferences.setNetworkEnabled(context, true)
         HandwritingContribution.endpoint = "http://127.0.0.1:${server.localPort}/upload"
         HandwritingContribution.setConsented(context)
         HandwritingContribution.resetUploaded(context)
     }
 
     @After fun stop() {
+        com.kingzcheung.xime.settings.SettingsPreferences.setNetworkEnabled(context, false)
         server.close()
         HandwritingContribution.endpoint = HandwritingContribution.UPLOAD_URL
     }

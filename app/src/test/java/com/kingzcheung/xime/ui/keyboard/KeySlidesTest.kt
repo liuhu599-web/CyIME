@@ -60,20 +60,21 @@ class KeySlidesTest {
         assertFalse(SlideKeyboard.CHINESE_LETTERS.compatible(G, U))
     }
 
-    /** 每类键盘能选的组合数（含全关）：别的几样合法的组合 × 输入角标开/关。26 键 14、合并键 14、九键 12、英文 6。 */
+    /** 每类键盘能选的组合数（含全关）：滑行、手写已删。中文26键 8、合并键 10、九键 10、其他字母 4。 */
     @Test fun everyKeyboardOffersExactlyTheListedCombinations() {
         fun combos(kb: SlideKeyboard): List<Set<KeySlide>> {
             val f = kb.features
             return (0 until (1 shl f.size)).map { mask -> f.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.toSet() }
                 .filter { kb.legal(it) }
         }
-        assertEquals(14, combos(SlideKeyboard.CHINESE_LETTERS).size)
-        assertEquals(14, combos(SlideKeyboard.MERGED).size)
-        assertEquals(12, combos(SlideKeyboard.T9).size)
-        assertEquals(6, combos(SlideKeyboard.OTHER_LETTERS).size)
+        assertEquals(8, combos(SlideKeyboard.CHINESE_LETTERS).size)
+        assertEquals(10, combos(SlideKeyboard.MERGED).size)
+        assertEquals(10, combos(SlideKeyboard.T9).size)
+        assertEquals(4, combos(SlideKeyboard.OTHER_LETTERS).size)
         assertTrue(setOf(C, U, S) in combos(SlideKeyboard.CHINESE_LETTERS))
-        assertTrue(setOf(S, H) in combos(SlideKeyboard.MERGED))
-        assertFalse(combos(SlideKeyboard.CHINESE_LETTERS).any { G in it && (it - C).size > 1 })
+        assertTrue(setOf(C, L) in combos(SlideKeyboard.MERGED))
+        for (kb in SlideKeyboard.entries)
+            assertFalse("$kb 不该再有滑行/手写", combos(kb).any { G in it || H in it })
     }
 
     @Test fun turningOneOnTurnsOffOnlyWhatClashes() {
@@ -82,19 +83,17 @@ class KeySlidesTest {
         assertEquals(setOf(C, U), s.chineseLetters)
         s = s.with(SlideKeyboard.CHINESE_LETTERS, S)
         assertEquals(setOf(C, U, S), s.chineseLetters)
-        // 手写和光标冲突，和笔画、角标不冲突。
-        s = s.with(SlideKeyboard.CHINESE_LETTERS, H)
-        assertEquals(setOf(C, S, H), s.chineseLetters)
-        // 滑行和角标以外的都冲突。
-        assertEquals(setOf(C, G), s.with(SlideKeyboard.CHINESE_LETTERS, G).chineseLetters)
+        // 手写、滑行已删：开它们不收，保持原样。
+        assertEquals(s, s.with(SlideKeyboard.CHINESE_LETTERS, H))
+        assertEquals(s, s.with(SlideKeyboard.CHINESE_LETTERS, G))
         // 「关」全关；点开着的开关是关掉它。
         assertEquals(emptySet<KeySlide>(), s.with(SlideKeyboard.CHINESE_LETTERS, KeySlide.OFF).chineseLetters)
-        assertEquals(setOf(C, H), s.toggle(SlideKeyboard.CHINESE_LETTERS, S).chineseLetters)
-        assertEquals(setOf(S, H), s.toggle(SlideKeyboard.CHINESE_LETTERS, C).chineseLetters)
-        // 这个键盘没有的不收；不合法的整组不收。
+        assertEquals(setOf(C, U), s.toggle(SlideKeyboard.CHINESE_LETTERS, S).chineseLetters)
+        assertEquals(setOf(U, S), s.toggle(SlideKeyboard.CHINESE_LETTERS, C).chineseLetters)
+        // 这个键盘没有的不收；含已删滑行的整组不合法、不收。
         assertEquals(s, s.with(SlideKeyboard.OTHER_LETTERS, S))
         assertEquals(s, s.set(SlideKeyboard.CHINESE_LETTERS, setOf(G, U)))
-        // 合并键：光标和选字母冲突，和角标不冲突。
+        // 合并键默认角标+选字母：开光标顶掉选字母，角标留着。
         assertEquals(setOf(C, U), KeySlides().with(SlideKeyboard.MERGED, U).merged)
     }
 
@@ -202,16 +201,11 @@ class KeySlidesTest {
     }
 
     @Test fun oldSwitchWrittenElsewhereIsFoldedBack() {
-        val stored = KeySlides(chineseLetters = setOf(H), merged = setOf(H))
+        // 滑行、手写已删：旧版本把中文滑行/键盘手写写成开，换算回来不改变现行组合。
+        val stored = KeySlides(chineseLetters = setOf(S), merged = setOf(C, L))
         val written = stored.legacy()
-        // 只把中文滑行写成开（旧版本、旧备份）：只有中文字母键盘换成滑行，合并键的手写不动。
-        val glide = KeySlides.reconcile(stored, written.copy(chineseGlide = true), cornerOn = true)
-        assertEquals(setOf(G), glide.chineseLetters)
-        assertEquals(setOf(H), glide.merged)
-        // 关掉键盘手写：用它的键盘一样不剩，回到角标（合并键是角标 + 选字母）。
-        val off = KeySlides.reconcile(stored, written.copy(handwriting = false), cornerOn = true)
-        assertEquals(setOf(C), off.chineseLetters)
-        assertEquals(setOf(C, L), off.merged)
+        val glide = KeySlides.reconcile(stored, written.copy(chineseGlide = true, handwriting = true), cornerOn = true)
+        assertEquals(stored, glide)
         // 关掉光标：角标留着。
         val both = KeySlides(chineseLetters = setOf(C, U))
         assertEquals(setOf(C), KeySlides.reconcile(both, both.legacy().copy(cursor = false), true).chineseLetters)
@@ -240,22 +234,19 @@ class KeySlidesTest {
     }
 
     @Test fun singleSwitchTogglesOnlyItsKeyboard() {
-        val base = KeyboardInputPreferences(keySlides = KeySlides(merged = setOf(H))).withLegacyFromSlides()
+        val base = KeyboardInputPreferences(keySlides = KeySlides(merged = setOf(C, L))).withLegacyFromSlides()
         val on = base.toggleKeySlide(SlideKeyboard.MERGED, S, true)
-        assertEquals(setOf(H, S), on.keySlides.merged)
+        assertEquals(setOf(C, S), on.keySlides.merged)
         assertEquals(setOf(C), on.keySlides.chineseLetters)
-        // 关：拿掉它；一样不剩就是都关（12-18 起不再自动补回角标）；没开着就不动。
-        assertEquals(setOf(H), on.toggleKeySlide(SlideKeyboard.MERGED, S, false).keySlides.merged)
-        assertEquals(emptySet<KeySlide>(), base.toggleKeySlide(SlideKeyboard.MERGED, H, false).keySlides.merged)
+        // 关：拿掉它；一样不剩就是都关（不再自动补回角标）；没开着就不动。
+        assertEquals(setOf(C), on.toggleKeySlide(SlideKeyboard.MERGED, S, false).keySlides.merged)
+        assertEquals(emptySet<KeySlide>(), base.toggleKeySlide(SlideKeyboard.MERGED, C, false)
+            .toggleKeySlide(SlideKeyboard.MERGED, L, false).keySlides.merged)
         assertEquals(on, on.toggleKeySlide(SlideKeyboard.T9, G, false))
-        assertEquals(setOf(C), base.withKeySlide(SlideKeyboard.T9, G).toggleKeySlide(SlideKeyboard.T9, G, false).keySlides.t9)
+        // 九键开滑行不收（已删），保持默认角标+选字母。
+        assertEquals(setOf(C, L), base.withKeySlide(SlideKeyboard.T9, G).keySlides.t9)
     }
 
-    /**
-     * 「上下滑输入符号」关着的老用户升级：各键盘迁成「关」，键盘上那一份不能把角标改成长按，否则打字键算作滑动被接管，
-     * 「滑到哪个键就按哪个键」（他 11-14）和字母上自设的上下滑动作都没了（KeyButton 的 slideTaps / nonCornerSlide）。
-     * 这里守的是 slideTaps 读的偏好那几项：没有角标滑动、不是长按角标、没有别的滑动、整个键盘不移光标。
-     */
     @Test fun upgradeWithCornersOffKeepsSlideToAnotherKey() {
         val legacy = flags.copy(mergedLetters = false)
         val prefs = KeyboardInputPreferences(cornerSymbolInput = false,

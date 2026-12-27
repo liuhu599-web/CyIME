@@ -27,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.FrostedGlassPreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SpellingPatches
+import com.kingzcheung.xime.ui.settings.DoublePinyinSettingsContent
 import com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -94,8 +95,9 @@ class CandidateCancelSettingRenderTest {
         prefs.edit().remove(SpellingPatches.DOUBLE_PINYIN_RAW_PREEDIT_KEY).commit()
         assertTrue(SpellingPatches.doublePinyinRawPreedit(context))
         KeyboardThemes.initFromConfig(context)
+        // 「双拼编码显示全拼」已从候选词页移到小鹤双拼页（只留小鹤），开关仍写同一份偏好。
         rule.setContent { XimeTheme(darkTheme = false, themeId = "soft_blue") {
-            LayoutDisplaySettingsContent(onBack = {}, initialPage = "candidates") } }
+            DoublePinyinSettingsContent(onBack = {}) } }
         val settingTag = hasTestTag("settings-search-anchor:双拼编码显示全拼")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(settingTag)
         val setting = rule.onNode(isToggleable() and hasAnyAncestor(settingTag))

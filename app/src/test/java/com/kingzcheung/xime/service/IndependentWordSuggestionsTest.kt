@@ -23,18 +23,19 @@ class IndependentWordSuggestionsTest {
         AssociationManager.release()
     }
 
-    @Test fun inheritsLegacyChoicesUntilEachSettingChanges() {
+    @Test fun chinesePredictionInheritsLegacyChoiceButEnglishCompletionIsForcedOff() {
+        // 第二十七版「英文补全建议」入口删、旧值强制关；中文上屏联想照旧继承旧开关。
         for (old in listOf(null, false, true)) {
             prefs.edit().clear().commit()
             old?.let { prefs.edit().putBoolean(SettingsPreferences.KEY_SMART_PREDICTION_ENABLED, it).commit() }
             val initial = old ?: true
             assertEquals(initial, SettingsPreferences.isSmartPredictionEnabled(app))
-            assertEquals(initial, SettingsPreferences.isDirectWordCompletionEnabled(app))
+            assertFalse(SettingsPreferences.isDirectWordCompletionEnabled(app))
             SettingsPreferences.setSmartPredictionEnabled(app, !initial)
-            assertEquals(initial, SettingsPreferences.isDirectWordCompletionEnabled(app))
-            SettingsPreferences.setDirectWordCompletionEnabled(app, !initial)
+            assertFalse(SettingsPreferences.isDirectWordCompletionEnabled(app))
+            SettingsPreferences.setDirectWordCompletionEnabled(app, true)
             SettingsPreferences.setSmartPredictionEnabled(app, initial)
-            assertEquals(!initial, SettingsPreferences.isDirectWordCompletionEnabled(app))
+            assertFalse(SettingsPreferences.isDirectWordCompletionEnabled(app))
             assertEquals(old != null, prefs.contains(SettingsPreferences.KEY_SMART_PREDICTION_ENABLED))
         }
         prefs.edit().clear().putBoolean("english_completion_enabled", false).commit()
@@ -42,7 +43,8 @@ class IndependentWordSuggestionsTest {
         assertFalse(SettingsPreferences.isDirectWordCompletionEnabled(app))
     }
 
-    @Test fun chinesePrefixNextAndExactPhraseEachFollowTheirOwnSwitch() = runBlocking<Unit> {
+    @Test fun chineseAndExactPhraseFollowTheirSwitchesEnglishPrefixAndNextAreForcedOff() = runBlocking<Unit> {
+        // 英文前缀补全与英文下一词第二十七版都已删、强制关，不随旧开关变。
         val phrase = PersonalDictManager.getCustomPhraseFile(app)
         phrase.parentFile!!.mkdirs()
         phrase.writeText("测试Alpha2\thel\t9\n")
@@ -55,11 +57,10 @@ class IndependentWordSuggestionsTest {
             EnglishPhrases.setEnabled(app, shortcut)
             AssociationManager.release()
             val letterCandidates = manager.getEnglishAssociations("hel", 20)
-            assertEquals(prefix, "hello" in letterCandidates)
+            assertFalse("hello" in letterCandidates)
             assertEquals(shortcut, letterCandidates.firstOrNull() == "测试Alpha2")
             assertEquals(chinese, manager.getChineseAssociations("明天", 5).isNotEmpty())
-            val following = if (EnglishNextWords.isEnabled(app)) EnglishNextWords.predict(app, "thank") else emptyList()
-            assertEquals(next, following.firstOrNull() == "you")
+            assertFalse(EnglishNextWords.isEnabled(app))
         }
     }
 }

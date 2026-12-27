@@ -23,17 +23,19 @@ class SemicolonKeyRowsTest {
         assertEquals(honeycomb, KeysConfigHelper.withSemicolonKey(honeycomb))
     }
 
-    @Test fun middleRowSemicolonDefaultsOnForMicrosoftShuangpinAndFollowsSwitchElsewhere() {
-        // 内置微软双拼（double_pinyin_microsoft）与导入 Rime 微软双拼（double_pinyin_mspy）默认开启中排分号键（ing 未放到 Shift 时），放到 Shift 时隐藏。
-        for (ms in listOf(DoublePinyinScheme.MICROSOFT_ID, "double_pinyin_mspy")) {
-            assertTrue(KeysConfigHelper.hasMiddleRowSemicolon(ms, semicolonOnShiftSetting = false, qwertySemicolonSetting = false))
-            assertFalse(KeysConfigHelper.hasMiddleRowSemicolon(ms, semicolonOnShiftSetting = true, qwertySemicolonSetting = false))
-            assertFalse(KeysConfigHelper.hasMiddleRowSemicolon(ms, semicolonOnShiftSetting = true, qwertySemicolonSetting = true))
-        }
-        // 全拼与其他双拼由统一的「中排显示分号键」独立控制。
+    @Test fun middleRowSemicolonDefaultsOnOnlyForImportedMspy() {
+        // 微软双拼已删（只留小鹤）：内置微软 id 不再默认中排分号，跟随统一开关；
+        // 导入的 Rime 微软双拼（double_pinyin_mspy）仍默认开启，ing 放到 Shift 时隐藏。
+        assertFalse(KeysConfigHelper.hasMiddleRowSemicolon(DoublePinyinScheme.MICROSOFT_ID, semicolonOnShiftSetting = false, qwertySemicolonSetting = false))
+        assertTrue(KeysConfigHelper.hasMiddleRowSemicolon(DoublePinyinScheme.MICROSOFT_ID, semicolonOnShiftSetting = false, qwertySemicolonSetting = true))
+        assertTrue(KeysConfigHelper.hasMiddleRowSemicolon("double_pinyin_mspy", semicolonOnShiftSetting = false, qwertySemicolonSetting = false))
+        assertFalse(KeysConfigHelper.hasMiddleRowSemicolon("double_pinyin_mspy", semicolonOnShiftSetting = true, qwertySemicolonSetting = false))
+        assertFalse(KeysConfigHelper.hasMiddleRowSemicolon("double_pinyin_mspy", semicolonOnShiftSetting = true, qwertySemicolonSetting = true))
+        // 全拼与小鹤由统一的「中排显示分号键」控制。
         assertFalse(KeysConfigHelper.hasMiddleRowSemicolon("rime_ice", semicolonOnShiftSetting = false, qwertySemicolonSetting = false))
         assertTrue(KeysConfigHelper.hasMiddleRowSemicolon("rime_ice", semicolonOnShiftSetting = false, qwertySemicolonSetting = true))
         assertFalse(KeysConfigHelper.hasMiddleRowSemicolon("double_pinyin_flypy", semicolonOnShiftSetting = false, qwertySemicolonSetting = false))
         assertTrue(KeysConfigHelper.hasMiddleRowSemicolon("double_pinyin_flypy", semicolonOnShiftSetting = false, qwertySemicolonSetting = true))
     }
+
 }

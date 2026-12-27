@@ -385,7 +385,7 @@ class SplitJoinRenderTest {
             assertNull(motion.active)
             assertTrue(changes.isEmpty())
             assertTrue("左边界应向内收窄供单手停靠，右边界保持贴右", portraitRect.value.left > 100f && portraitRect.value.right == 800f)
-            assertTrue("存着的横屏分体开关保持不变", com.kingzcheung.xime.settings.SettingsPreferences.isSplitKeyboardEnabled(app))
+            assertEquals("分体键盘已删：旧存值开着读出来仍是关", false, com.kingzcheung.xime.settings.SettingsPreferences.isSplitKeyboardEnabled(app))
         }
         com.kingzcheung.xime.settings.SettingsPreferences.setSplitKeyboardEnabled(app, false)
     }

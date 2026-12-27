@@ -73,7 +73,8 @@ class DirectAuxCodeTest {
         assertFalse(map.containsKey("T"))
     }
 
-    @Test fun directEnabledDefaultsOnWhenShapeTableIsAlreadySelectedAndHonorsExplicitOff() {
+    @Test fun auxCodeSwitchesAreAllForcedOffWhateverOldValuesSay() {
+        // 第二十七版辅助码全删（形码/笔画/声调/直辅/分号引导）：旧存值一律强制关。
         val backing = HashMap<String, Any?>()
         val prefs = java.lang.reflect.Proxy.newProxyInstance(
             android.content.SharedPreferences::class.java.classLoader,
@@ -91,18 +92,18 @@ class DirectAuxCodeTest {
         assertFalse(AuxCodeController.semicolonEnabled(prefs))
         assertFalse(AuxCodeController.strokeEnabled(prefs))
         assertFalse(AuxCodeController.toneEnabled(prefs))
-        // 已选形码表但尚未写过 aux_code_auto / aux_code_semicolon 的老配置：默认开启双拼直接辅助与分号引导，不强绑笔画/声调或中排分号键。
+        // 已选形码表的老配置也不再默认开启直辅/分号引导。
         backing[com.kingzcheung.xime.settings.SpellingPatches.AUX_CODE_KEY] = "flypy"
-        assertTrue(AuxCodeController.directEnabled(prefs))
-        assertTrue(AuxCodeController.semicolonEnabled(prefs))
+        assertFalse(AuxCodeController.directEnabled(prefs))
+        assertFalse(AuxCodeController.semicolonEnabled(prefs))
         assertFalse(AuxCodeController.strokeEnabled(prefs))
         assertFalse(AuxCodeController.toneEnabled(prefs))
-        // 旧版合并开关 aux_code_enabled=true 升级后兼容拆分为笔画与声调各自可独立关闭。
+        // 旧版合并开关 aux_code_enabled=true 也不生效。
         backing[AuxCodeController.ENABLED_KEY] = true
-        assertTrue(AuxCodeController.strokeEnabled(prefs))
-        assertTrue(AuxCodeController.toneEnabled(prefs))
+        assertFalse(AuxCodeController.strokeEnabled(prefs))
+        assertFalse(AuxCodeController.toneEnabled(prefs))
         backing[AuxCodeController.TONE_KEY] = false
-        assertTrue(AuxCodeController.strokeEnabled(prefs))
+        assertFalse(AuxCodeController.strokeEnabled(prefs))
         assertFalse(AuxCodeController.toneEnabled(prefs))
         // 左右手对称数字声调映射：1–5 与 6–9、0 对称对应 1–5 声。
         assertEquals("12345", "12345".mapNotNull(AuxCodeController::toneOfDigit).joinToString(""))
@@ -111,9 +112,9 @@ class DirectAuxCodeTest {
         // 用户手动关掉双拼直接辅助后必须保持关闭。
         backing[AuxCodeController.AUTO_KEY] = false
         assertFalse(AuxCodeController.directEnabled(prefs))
-        // 手动重新打开后恢复开启。
+        // 手动写回打开也不恢复（入口已删，旧值强制关）。
         backing[AuxCodeController.AUTO_KEY] = true
-        assertTrue(AuxCodeController.directEnabled(prefs))
+        assertFalse(AuxCodeController.directEnabled(prefs))
     }
 
     @Test fun strokeDirectTableSuppliesDepAndDepsForDeWhenNoSeparateShapeTableIsChosen() {

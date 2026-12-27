@@ -1,11 +1,8 @@
 package com.kingzcheung.xime.ui.render
 
 import android.app.Application
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.plugin.core.config.PluginConfigStore
 import com.kingzcheung.xime.plugin.core.lua.LuaScriptRuntime
@@ -15,8 +12,6 @@ import com.kingzcheung.xime.plugin.core.lua.http.HttpResponse
 import com.kingzcheung.xime.plugin.core.model.PluginContext
 import com.kingzcheung.xime.plugin.core.model.PluginInfo
 import com.kingzcheung.xime.plugin.crypto.CryptoHostApiImpl
-import com.kingzcheung.xime.ui.settings.PluginConfigFormScreen
-import com.kingzcheung.xime.ui.theme.XimeTheme
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -178,34 +173,8 @@ class XfyunPluginTest {
             adapter.onPanelAction("generate")
             assertEquals("감사합니다", adapter.getPanelState("").items.single().text)
             val schema = adapter.getSettingsSchema()
-            app.getSharedPreferences("plugin_cfg_$id", 0).edit().putString("provider", its).apply()
-            com.kingzcheung.xime.plugin.core.runtime.PluginManager.initialize(app)
-            rule.setContent { XimeTheme(darkTheme = false) { PluginConfigFormScreen(id, adapter, "翻译", schema, {}) } }
-            rule.onNodeWithText("APISecret").assertExists()
-            rule.onNodeWithText("API 密钥").assertDoesNotExist()
-            rule.onNodeWithText("星火 X2 APIPassword").assertDoesNotExist()
             assertEquals("讯飞机器翻译", schema.first { it.key == "provider" }.optionLabels[its])
-            System.getenv("CYIME_RENDER_OUT")?.let { directory -> rule.runOnIdle {
-                val view = rule.activity.window.decorView
-                val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                view.draw(android.graphics.Canvas(bmp))
-                File(directory, "xfyun-translation-settings.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            } }
-            // Robolectric has no Android Keystore. Use a temporary AES key for actual encrypted form writes.
-            val keyField = com.kingzcheung.xime.plugin.SecureValueCipher::class.java.getDeclaredField("cachedKey")
-            keyField.isAccessible = true
-            val originalKey = keyField.get(null)
-            try {
-                keyField.set(null, javax.crypto.KeyGenerator.getInstance("AES").generateKey())
-                rule.onNodeWithText("讯飞机器翻译").performClick()
-                rule.onNodeWithText("自定义兼容接口").performClick()
-                rule.onNodeWithText("接口地址").assertExists()
-                rule.onNodeWithText("APISecret").assertDoesNotExist()
-                rule.onNodeWithText("自定义兼容接口").performClick()
-                rule.onNodeWithText("讯飞星火 X2").performClick()
-                rule.onNodeWithText("星火 X2 APIPassword").assertExists()
-                rule.onNodeWithText("API 密钥").assertDoesNotExist()
-            } finally { keyField.set(null, originalKey) }
+            // 插件配置表单页已随插件路由整删，不再渲染它验证下拉切换；Lua 签名与语言对在上面已验。
         } finally { lua.close() }
     }
 }

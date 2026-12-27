@@ -143,6 +143,28 @@ class SettingsEffectGateTest {
             "qwerty_period_key" to "旧键，现在读 qwerty_period_key_v2；save() 同时写旧键给降级用",
             "custom_keyboard_layout_status" to "自建布局页的结果提示文字（键盘那边写、布局页读），不是开关",
             "contributor" to "词库贡献文件里的匿名编号，只在贡献页生成和用",
+            // 读屏版已删/强制值的键：设置页 save() 还写它们（整份偏好一起存），键盘读取处一律强制，不再读存值。
+            "cursor_hold_seconds" to "长按空格固定语音、延迟固定，旧值强制（KeyboardInputPreferences.read）",
+            "language_key_ime_picker" to "长按语言键弹输入法列表已删，强制关",
+            "symbol_key_hold_seconds" to "符号键变 Ctrl 时长已删入口，固定 1 秒",
+            "clear_all_while_composing" to "删除键滑动清空已删（零停稳抬手触发），旧值不读",
+            "clear_before_cursor_only" to "只清空光标前已删，强制关",
+            "swipe_distance_delete" to "删除键滑动距离已删，旧值不读",
+            "reverse_delete_swipe" to "删除键单独反向已删，旧值不读",
+            "clear_swipe_percent" to "滑动清空距离已删，强制 100%",
+            "glide_preview" to "滑行已封死，预览开关旧值不读",
+            "cursor_step_dp" to "键盘滑动移光标已删，灵敏度固定默认",
+            "cursor_swipe_lines" to "键盘滑动移光标已删，行数固定默认",
+            "bottom_lift_cursor" to "底部留白滑动移光标已删，强制关",
+            "aux_code_semicolon" to "双拼辅助码已删，强制关",
+            "aux_code_show_chip" to "辅助码已删，强制关",
+            "recent_photos" to "最近图片/表情已删，引导页写入的旧值不读",
+            "number_row" to "数字行已删（布局固定 26 键），旧值不读",
+            "delete_skips_association" to "退格直接删字已删入口、强制关（isDeleteSkipsAssociation）",
+            "clear_swipe_skips_association" to "滑动清空跳过联想已删，只留迁移旧值",
+            "stt_online_plugin_id" to "在线语音插件已删、强制本地识别，旧值不读",
+            "stt_online_correction" to "在线校正已删、强制关，旧值不读",
+            "stt_keep_engine_alive" to "语音引擎常驻开关已删入口，旧值不读",
         )
 
         /** read() 读了但不必监听的键（理由）。 */

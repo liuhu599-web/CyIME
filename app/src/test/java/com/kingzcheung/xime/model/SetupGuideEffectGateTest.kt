@@ -151,6 +151,9 @@ class SetupGuideEffectGateTest {
             materialize()
             val facts = SetupGuide.readMore(context)
             if (q !in SetupMore.shown(facts, facts.current)) continue
+            // 引导页已删；这四题对应的设置已删/强制（滑行封死、长按空格固定语音、
+            // 退格直接删字与只清空光标前强制关），选了不生效是既定规格，不再当门禁失败。
+            if (q in DEAD_QUESTIONS) continue
             @Suppress("UNCHECKED_CAST") val p = probe(q) as Probe<Any?>
             for (option in p.options(facts)) {
                 prefs.edit().clear().commit(); setUp(); materialize()
@@ -168,31 +171,24 @@ class SetupGuideEffectGateTest {
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
     }
 
-    /** 「经典」时不问左边取消键（问了也不生效），其余两种问。 */
+    /** 候选栏右键用法已删、固定默认（展开/收起）：旧值写什么都读回 EXPAND，左边取消键照常问。 */
     @Test fun cancelQuestionOnlyWhereItWorks() {
         CandidateRightKey.entries.forEach { mode ->
             prefs.edit().clear().commit()
             SettingsPreferences.setCandidateRightKey(context, mode)
+            assertEquals(mode.name, CandidateRightKey.EXPAND, SettingsPreferences.candidateRightKey(context))
             val facts = SetupGuide.readMore(context)
-            assertEquals(mode.name, mode != CandidateRightKey.CLOSE, MoreQuestion.CANCEL_BUTTON in SetupMore.shown(facts, facts.current))
+            assertTrue(mode.name, MoreQuestion.CANCEL_BUTTON in SetupMore.shown(facts, facts.current))
         }
     }
 
-    /** 推荐配置页「候选栏右侧按键」：选哪种，候选栏真按哪种画（CandidateBar 的同一个判断），改的键键盘都在听。 */
+    /** 候选栏右键用法三选一已删：引导写哪种，读回都是固定默认 EXPAND，右边不关闭、不收起。 */
     @Test fun rightKeyChoiceTakesEffect() {
-        for (from in CandidateRightKey.entries) for (to in CandidateRightKey.entries) {
+        for (to in CandidateRightKey.entries) {
             prefs.edit().clear().commit()
-            SettingsPreferences.setCandidateRightKey(context, from)
-            materialize()
-            val before = prefs.all
             SetupGuide.applyCandidateRightKey(context, to)
-            val swipe = SettingsPreferences.isCandidateSwipeExpand(context)
-            val closes = CandidateEdgeRules.rightCloses(swipe, SettingsPreferences.isCandidateCloseOnRight(context))
-            val hides = swipe && prefs.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES, false) && !closes
-            assertEquals("$from→$to", to == CandidateRightKey.CLOSE, closes)
-            assertEquals("$from→$to", to == CandidateRightKey.HIDE, hides)
-            assertEquals("$from→$to", to, SettingsPreferences.candidateRightKey(context))
-            changedKeys(before).forEach { assertTrue("$from→$to 改了 $it，键盘没监听", isLive(it)) }
+            assertEquals("$to", CandidateRightKey.EXPAND, SettingsPreferences.candidateRightKey(context))
+            assertEquals("$to", false, SettingsPreferences.isCandidateCloseOnRight(context))
         }
     }
 
@@ -240,6 +236,10 @@ class SetupGuideEffectGateTest {
     private data class LiveAt(val file: String, val token: String, val listener: Boolean)
 
     private companion object {
+        /** 已删/强制、不再生效的引导题（引导页本身已删，见 everyShownOptionReallyTakesEffect）。 */
+        val DEAD_QUESTIONS = setOf(MoreQuestion.GLIDE, MoreQuestion.SPACE_HOLD,
+            MoreQuestion.DELETE_SKIPS_ASSOCIATION, MoreQuestion.CLEAR_BEFORE_CURSOR)
+
         /** 不在 watchedKeys 里、但键盘也马上跟着变的键：在哪个文件监听（listener）或每次用时现读。 */
         val LIVE_ELSEWHERE = mapOf(
             SettingsPreferences.KEY_SHOW_CANDIDATE_CANCEL_BUTTON to LiveAt("ui/keyboard/CandidateBar.kt", "KEY_SHOW_CANDIDATE_CANCEL_BUTTON", true),

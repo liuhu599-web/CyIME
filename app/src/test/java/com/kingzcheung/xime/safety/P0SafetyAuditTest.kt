@@ -78,7 +78,9 @@ class P0SafetyAuditTest {
             "com/kingzcheung/xime/model/ModelDownloader.kt" to listOf("staging.deleteRecursively()"),
             "com/kingzcheung/xime/model/ModelImporter.kt" to listOf("work.deleteRecursively()"),
             "com/kingzcheung/xime/model/ModelInstallation.kt" to listOf("backup.deleteRecursively()"),
-            "com/kingzcheung/xime/model/ModelManager.kt" to listOf("staging.deleteRecursively()", "dir.deleteRecursively()"),
+            "com/kingzcheung/xime/model/ModelManager.kt" to listOf("staging.deleteRecursively()", "dir.deleteRecursively()",
+                // 日语词库解包目录是应用私有固定路径 filesDir/rime/azookey/dictionary，用户在旧模型页明确点删才删
+                "japaneseDictionaryUnpackedDir(context)?.let { if (!it.deleteRecursively()"),
             "com/kingzcheung/xime/rime/RimeConfigHelper.kt" to listOf("buildDir.deleteRecursively()"),
             "com/kingzcheung/xime/service/DevLearningReceiver.kt" to listOf("dir.deleteRecursively()"),
             "com/kingzcheung/xime/settings/BackupRestoreTransaction.kt" to listOf("staging.deleteRecursively()"),

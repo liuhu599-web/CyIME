@@ -10,9 +10,10 @@ class CandidateQwertyGeometryTest {
         val geometry = candidateQwertyGeometry(rows, false, false, false)
         assertEquals(10f, geometry.columns, 0f)
         for (width in listOf(224f, 344f, 640f, 1024f)) {
-            assertEquals(width * 1.2f / 10f, width * geometry.modeFraction, .001f)
+            // 照天坦底行总15：符/回车各占 2/15，删除键同回车宽。
+            assertEquals(width * 2f / 15f, width * geometry.modeFraction, .001f)
             assertEquals(width * geometry.enterFraction, geometry.deleteWidth(width), .001f)
-            assertEquals(width * 1.7f / 10f, width * geometry.enterFraction, .001f)
+            assertEquals(width * 2f / 15f, width * geometry.enterFraction, .001f)
         }
     }
 

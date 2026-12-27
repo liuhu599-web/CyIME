@@ -25,10 +25,12 @@ class HoneycombGeometryTest {
         assertNull(standardLetterRowGeometry(rows, 50f, true, isSplit = true))
     }
 
-    @Test fun honeycombIsNeverSplit() {
+    @Test fun storedHoneycombArrangementIsIgnored() {
+        // 字母排列（含蜂窝 Typewise）已删、只留标准 26 键：旧存值不影响分体支持判定
+        // （分体键盘本身另有强制关，见 SplitJoinRenderTest）。
         assertTrue(supportsSplitKeyboard("rime_ice", true))
         LetterLayouts.setForTest(InputLanguage.ENGLISH, TypewiseLayout.ID)
-        assertFalse(supportsSplitKeyboard("rime_ice", true))
+        assertTrue(supportsSplitKeyboard("rime_ice", true))
         assertFalse(supportsSplitKeyboard(TypewiseLayout.ID, false))
     }
 }

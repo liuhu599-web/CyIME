@@ -704,12 +704,13 @@ class KeySettingsBackupTest {
     /** T18 · 模拟进程重启：清空内存方案缓存后重新加载，所有角标、动作与手势开关仍然完全正确。 */
     @Test
     fun t18_simulatedProcessRestartPreservesAllRestoredKeyBehaviors() {
+        // 第二十七版数字行入口删、旧值强制关：角标只剩不开数字行的变体（只显示上方 = UP）。
         QwertySwipeSymbols.save(
             app,
             english = false,
             values = mapOf("up.k" to "⌘", "down.l" to ""),
             swipes = mapOf("k.left" to "clipboard"),
-            variant = CornerVariant.NR_UP,
+            variant = CornerVariant.UP,
         )
         SettingsPreferences.setNumberRowEnabled(app, true)
         SettingsPreferences.setSwipeUpHintsEnabled(app, true)
@@ -729,8 +730,8 @@ class KeySettingsBackupTest {
         KeysConfigHelper.setActiveKeyboardSchema("rime_ice")
         val prefsAfterRestart = KeyboardInputPreferences.read(app)
 
-        assertEquals(CornerVariant.NR_UP, KeysConfigHelper.cornerVariant)
-        assertTrue(prefsAfterRestart.numberRow)
+        assertEquals(CornerVariant.UP, KeysConfigHelper.cornerVariant)
+        assertFalse(prefsAfterRestart.numberRow)
         assertTrue(prefsAfterRestart.swipeUpHints)
         assertFalse(prefsAfterRestart.swipeDownHints)
         assertEquals("⌘", KeysConfigHelper.getKeyGesture("k", false)!!.swipeUp!!.value)

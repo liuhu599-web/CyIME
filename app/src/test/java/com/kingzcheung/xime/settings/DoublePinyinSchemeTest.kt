@@ -795,7 +795,14 @@ class DoublePinyinSchemeTest {
         assertEquals("ni hao", apply(format, "njhb"))
     }
 
-    /** 乱序十七自带 17 键：不进默认补进方案栏的那几种双拼，九键、14 键版本也不生成；小鹤等六种的规则一字不变。 */
+    /** 双拼只留小鹤：乱序十七不再可选、查不到，也不进默认方案栏；小鹤照常。 */
+    @Test fun lxsq17IsNoLongerOffered() {
+        assertFalse(DoublePinyinScheme.LXSQ17_ID in CyimeInputDefaults.doublePinyin)
+        assertEquals(listOf("double_pinyin_flypy"), CyimeInputDefaults.doublePinyin)
+        assertNull(DoublePinyinSchemes.find(DoublePinyinScheme.LXSQ17_ID))
+        assertEquals(DoublePinyinScheme.FLYPY, DoublePinyinSchemes.find("double_pinyin_flypy"))
+    }
+
     @Test fun lxsq17IsBuiltinButNotADefaultDoublePinyin() {
         assertFalse(DoublePinyinScheme.LXSQ17_ID in CyimeInputDefaults.doublePinyin)
         assertEquals(DoublePinyinScheme.BUILTINS + DoublePinyinScheme.LXSQ17, DoublePinyinScheme.ALL_BUILTINS)

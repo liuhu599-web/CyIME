@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -34,15 +35,17 @@ import java.io.File
 class PortableBackupRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun localZipAndPortableJsonHaveSeparateActions() {
+    @Test fun backupPageOnlyHasLocalZipActions() {
+        // 第二十七版备份只留本地导出/导入：按键备份、跨端 JSON、符号预设入口都已删
+        // （旧文件仍可从「从备份恢复」选进来识别）。
         rule.setContent { XimeTheme { BackupSettingsContent(onBack = {}) } }
         rule.onNodeWithText("导出备份").performScrollTo().assertIsEnabled()
         rule.onNodeWithText("从备份恢复").assertIsEnabled()
-        rule.onNodeWithText("导出按键").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("管理符号预设").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("导入 JSON").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("导出 JSON").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("导出按键").assertDoesNotExist()
+        rule.onNodeWithText("导入按键").assertDoesNotExist()
+        rule.onNodeWithText("管理符号预设").assertDoesNotExist()
+        rule.onNodeWithText("导入 JSON").assertDoesNotExist()
+        rule.onNodeWithText("导出 JSON").assertDoesNotExist()
         System.getenv("CYIME_RENDER_OUT")?.let { out ->
             rule.runOnIdle {
                 val view = rule.activity.window.decorView
@@ -79,14 +82,17 @@ class PortableBackupRenderTest {
         rule.runOnIdle { check(selection == plan.select(false, false, true)) }
     }
 
-    @Test fun webDavHasSeparatePortableUploadAndRequiresConfiguration() {
+    @Test fun webDavPageOnlyShowsDisabledNotice() {
+        // 第二十七版 WebDAV 云备份整删：这一页只剩停用说明，没有上传入口。
         rule.setContent { XimeTheme { WebDavSettingsContent(onBack = {}) } }
-        rule.onNodeWithText("上传跨端备份（JSON）").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-        rule.onNodeWithText("上传 ZIP").assertIsNotEnabled()
+        rule.onNodeWithText("云端备份已停用，备份只保存在本机。导出、导入在「备份与恢复」里。")
+            .assertIsDisplayed()
+        rule.onNodeWithText("上传跨端备份（JSON）").assertDoesNotExist()
+        rule.onNodeWithText("上传 ZIP").assertDoesNotExist()
         capture("portable-webdav.png")
     }
 
-    @Test fun backupPageShowsKeySectionAndSymbolEditorUsesPresetLabels() {
+    @Test fun backupPageHasNoKeySectionAndSymbolEditorUsesPresetLabels() {
         QwertySwipeSymbols.saveVersion(rule.activity, "测试预设", QwertySwipeSymbols.slotIds.associateWith { "★" })
         val showEditor = androidx.compose.runtime.mutableStateOf(false)
         rule.setContent {
@@ -97,10 +103,10 @@ class PortableBackupRenderTest {
                 }
             }
         }
-        rule.onNodeWithText("自定义按键备份").assertIsDisplayed()
-        rule.onNodeWithText("导出按键").assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("管理符号预设").assertIsDisplayed()
+        rule.onNodeWithText("自定义按键备份").assertDoesNotExist()
+        rule.onNodeWithText("导出按键").assertDoesNotExist()
+        rule.onNodeWithText("导入按键").assertDoesNotExist()
+        rule.onNodeWithText("管理符号预设").assertDoesNotExist()
         capture("backup-key-section.png")
 
         rule.runOnIdle { showEditor.value = true }
