@@ -94,15 +94,17 @@ class ClipboardBoardCompactTest {
             assertTrue("records cannot be covered by the controls", records.top >= controls.bottom - 1f)
             assertTrue("records must remain inside the keyboard surface", records.bottom <= board.bottom + 1f)
             rule.onNodeWithTag("clipboard-expand").assertDoesNotExist()
-            for (tag in listOf("clipboard-filter:ALL", "clipboard-more")) {
+            for (tag in listOf("clipboard-filter:ALL", "clipboard-select")) {
                 val item = rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                 assertEquals("$tag belongs to the same row", controls.center.y, item.center.y, 1f)
                 assertTrue("$tag must not create another row", item.top >= controls.top - 1f && item.bottom <= controls.bottom + 1f)
             }
             for (title in listOf("剪贴板", "固定", "最近记录")) rule.onNodeWithText(title).assertDoesNotExist()
             rule.onNodeWithContentDescription("返回键盘").assertDoesNotExist()
-            val first = bounds("clipboard-card:text:${pinnedText.id}")
+            // 真列表纯按使用时间：第一行是最新普通文字，收藏不压顶。
+            val first = bounds("clipboard-card:text:${newestText.id}")
             assertTrue("no hidden section heading before the first record", first.top - records.top in 0f..8f)
+            rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-card:${imageKey()}"))
             rule.onNodeWithTag("clipboard-card:${imageKey()}").assertIsDisplayed()
             awaitLoadedImage()
             val screenshot = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
@@ -132,22 +134,26 @@ class ClipboardBoardCompactTest {
 
     @Test fun horizontalRecordSwipesChangeOneCategoryWithoutPastingOrWrapping() {
         showBoard()
-        for (filter in listOf("TEXT", "LINK", "ADDRESS")) {
-            rule.onNodeWithTag("clipboard-records-region").performTouchInput {
-                swipe(Offset(300f, 80f), Offset(80f, 100f), 300)
-            }
-            rule.onNodeWithTag("clipboard-filter:$filter").assertIsSelected()
+        // 只剩全部/收藏两个标签：左滑进收藏，再左滑到头不回绕；右滑回全部，再右滑不回绕。
+        assertFilterSelected("ALL", "全部")
+        rule.onNodeWithTag("clipboard-records-region").performTouchInput {
+            swipe(Offset(300f, 80f), Offset(80f, 100f), 300)
         }
-        // Empty categories must still receive the paging gesture.
+        assertFilterSelected("FAVORITES", "收藏")
+        rule.onNodeWithTag("clipboard-card:text:${pinnedText.id}").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-records-region").performTouchInput {
+            swipe(Offset(300f, 80f), Offset(80f, 100f), 300)
+        }
+        assertFilterSelected("FAVORITES", "收藏")
         rule.onNodeWithTag("clipboard-records-region").performTouchInput {
             swipe(Offset(70f, 90f), Offset(290f, 80f), 300)
         }
-        rule.onNodeWithTag("clipboard-filter:LINK").assertIsSelected()
-        rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
+        assertFilterSelected("ALL", "全部")
         rule.onNodeWithTag("clipboard-records-region").performTouchInput {
             swipe(Offset(70f, 90f), Offset(290f, 90f), 300)
         }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        assertFilterSelected("ALL", "全部")
         rule.runOnIdle { assertTrue(pastedText.isEmpty()); assertTrue(pastedImages.isEmpty()) }
     }
 
@@ -158,46 +164,47 @@ class ClipboardBoardCompactTest {
         rule.onNodeWithTag("clipboard-records-region").performTouchInput {
             swipe(Offset(280f, 145f), Offset(250f, 10f), 300)
         }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        assertFilterSelected("ALL", "全部")
         rule.onNodeWithTag("clipboard-card:text:160").assertIsNotDisplayed()
         rule.onNodeWithTag("clipboard-records-region").performTouchInput {
             swipe(Offset(250f, 130f), Offset(170f, 50f), 300)
         }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        assertFilterSelected("ALL", "全部")
         rule.runOnIdle { assertTrue(pastedText.isEmpty()); assertTrue(pastedImages.isEmpty()) }
     }
 
-    @Test fun pinsLeadMixedRecordsByTimestampAndCornerLockStaysInsideBoundedPreview() {
+    @Test fun recordsFollowTimestampOrderAndFavoriteStarStaysInsideRow() {
         showBoard()
         val textTag = "clipboard-card:text:${pinnedText.id}"
         val imageTag = "clipboard-card:${imageKey()}"
-        val pinned = bounds(textTag)
-        val pinnedImage = bounds(imageTag)
+        // 真列表一行一条、纯按使用时间：最新普通文字在最前，收藏文字和收藏图片按时间排在后面，不压顶不同排。
         val recent = bounds("clipboard-card:text:${newestText.id}")
-        assertEquals("all pinned records share the first row", pinned.top, pinnedImage.top, 1f)
-        assertTrue("newer pinned text precedes the older pinned image", pinned.left < pinnedImage.left)
-        assertTrue("even newer unpinned content follows pinned content", recent.top >= pinned.bottom)
+        val pinned = bounds(textTag)
+        rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag(imageTag))
+        val pinnedImage = bounds(imageTag)
+        assertTrue("newest record leads by timestamp", recent.top < pinned.top)
+        assertTrue("pinned records keep timestamp order, no pin section", pinned.top < pinnedImage.top)
+        for (row in listOf(recent, pinned, pinnedImage)) {
+            assertEquals("every record is one full-width row", recent.left, row.left, 1f)
+            assertEquals("every record is one full-width row", recent.width, row.width, 1f)
+            assertEquals("row height is fixed", 52f, row.height, 1f)
+        }
         awaitLoadedImage()
-        rule.onNodeWithTag("clipboard-card:${imageKey()}").performClick()
+        rule.onNodeWithTag(imageTag).performClick()
         rule.runOnIdle { assertEquals(listOf(image), pastedImages) }
 
-        // Unpinning restores the normal history card. Re-pinning restores its bounded
-        // first-row preview; the lock remains an overlay rather than a separate footer.
+        // 收藏只作行首星标：取消收藏星标消失、行高不变；重新收藏星标回来。
         rule.runOnIdle { pins.value = emptySet() }
         rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag(textTag))
-        val unpinnedHeight = bounds(textTag).height
+        rule.onNodeWithTag("clipboard-pin:text:${pinnedText.id}", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals("unpinning keeps the same row", 52f, bounds(textTag).height, 1f)
         rule.runOnIdle { pins.value = setOf("text:${pinnedText.id}") }
         val repinned = bounds(textTag)
-        assertTrue("ordinary history card remains readable", unpinnedHeight >= 48f)
-        assertTrue("pinned preview leaves room for recent history",
-            repinned.height <= bounds("clipboard-records-region").height * .35f + 1f)
-        assertTrue("large panels cannot inflate the pinned preview", repinned.height <= 113f)
-        val lock = rule.onNode(hasContentDescription("已固定") and
-            hasAnyAncestor(hasTestTag("clipboard-pin:text:${pinnedText.id}")), useUnmergedTree = true)
+        val star = rule.onNodeWithTag("clipboard-pin:text:${pinnedText.id}", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("small lock belongs inside the card", lock.width <= 18f && lock.height <= 18f)
-        assertTrue("lock belongs in the upper trailing corner", lock.top >= repinned.top &&
-            lock.top - repinned.top <= 12f && repinned.right - lock.right in 0f..12f)
+        assertTrue("small star belongs inside the row", star.width <= 18f && star.height <= 18f)
+        assertTrue("star belongs at the row start", star.left >= repinned.left &&
+            star.left - repinned.left <= 16f && star.top >= repinned.top && star.bottom <= repinned.bottom)
         rule.onNodeWithTag(textTag).performClick()
         rule.runOnIdle { assertEquals(listOf(pinnedText.text), pastedText) }
     }
@@ -205,9 +212,14 @@ class ClipboardBoardCompactTest {
     @Test fun filteringAndKeyboardConfirmationKeepMixedRecordIdentityAndCloseOnce() {
         keyboard.open()
         showBoard()
-        rule.onNodeWithTag("clipboard-card:text:${pinnedText.id}").assertIsFocused()
+        // 纯时间序：焦点落第一行最新普通文字，向下依次是收藏文字、图片。
+        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertIsFocused()
         rule.runOnIdle {
-            keyboard.dispatch(ClipboardNavigation.RIGHT)
+            keyboard.dispatch(ClipboardNavigation.DOWN)
+            keyboard.dispatch(ClipboardNavigation.DOWN)
+        }
+        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertIsFocused()
+        rule.runOnIdle {
             keyboard.dispatch(ClipboardNavigation.CONFIRM)
             keyboard.dispatch(ClipboardNavigation.CONFIRM)
         }
@@ -218,49 +230,44 @@ class ClipboardBoardCompactTest {
             assertFalse(keyboard.active)
         }
 
+        // 只剩全部/收藏：没有文字/图片分类标签。刚粘贴的图片置顶进收藏第一行，
+        // 普通最新文字不在收藏里；向下到收藏文字确认粘贴。
         rule.runOnIdle { keyboard.open() }
-        rule.onNodeWithTag("clipboard-filter:TEXT").performScrollTo().performClick().assertIsSelected()
-        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-card:text:${pinnedText.id}").assertIsFocused()
-        // The newest unpinned card is below the full-span pin separator, not to its right.
+        rule.onNodeWithTag("clipboard-filter:TEXT").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").performScrollTo().performClick()
+        assertFilterSelected("FAVORITES", "收藏")
+        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertIsFocused()
         rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.DOWN) }
-        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-card:text:${pinnedText.id}").assertIsFocused().assertIsDisplayed()
         rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.CONFIRM) }
         rule.runOnIdle {
-            assertEquals(listOf(newestText.text), pastedText)
+            assertEquals(listOf(pinnedText.text), pastedText)
             assertEquals(2, closed)
         }
 
-        rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick().assertIsSelected()
-        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick().assertIsSelected()
-        rule.onNodeWithTag("clipboard-card:text:${pinnedText.id}").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
+        assertFilterSelected("ALL", "全部")
+        rule.onNodeWithTag("clipboard-card:text:${newestText.id}").assertExists()
+        rule.onNodeWithTag("clipboard-card:${imageKey()}").assertExists()
     }
 
-    @Test fun imagesHaveSparseTextureWhilePastingKeepsTheOriginalImage() {
+    @Test fun imageRowShowsThumbnailAndPastingKeepsTheOriginalImage() {
         showBoard()
+        rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-card:${imageKey()}"))
         awaitLoadedImage()
-        rule.onNodeWithTag("clipboard-image-hatch:${imageKey()}", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-image-hatch:text:${pinnedText.id}", useUnmergedTree = true).assertDoesNotExist()
+        // 真列表图片行是小缩略图加文字，没有旧网格的纹理覆盖层。
+        rule.onNodeWithTag("clipboard-image-hatch:${imageKey()}", useUnmergedTree = true).assertDoesNotExist()
         val bitmap = rule.onNodeWithTag("clipboard-card:${imageKey()}").captureToImage().asAndroidBitmap()
-        var changed = 0
-        var sampled = 0
-        // Ignore rounded borders and the lock badge, measuring the image itself.
-        for (y in 4 until bitmap.height - 4) for (x in 4 until bitmap.width - 30) {
+        var thumbnailPixels = 0
+        for (y in 4 until bitmap.height - 4) for (x in 4 until minOf(90, bitmap.width - 4)) {
             val pixel = bitmap.getPixel(x, y)
-            val difference = maxOf(abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(IMAGE_COLOR)),
-                abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(IMAGE_COLOR)),
-                abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(IMAGE_COLOR)))
-            if (difference > 3) changed++
-            sampled++
+            if (abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(IMAGE_COLOR)) < 12 &&
+                abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(IMAGE_COLOR)) < 12 &&
+                abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(IMAGE_COLOR)) < 12) thumbnailPixels++
         }
-        assertTrue("Lines must be visible but leave most image pixels unchanged: $changed/$sampled",
-            changed > sampled * .01f && changed < sampled * .15f)
-        val output = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
-            "clipboard-image-texture.png")
-        output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("thumbnail shows the image itself: $thumbnailPixels", thumbnailPixels > 400)
         rule.onNodeWithTag("clipboard-card:${imageKey()}").performClick()
         rule.runOnIdle { assertEquals(listOf(image), pastedImages) }
     }
@@ -281,9 +288,7 @@ class ClipboardBoardCompactTest {
                             } else listOf(oldestText, newestText, pinnedText), images = listOf(image),
                             initialImages = false, expanded = false, pins = pins.value,
                             photoAccess = false, failure = null, onBack = { fail("board must use the main toolbar's navigation") },
-                            onQuickSend = {}, onSelectText = { text, _ -> pastedText += text }, onSelectImage = { pastedImages += it },
-                            onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = { pins.value = it }, onRemove = {},
-                            onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
+                            onQuickSend = {}, onSelectText = { text, _ -> pastedText += text }, onSelectImage = { pastedImages += it }, onAddQuick = {}, onPinsChange = { pins.value = it }, onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> },
                         )
                     }
                 }
@@ -291,16 +296,26 @@ class ClipboardBoardCompactTest {
         }
     }
 
+    /** 分类选中只写进 contentDescription（不设 selected 语义，防读屏念两遍）。 */
+    private fun assertFilterSelected(key: String, label: String) {
+        rule.onNodeWithTag("clipboard-filter:$key").assertContentDescriptionEquals("$label，已选中")
+    }
+
     private fun imageKey() = "image:${image.uri}"
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, true).fetchSemanticsNode().boundsInRoot
 
     private fun awaitLoadedImage() {
+        // 图片行只有行首小缩略图是原图色，整行中心是文字区：扫行首区域找原图色像素。
         rule.waitUntil(10_000) {
             val bitmap = rule.onNodeWithTag("clipboard-card:${imageKey()}").captureToImage().asAndroidBitmap()
-            val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-            abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(IMAGE_COLOR)) < 12 &&
-                abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(IMAGE_COLOR)) < 12 &&
-                abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(IMAGE_COLOR)) < 12
+            var found = 0
+            for (y in 4 until bitmap.height - 4) for (x in 4 until minOf(90, bitmap.width - 4)) {
+                val pixel = bitmap.getPixel(x, y)
+                if (abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(IMAGE_COLOR)) < 12 &&
+                    abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(IMAGE_COLOR)) < 12 &&
+                    abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(IMAGE_COLOR)) < 12) found++
+            }
+            found > 400
         }
     }
 

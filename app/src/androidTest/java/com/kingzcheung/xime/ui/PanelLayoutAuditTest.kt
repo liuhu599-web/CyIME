@@ -65,7 +65,7 @@ class PanelLayoutAuditTest {
         val issues = mutableListOf<String>()
         val routes = listOf(OverlayRoute.Menu, OverlayRoute.SchemaList, OverlayRoute.Edit, OverlayRoute.Emoji,
             OverlayRoute.Clipboard(0), OverlayRoute.Clipboard(1), OverlayRoute.ToolbarCustomize,
-            OverlayRoute.SplitWords("这是一个拆词测试，包含标点与多个可以选择的文字。"), OverlayRoute.Symbol, OverlayRoute.ToolPanel)
+OverlayRoute.Symbol, OverlayRoute.ToolPanel)
         routes.forEachIndexed { index, route ->
             rule.runOnIdle { vm.closeOverlay(); vm.showOverlay(route) }
             val keyboard = rule.onNodeWithTag("audit-keyboard").fetchSemanticsNode().boundsInRoot

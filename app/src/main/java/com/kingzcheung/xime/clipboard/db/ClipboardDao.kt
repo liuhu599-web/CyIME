@@ -110,9 +110,7 @@ interface ClipboardDao {
     suspend fun deleteClipboardByIds(ids: List<Long>)
 
     // Clearing and trimming history leaves fixed records and records in a group alone.
-    @Query("DELETE FROM clipboard_entries WHERE isPinned = 0 AND grouped = 0 AND isQuickSend = 0")
-    suspend fun clearAllClipboard()
-
+    // 设置页存储清理走这里（clearHistoryKeeping 事务）；面板三点「清空未收藏」第40版已删，与此无关。
     @Query("DELETE FROM clipboard_entries WHERE isPinned = 0 AND grouped = 0 AND isQuickSend = 0")
     suspend fun clearUnpinned()
 

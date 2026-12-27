@@ -149,58 +149,6 @@ class ClipboardManagerTest {
     }
 
     @Test
-    fun splitItemSplitsTextIntoCharacters() {
-        clipboardManager.addItem("你好")
-        awaitCondition({ clipboardManager.clipboardItems.value.isNotEmpty() })
-        val itemId = clipboardManager.clipboardItems.value[0].id
-
-        clipboardManager.splitItem(itemId)
-
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 2 })
-        val items = clipboardManager.clipboardItems.value
-        assertEquals("你", items[0].text)
-        assertEquals("好", items[1].text)
-    }
-
-    @Test
-    fun splitItemHandlesSingleCharacter() {
-        clipboardManager.addItem("A")
-        awaitCondition({ clipboardManager.clipboardItems.value.isNotEmpty() })
-        val itemId = clipboardManager.clipboardItems.value[0].id
-
-        clipboardManager.splitItem(itemId)
-
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 1 })
-        assertEquals("A", clipboardManager.clipboardItems.value[0].text)
-    }
-
-    @Test
-    fun clearAllClearsAllItems() {
-        clipboardManager.addItem("Item1")
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 1 })
-        clipboardManager.addItem("Item2")
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 2 })
-
-        clipboardManager.clearAll()
-
-        awaitCondition({ clipboardManager.clipboardItems.value.isEmpty() })
-    }
-
-    @Test
-    fun clearAllRemovesUnpinnedItems() {
-        clipboardManager.addItem("First")
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 1 })
-        clipboardManager.addItem("Second")
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 2 })
-        clipboardManager.addItem("Third")
-        awaitCondition({ clipboardManager.clipboardItems.value.size == 3 })
-
-        clipboardManager.clearAll()
-
-        awaitCondition({ clipboardManager.clipboardItems.value.isEmpty() })
-    }
-
-    @Test
     fun legacyAddToQuickSendPinsTheExistingRowWithoutCopyingIt() {
         clipboardManager.addItem("Quick text")
         awaitCondition({ clipboardManager.clipboardItems.value.isNotEmpty() })

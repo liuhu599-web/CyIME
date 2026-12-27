@@ -41,9 +41,9 @@ class ClipboardMotionRenderingTest {
                                 Spacer(Modifier.height(44.dp))
                                 ClipboardBoardView(items, emptyList(), false, expanded.value, setOf("text:1"),
                                     photoAccess = false, failure = null, onBack = {}, onQuickSend = {},
-                                    onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
-                                    onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {}, onSystemPaste = {},
-                                    onShare = { _, _ -> }, onPullRemote = null, modifier = Modifier.weight(1f))
+                                    onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {},
+                                    onPinsChange = {}, onRemove = {}, onSystemPaste = {},
+                                    onShare = { _, _ -> }, modifier = Modifier.weight(1f))
                             }
                         }
                     }

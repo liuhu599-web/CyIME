@@ -46,7 +46,6 @@ class ClipboardBoardContextMenuTest {
     private val darkAppearance = mutableStateOf(true)
     private val glassEnabled = mutableStateOf(true)
     private val pins = mutableStateOf(emptySet<String>())
-    private var split: Pair<String, Long>? = null
     private var edited: Triple<Long, String, String>? = null
     private var removed = emptyList<ClipboardCard>()
     private var pasted = 0
@@ -85,23 +84,21 @@ class ClipboardBoardContextMenuTest {
 
     // As in XIME and the earliest CyIME: the board dims, the record stays in place and the action
     // card opens right beside it (placement across columns and widths: ClipboardAnchoredMenuTest).
-    @Test fun textActionsOpenBesideThePressedRecord() {
+    @Test fun textActionsOpenFullWidthMenuWithOnlyCurrentActions() {
         showBoard()
-        val toolbar = bounds("clipboard-more")
+        val toolbar = bounds("clipboard-select")
         val record = bounds("clipboard-card:text:12")
         open("text:12")
         rule.onNodeWithText("记录操作").assertDoesNotExist()
         val menu = bounds("clipboard-item-menu")
-        assertTrue("menu beside its record: $menu vs $record", menu.overlaps(record) ||
-            kotlin.math.abs(menu.left - record.right) <= 12f || kotlin.math.abs(record.left - menu.right) <= 12f)
-        assertEquals(toolbar, bounds("clipboard-more"))
+        assertEquals(bounds("clipboard-board").width, menu.width, 2f)
+        assertEquals(toolbar, bounds("clipboard-select"))
         assertEquals(record, bounds("clipboard-card:text:12"))
-        rule.onNodeWithText("分词").performScrollTo().performClick()
-        rule.runOnIdle { assertEquals(text.text to text.id, split) }
-        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
-        open("text:12")
-        rule.onNodeWithText("编辑").performScrollTo().performClick()
+        for (label in listOf("收藏", "删除", "编辑", "朗读")) rule.onNodeWithText(label).assertExists()
+        for (label in listOf("分词", "翻译", "多选", "片段")) rule.onNodeWithText(label).assertDoesNotExist()
+        rule.onNodeWithContentDescription("编辑").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(Triple(text.id, text.text, text.code), edited) }
+        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
     }
 
     @Test fun imageUsesTheSameAnchoredMenuAndKeepsFavoriteAndConfirmedDelete() {
@@ -112,12 +109,12 @@ class ClipboardBoardContextMenuTest {
         val record = bounds("clipboard-card:$key")
         open(key)
         assertEquals(record, bounds("clipboard-card:$key"))
-        for (label in listOf("分词", "快捷", "编辑")) rule.onNodeWithText(label).assertDoesNotExist()
-        rule.onNodeWithText("收藏").performScrollTo().performClick()
+        for (label in listOf("分词", "翻译", "编辑", "朗读", "多选")) rule.onNodeWithText(label).assertDoesNotExist()
+        rule.onNodeWithContentDescription("收藏").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(setOf(key), pins.value) }
         open(key)
         rule.onNodeWithText("取消收藏").assertExists()
-        rule.onNodeWithText("删除").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("删除").performScrollTo().performClick()
         rule.runOnIdle { assertTrue(removed.isEmpty()) }
         rule.onNodeWithText("删除 1 条图片记录？").assertExists()
         rule.onNodeWithText("只移除剪贴板记录，保留原始图片。").assertExists()
@@ -130,14 +127,15 @@ class ClipboardBoardContextMenuTest {
         val record = bounds("clipboard-card:text:12")
         open("text:12")
         val board = bounds("clipboard-board")
-        for (label in listOf("收藏", "朗读", "编辑", "分词", "多选", "删除")) {
+        for (label in listOf("收藏", "删除", "编辑", "朗读")) {
             val row = rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertInside(board, row, label)
             assertEquals(record, bounds("clipboard-card:text:12"))
         }
-        rule.onNodeWithText("多选").performScrollTo().performClick()
+        dismissOverRecord("clipboard-item-menu", record)
+        rule.onNodeWithTag("clipboard-select").performClick()
+        rule.onNodeWithTag("clipboard-card:text:12").performClick()
         rule.onNodeWithText("已选 1").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
     }
 
     @Test fun defaultPhoneHeightKeepsTheRecordVisibleAndAllActionsReachable() {
@@ -148,14 +146,14 @@ class ClipboardBoardContextMenuTest {
         open("text:12")
         val menu = bounds("clipboard-item-menu")
         assertEquals(record, bounds("clipboard-card:text:12"))
-        for (label in listOf("取消收藏", "朗读", "编辑", "分词", "多选", "删除")) {
+        for (label in listOf("取消收藏", "删除", "编辑", "朗读")) {
             val row = rule.onNodeWithText(label).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertInside(menu, row, label)
         }
         saveBoard("clipboard-context-phone-compact.png")
     }
 
-    @Test fun wideMenusUseFreeSpaceAndTheMoreButtonAnchorWithoutMovingToolbar() {
+    @Test fun wideBoardKeepsSelectButtonInFormerMorePositionWithoutMoreMenu() {
         showBoard(width = 800, height = 360)
         val toolbar = bounds("clipboard-controls")
         val textRecord = bounds("clipboard-card:text:12")
@@ -163,17 +161,13 @@ class ClipboardBoardContextMenuTest {
         assertEquals(toolbar, bounds("clipboard-controls"))
         saveBoard("clipboard-context-wide-compact.png")
         dismissOverRecord("clipboard-item-menu", textRecord)
-        rule.onNodeWithTag("clipboard-more").performClick()
-        val button = bounds("clipboard-more")
-        val menu = bounds("clipboard-more-menu")
-        assertTrue("settings menu follows longest label", menu.width < 200f)
-        assertTrue("more menu opens below its button when the space is free", menu.top >= button.bottom)
-        assertEquals(button.right, menu.right, 1f)
+        rule.onAllNodesWithTag("clipboard-more").assertCountEquals(0)
+        rule.onAllNodesWithTag("clipboard-more-menu").assertCountEquals(0)
+        val button = bounds("clipboard-select")
+        assertTrue("select button stays at toolbar right", button.right > toolbar.right - 80f)
         assertEquals(toolbar, bounds("clipboard-controls"))
-        for (tag in listOf("clipboard-select", "clipboard-pick", "clipboard-photos", "clipboard-clear", "clipboard-close-menu")) {
-            assertInside(menu, rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot, tag)
-        }
-        saveBoard("clipboard-more-wide-compact.png")
+        rule.onNodeWithTag("clipboard-select").performClick()
+        rule.onNodeWithTag("clipboard-select-all").assertIsDisplayed()
     }
 
     @Test fun textConfirmationHasNoImageAdviceAndOutsideTapOnlyDismisses() {
@@ -182,22 +176,19 @@ class ClipboardBoardContextMenuTest {
         open("text:12")
         dismissOverRecord("clipboard-item-menu", record)
         open("text:12")
-        rule.onNodeWithText("删除").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("删除").performScrollTo().performClick()
         rule.onNodeWithText("删除 1 条文本记录？").assertExists()
         rule.onNodeWithText("原始图片", substring = true).assertDoesNotExist()
         rule.onNodeWithText("相册", substring = true).assertDoesNotExist()
         rule.runOnIdle { assertTrue(removed.isEmpty()) }
         dismissOverRecord("clipboard-delete-menu", record)
         rule.runOnIdle { assertTrue(removed.isEmpty()); assertEquals(0, pasted) }
-        rule.onNodeWithTag("clipboard-more").performClick()
-        dismissOverRecord("clipboard-more-menu", record)
         rule.runOnIdle { assertTrue(removed.isEmpty()); assertEquals(0, pasted) }
     }
 
     @Test fun mixedSelectionNamesBothKindsAndKeepsDeletionAsASecondStep() {
         showBoard()
-        rule.onNodeWithTag("clipboard-more").performClick()
-        rule.onNodeWithTag("clipboard-select").performScrollTo().performClick()
+        rule.onNodeWithTag("clipboard-select").performClick()
         // One select-all row above the records takes both (true list, no sections).
         rule.onNodeWithTag("clipboard-select-all").performClick()
         rule.onNodeWithTag("clipboard-delete").performClick()
@@ -208,7 +199,7 @@ class ClipboardBoardContextMenuTest {
         rule.runOnIdle { assertTrue(removed.isEmpty()) }
     }
 
-    @Test fun allThreeMenusRenderOneGlassSurfaceInBothAppearances() {
+    @Test fun bothMenusRenderOneGlassSurfaceInBothAppearances() {
         showBoard(width = 480, height = 400)
         for (dark in listOf(true, false)) {
             val appearance = if (dark) "dark" else "light"
@@ -218,12 +209,8 @@ class ClipboardBoardContextMenuTest {
             assertGlassMaterial(rule.onNodeWithTag("clipboard-item-menu"), "$appearance item menu")
             saveBoard("clipboard-context-$appearance-text.png")
             dismissOverRecord("clipboard-item-menu", record)
-            rule.onNodeWithTag("clipboard-more").performClick()
-            assertGlassMaterial(rule.onNodeWithTag("clipboard-more-menu"), "$appearance more menu")
-            saveBoard("clipboard-context-$appearance-more.png")
-            dismissOverRecord("clipboard-more-menu", record)
             open("image:${image.uri}")
-            rule.onNodeWithText("删除").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("删除").performScrollTo().performClick()
             assertGlassMaterial(rule.onNodeWithTag("clipboard-delete-menu"), "$appearance confirmation")
             saveBoard("clipboard-context-$appearance-delete.png")
             rule.onNodeWithTag("clipboard-cancel-delete").performScrollTo().performClick()
@@ -239,11 +226,11 @@ class ClipboardBoardContextMenuTest {
         open("text:12")
         rule.runOnIdle { boardFontScale.value = 1.3f }
         rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-more").performClick()
-        rule.runOnIdle { boardWidth.value = 480 }
-        rule.onNodeWithTag("clipboard-more-menu").assertDoesNotExist()
         open("text:12")
-        rule.onNodeWithText("删除").performScrollTo().performClick()
+        rule.runOnIdle { boardWidth.value = 480 }
+        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
+        open("text:12")
+        rule.onNodeWithContentDescription("删除").performScrollTo().performClick()
         rule.onNodeWithTag("clipboard-delete-menu").assertIsDisplayed()
         rule.runOnIdle { boardHeight.value = 400 }
         rule.onNodeWithTag("clipboard-delete-menu").assertDoesNotExist()
@@ -255,11 +242,11 @@ class ClipboardBoardContextMenuTest {
         open("text:12")
         rule.runOnIdle { textRecords.value = listOf(ClipboardItem(13, "新复制的记录", timestamp = 30), text) }
         rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-more").performClick()
-        rule.runOnIdle { textRecords.value = listOf(text.copy(text = "更新后内容", timestamp = 40)) }
-        rule.onNodeWithTag("clipboard-more-menu").assertDoesNotExist()
         open("text:12")
-        rule.onNodeWithText("删除").performScrollTo().performClick()
+        rule.runOnIdle { textRecords.value = listOf(text.copy(text = "更新后内容", timestamp = 40)) }
+        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
+        open("text:12")
+        rule.onNodeWithContentDescription("删除").performScrollTo().performClick()
         rule.onNodeWithTag("clipboard-delete-menu").assertIsDisplayed()
         rule.runOnIdle { textRecords.value = listOf(text.copy(timestamp = 50)) }
         rule.onNodeWithTag("clipboard-delete-menu").assertDoesNotExist()
@@ -304,11 +291,8 @@ class ClipboardBoardContextMenuTest {
                         ClipboardBoardView(
                             textItems = textRecords.value, images = listOf(image), initialImages = false,
                             expanded = false, pins = pins.value, photoAccess = false, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> pasted++ }, onSelectImage = { pasted++ },
-                            onSplit = { value, id -> split = value to id }, onAddQuick = {},
-                            onPinsChange = { pins.value = it }, onRemove = { removed = it },
-                            onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                            onPullRemote = null,
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> pasted++ }, onSelectImage = { pasted++ }, onAddQuick = {},
+                            onPinsChange = { pins.value = it }, onRemove = { removed = it }, onSystemPaste = {}, onShare = { _, _ -> },
                             onEditText = { id, value, code -> edited = Triple(id, value, code) },
                         )
                     }

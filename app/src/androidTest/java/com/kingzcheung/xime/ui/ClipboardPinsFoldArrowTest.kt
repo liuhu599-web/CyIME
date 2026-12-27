@@ -44,10 +44,7 @@ class ClipboardPinsFoldArrowTest {
                     Box(Modifier.requiredSize(360.dp, 300.dp)) {
                         ClipboardBoardView(history, emptyList(), false, false,
                             records.mapTo(mutableSetOf()) { "text:${it.id}" }, false, null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                            onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                            onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                            onPullRemote = null)
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {}, onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> },)
                     }
                 }
             }

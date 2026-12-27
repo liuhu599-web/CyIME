@@ -221,10 +221,7 @@ class ClipboardGridStabilityTest {
                                     ClipboardBoardView(text, images, false, expanded.value, pins,
                                         photoAccess = false, failure = null, onBack = {}, onQuickSend = {},
                                         onSelectText = { _, _ -> fail("geometry operations must not paste") },
-                                        onSelectImage = { fail("geometry operations must not paste") },
-                                        onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                                        onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                                        onPullRemote = null, modifier = Modifier.weight(1f))
+                                        onSelectImage = { fail("geometry operations must not paste") }, onAddQuick = {}, onPinsChange = {}, onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> }, modifier = Modifier.weight(1f))
                                 }
                             }
                         }

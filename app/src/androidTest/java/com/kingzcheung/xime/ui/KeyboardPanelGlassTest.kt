@@ -77,10 +77,7 @@ class KeyboardPanelGlassTest {
                                     1 -> EmojiKeyboardLayout(onEmojiSelect = {}, onBack = {}, backgroundColor = background,
                                         textColor = foreground, accentColor = Color.Blue, modifier = Modifier.fillMaxSize())
                                     2 -> ClipboardBoardView(emptyList(), emptyList(), false, false, emptySet(), false, null,
-                                        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                                        onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                                        onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                                        onPullRemote = null, modifier = Modifier.fillMaxSize())
+                                        onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {}, onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> }, modifier = Modifier.fillMaxSize())
                                     3 -> CandidatePage(
                                         state = CandidatePageState(candidates = candidates, backgroundColor = background,
                                             textColor = foreground, keyBackgroundColor = if (dark) Color.DarkGray else Color.LightGray),
@@ -120,7 +117,17 @@ class KeyboardPanelGlassTest {
                     awaitImage("actual-panel") { distance(corner(it), corner(reference)) <= 2 }
                     rule.onNodeWithTag("expression-emoji").assertIsDisplayed().performClick()
                 }
-                2 -> rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+                2 -> {
+                    // 现行只有全部/收藏两标签，旧的图片分类标签不存在。
+                    rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+                    rule.onNodeWithTag("clipboard-filter:TEXT").assertDoesNotExist()
+                    rule.onNodeWithTag("clipboard-filter:FAVORITES").performScrollTo().performClick()
+                    rule.onNodeWithTag("clipboard-filter:FAVORITES")
+                        .assertContentDescriptionEquals("收藏，已选中")
+                    rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
+                    rule.onNodeWithTag("clipboard-filter:ALL")
+                        .assertContentDescriptionEquals("全部，已选中")
+                }
                 3 -> {
                     rule.onNodeWithTag("expanded-candidate:42").assertIsDisplayed().performClick()
                     rule.runOnIdle {

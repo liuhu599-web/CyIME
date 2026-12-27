@@ -36,9 +36,9 @@ class ResourceAndCategoryConsistencyTest {
                         }
                         ClipboardBoardView(textItems = emptyList(), images = emptyList(), initialImages = false,
                             expanded = false, pins = emptySet(), photoAccess = false, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> },
-                            onAddQuick = {}, onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
-                            onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null)
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
+                            onAddQuick = {}, onPinsChange = {}, onRemove = {},
+                            onSystemPaste = {}, onShare = { _, _ -> },)
                     }
                 }
             }

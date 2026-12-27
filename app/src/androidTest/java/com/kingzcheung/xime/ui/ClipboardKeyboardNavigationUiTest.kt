@@ -20,6 +20,8 @@ class ClipboardKeyboardNavigationUiTest {
     @get:Rule val rule = createComposeRule()
     private var pasted = ""
     private var closed = 0
+    private var feedbacks = 0
+    private var removed = emptyList<ClipboardCard>()
     private val keyboard = ClipboardKeyboardNavigation { closed++ }
     private fun show() {
         keyboard.open()
@@ -29,8 +31,7 @@ class ClipboardKeyboardNavigationUiTest {
                     ClipboardBoardView(List(12) { ClipboardItem(it.toLong(), "记录$it", timestamp = 20L - it) },
                         emptyList(), initialImages = false, expanded = false, pins = emptySet(), photoAccess = false,
                         failure = null, onBack = {}, onQuickSend = {}, onSelectText = { text, _ -> pasted = text },
-                        onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                        onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null)
+                        onSelectImage = {}, onAddQuick = {}, onPinsChange = {}, onRemove = { removed = it }, onSystemPaste = {}, onShare = { _, _ -> }, onFeedback = { feedbacks++ })
                 } }
             }
         }
@@ -44,6 +45,23 @@ class ClipboardKeyboardNavigationUiTest {
             keyboard.dispatch(ClipboardNavigation.CONFIRM)
         }
         rule.runOnIdle { assertEquals("记录1", pasted); assertEquals(1, closed); assertFalse(keyboard.active) }
+    }
+    @Test fun physicalKeyboardMenuAndDeleteConfirmTriggerFeedback() {
+        show()
+        rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.MENU) }
+        rule.onNodeWithTag("clipboard-item-menu").assertIsDisplayed()
+        // 菜单第一项收藏、第二项删除：下移后确认应先反馈再打开删除确认。
+        rule.runOnIdle {
+            keyboard.dispatch(ClipboardNavigation.DOWN)
+            keyboard.dispatch(ClipboardNavigation.CONFIRM)
+        }
+        rule.onNodeWithTag("clipboard-delete-menu").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, feedbacks); assertTrue(removed.isEmpty()) }
+        rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.CONFIRM) }
+        rule.runOnIdle {
+            assertEquals(2, feedbacks)
+            assertEquals(listOf("text:0"), removed.map { it.key })
+        }
     }
     @Test fun navigationScrollsPastHeadersAndEscapeDoesNotPaste() {
         show()

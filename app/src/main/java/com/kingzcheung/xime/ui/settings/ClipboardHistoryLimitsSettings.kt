@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  * 剪贴板历史的「数量上限」和「保留时间」：第二十七版用户明确保留数量上限，已有历史条数不清理不减少，
  * 这里只在用户自己改小并确认后才删。固定的和原分组里的不计入、不删除。
  * 「图片占用上限」入口已删，固定值见 clipboardImageCacheMb（不低于旧值，不因此清理已有图片）；
- * 「按类型清空」四按钮已删，删单条走面板长按菜单、清空未固定走面板 ⋯ 菜单。
+ * 「按类型清空」四按钮已删；第40版面板三点菜单与清空未收藏已删，删记录走长按菜单或顶栏多选批量删除。
  */
 @Composable
 internal fun ClipboardHistoryLimitsSetting() {

@@ -27,7 +27,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
@@ -117,7 +118,7 @@ class ClipboardGroupRenderTest {
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL",
             onPaste = { _, _ -> error("菜单不能触发粘贴") }, remove = { removed = it }) }
         rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
-        rule.onNodeWithText("删除").assertIsDisplayed().performTouchInput { click() }
+        rule.onNodeWithContentDescription("删除").assertIsDisplayed().performTouchInput { click() }
         assertTrue(removed.isEmpty())
         rule.onNodeWithTag("clipboard-confirm-delete").performTouchInput { click() }
         rule.waitForIdle()
@@ -129,22 +130,28 @@ class ClipboardGroupRenderTest {
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, null,
             resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0)) }
         rule.onNodeWithTag("clipboard-filter:group:g2").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected().assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-card:text:11").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-filter:FAVORITES").performClick()
         rule.onNodeWithTag("clipboard-card:text:3").assertExists()
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-restored-group.png")) }
     }
 
-    @Test fun longPressMenuDoesNotPasteAndMultiSelectHidesMoreButton() {
+    @Test fun longPressMenuDoesNotPasteAndTopBarMultiSelectHidesMoreButton() {
         var pastes = 0
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL", onPaste = { _, _ -> pastes++ }) }
         // 纯时间序：第一行是最近复制的 11，收藏的 1 不压顶（不在首屏）。
         rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
-        // 长按菜单只剩收藏/删除/朗读/编辑/分词/片段/多选，分组入口已删。
+        // 第40版长按菜单全宽列表只剩收藏/删除/编辑/朗读；分组/分词/翻译/片段已删，
+        // 多选不在菜单里（在顶栏原三点位置，菜单盖住时语义节点还在，不能拿文字找它）。
         rule.onNodeWithTag("clipboard-item-favorite").assertExists()
         rule.onNodeWithTag("clipboard-item-group").assertDoesNotExist()
-        rule.onNodeWithText("多选").performScrollTo().assertIsDisplayed().performClick()
+        for (gone in listOf("分词", "翻译", "片段")) rule.onNodeWithContentDescription(gone).assertDoesNotExist()
+        // 点菜单外空白关菜单，再点顶栏多选进多选。
+        rule.onNodeWithTag("clipboard-item-menu-dismiss").performTouchInput { click(Offset(2f, 210f)) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-select").performClick()
         rule.onNodeWithTag("clipboard-exit-selection").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-card-more:text:11").assertDoesNotExist()
         rule.onNodeWithTag("clipboard-card:text:11").performClick()
@@ -176,7 +183,7 @@ class ClipboardGroupRenderTest {
                     modifier = Modifier.width(360.dp).height(220.dp))
             }
         }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
         // 整行一个无障碍节点，标签就是内容；行内子文本不单独成节点。
         rule.onNodeWithContentDescription(sample).assertIsDisplayed()
         assertEquals(null, manager.pendingBoardCopy.value)
@@ -193,9 +200,9 @@ class ClipboardGroupRenderTest {
                 newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
         }
         rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
         rule.runOnIdle { items.value = listOf(ClipboardItem(999, "刚复制的普通文字", timestamp = 2000L)) + text }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
         rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
         assertEquals(null, remaining.value)
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-new-copy.png")) }
@@ -209,10 +216,10 @@ class ClipboardGroupRenderTest {
         }
         // 旧分组位置回落全部；用户主动切到收藏后，迟到的普通复制不把人拽回全部。
         rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertContentDescriptionEquals("收藏，已选中")
         rule.runOnIdle { copyAt.value = text.last().timestamp }
         rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertContentDescriptionEquals("收藏，已选中")
         rule.onNodeWithTag("clipboard-card:text:14").assertDoesNotExist()
     }
 
@@ -234,7 +241,7 @@ class ClipboardGroupRenderTest {
                 onPaste = { text, _ -> paste = text; visible.value = false }, resume = resume.value,
                 save = { saved = it; saveCalls++ }, list = true, total = 381)
         }
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
         rule.onNodeWithTag("clipboard-records").performScrollToIndex(333)
         rule.waitForIdle()
         val key = rule.onNodeWithTag("clipboard-card:text:334")
@@ -263,7 +270,7 @@ class ClipboardGroupRenderTest {
             visible.value = true
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
         key.assertIsDisplayed()
         val first = rule.onNodeWithTag("clipboard-card:text:1")
         first.assertIsDisplayed()
@@ -323,7 +330,7 @@ class ClipboardGroupRenderTest {
         rule.waitForIdle()
         rule.onNodeWithTag("clipboard-phrases-no-group").assertDoesNotExist()
         rule.onNodeWithTag("clipboard-phrases-create-group").assertDoesNotExist()
-        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertIsSelected()
+        rule.onNodeWithTag("clipboard-filter:FAVORITES").assertContentDescriptionEquals("收藏，已选中")
         // 收藏的常用语在，普通历史不在这一页。
         rule.onNodeWithTag("clipboard-card:text:1").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-card:text:11").assertDoesNotExist()

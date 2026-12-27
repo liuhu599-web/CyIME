@@ -715,7 +715,7 @@ internal fun ClipboardBoardView(
                         ClipboardNavigation.DOWN, ClipboardNavigation.RIGHT ->
                             menuFocus = (menuFocus + 1).coerceAtMost((entries.size - 1).coerceAtLeast(0))
                         ClipboardNavigation.CONFIRM -> entries.getOrNull(menuFocus)?.takeIf { it.enabled }?.let { entry ->
-                            itemMenu = null; deleting = null; menuFocus = 0; entry.onClick()
+                            itemMenu = null; deleting = null; menuFocus = 0; onFeedback?.invoke(); entry.onClick()
                         }
                         ClipboardNavigation.CANCEL -> { itemMenu = null; deleting = null }
                         else -> Unit

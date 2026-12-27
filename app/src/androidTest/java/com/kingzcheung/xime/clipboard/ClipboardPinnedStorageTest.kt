@@ -55,7 +55,7 @@ class ClipboardPinnedStorageTest {
         assertEquals(100, dao.observeQuickSend().first().size)
         assertEquals(listOf("最近 9", "最近 8", "最近 7"),
             dao.observeAll().first().filterNot { it.isPinned }.map { it.text })
-        dao.clearAllClipboard()
+        dao.clearUnpinned()
         assertEquals(100, dao.observeAll().first().size)
         assertTrue(dao.observeAll().first().all { it.isPinned && it.code.isNotBlank() })
 

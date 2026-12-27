@@ -26,7 +26,7 @@ import org.junit.Test
 class ClipboardCategoryVisualIsolationTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun rapidlySwitchingTextAndImageCategoriesDoesNotLeaveOutgoingCards() {
+    @Test fun rapidlySwitchingAllAndFavoritesDoesNotLeaveOutgoingCards() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("clipboard-category-ghosting-", ".png", context.cacheDir)
         val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
@@ -39,7 +39,7 @@ class ClipboardCategoryVisualIsolationTest {
         val image = ClipboardImage(Uri.fromFile(file).toString(), "image/png", 100L)
         val imageTag = "clipboard-card:image:${image.uri}"
         val textTag = "clipboard-card:text:1"
-        val sentinel = "TEXT_CATEGORY_ONLY_SENTINEL"
+        val sentinel = "FAVORITES_ONLY_SENTINEL"
 
         try {
             rule.setContent {
@@ -48,37 +48,45 @@ class ClipboardCategoryVisualIsolationTest {
                         ClipboardBoardView(
                             textItems = listOf(ClipboardItem(1L, sentinel, timestamp = 200L)),
                             images = listOf(image),
-                            initialImages = false, expanded = true, pins = emptySet(),
+                            initialImages = false, expanded = true, pins = setOf("text:1"),
                             photoAccess = false, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                            onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {},
-                            onRemove = {}, onPhotoAccess = {}, onPick = {},
-                            onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {},
+                            onRemove = {},
+                            onSystemPaste = {}, onShare = { _, _ -> },
                         )
                     }
                 }
             }
 
-            rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+            // 现行只有全部/收藏两标签，旧的文本/图片分类标签不存在。
+            rule.onNodeWithTag("clipboard-filter:TEXT").assertDoesNotExist()
+            rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+            rule.onNodeWithTag("clipboard-filter:ALL").assertContentDescriptionEquals("全部，已选中")
             // Ensure the synthetic thumbnail has decoded, not merely been composed.
-            rule.waitUntil(10_000) { redPixelCount() > 100 }
+            // 行内缩略图只有约 40dp，采样步长 4 下阈值不能照旧网格卡片定。
+            rule.waitUntil(10_000) { redPixelCount() > 10 }
             rule.onNodeWithTag(imageTag, useUnmergedTree = true).assertExists()
+            rule.onNodeWithTag(textTag, useUnmergedTree = true).assertExists()
 
             // Capture the first transition frames; waiting for idle after each switch
             // would hide the regression by letting the exiting fade finish.
+            // 文字已收藏、图片未收藏：切收藏图片离场，切全部图片回来。
             rule.mainClock.autoAdvance = false
             repeat(3) {
-                rule.onNodeWithTag("clipboard-filter:TEXT").performScrollTo().performClick()
+                rule.onNodeWithTag("clipboard-filter:FAVORITES").performScrollTo().performClick()
                 rule.mainClock.advanceTimeByFrame()
+                rule.onNodeWithTag("clipboard-filter:FAVORITES")
+                    .assertContentDescriptionEquals("收藏，已选中")
                 rule.onNodeWithTag(textTag, useUnmergedTree = true).assertExists()
                 rule.onNodeWithTag(imageTag, useUnmergedTree = true).assertDoesNotExist()
-                assertTrue("旧图片像素不能残留到文本分类", redPixelCount() == 0)
+                assertTrue("旧图片像素不能残留到收藏页", redPixelCount() == 0)
 
-                rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+                rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
                 rule.mainClock.advanceTimeByFrame()
+                rule.onNodeWithTag("clipboard-filter:ALL")
+                    .assertContentDescriptionEquals("全部，已选中")
                 rule.onNodeWithTag(imageTag, useUnmergedTree = true).assertExists()
-                rule.onNodeWithTag(textTag, useUnmergedTree = true).assertDoesNotExist()
-                rule.onNodeWithText(sentinel).assertDoesNotExist()
+                rule.onNodeWithTag(textTag, useUnmergedTree = true).assertExists()
             }
         } finally {
             rule.mainClock.autoAdvance = true
@@ -91,7 +99,7 @@ class ClipboardCategoryVisualIsolationTest {
      * Models the first opt-in: text-only history, then screenshots, then gallery photos.
      * The synthetic feeds avoid touching the device's real clipboard or photo library.
      */
-    @Test fun enablingScreenshotAndGalleryFeedsDoesNotCarryOldPixelsIntoTextCategory() {
+    @Test fun enablingScreenshotAndGalleryFeedsDoesNotCarryOldPixelsIntoFavorites() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         fun imageFixture(prefix: String, color: Int, timestamp: Long, label: String): Pair<File, ClipboardImage> {
             val file = File.createTempFile(prefix, ".png", context.cacheDir)
@@ -123,12 +131,10 @@ class ClipboardCategoryVisualIsolationTest {
                         ClipboardBoardView(
                             textItems = listOf(ClipboardItem(81L, "TEXT_ONLY_START", timestamp = 200L)),
                             images = feed.value, initialImages = false, expanded = true,
-                            pins = emptySet(), photoAccess = screenshotsEnabled.value, failure = null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                            onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {},
-                            onRemove = {}, onPhotoAccess = {}, onPick = {},
-                            onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
-                            // In list mode text is one column, while IMAGE remains a masonry grid.
+                            pins = setOf("text:81"), photoAccess = screenshotsEnabled.value, failure = null,
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {},
+                            onRemove = {},
+                            onSystemPaste = {}, onShare = { _, _ -> },
                             galleryPhotosEnabled = galleryEnabled.value,
                         )
                     }
@@ -139,34 +145,39 @@ class ClipboardCategoryVisualIsolationTest {
                 screenshotsEnabled.value = true
                 feed.value = listOf(screenshot)
             }
-            rule.waitUntil(10_000) { redPixelCount() > 100 }
+            rule.waitUntil(10_000) { redPixelCount() > 10 }
             rule.runOnIdle {
                 galleryEnabled.value = true
                 feed.value = listOf(galleryPhoto, screenshot)
             }
-            rule.waitUntil(10_000) { bluePixelCount() > 100 }
-            rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+            rule.waitUntil(10_000) { bluePixelCount() > 10 }
+            // 全部页文字与两张图片同列；旧的图片分类标签不存在。
+            rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+            rule.onNodeWithTag("clipboard-filter:TEXT").assertDoesNotExist()
             rule.onNodeWithTag(screenshotTag, useUnmergedTree = true).assertExists()
             rule.onNodeWithTag(galleryTag, useUnmergedTree = true).assertExists()
 
             // The real failure could persist longer than a normal 180 ms exit transition.
+            // 文字已收藏、图片未收藏：切收藏两张图片离场，切全部回来。
             rule.mainClock.autoAdvance = false
             repeat(3) {
-                rule.onNodeWithTag("clipboard-filter:TEXT").performScrollTo().performClick()
+                rule.onNodeWithTag("clipboard-filter:FAVORITES").performScrollTo().performClick()
                 rule.mainClock.advanceTimeByFrame()
                 rule.onNodeWithTag(textTag, useUnmergedTree = true).assertExists()
-                assertTrue("图片离场第一帧不能覆盖文本", redPixelCount() == 0 && bluePixelCount() == 0)
+                rule.onNodeWithTag(screenshotTag, useUnmergedTree = true).assertDoesNotExist()
+                rule.onNodeWithTag(galleryTag, useUnmergedTree = true).assertDoesNotExist()
+                assertTrue("图片离场第一帧不能覆盖收藏页", redPixelCount() == 0 && bluePixelCount() == 0)
                 rule.mainClock.advanceTimeBy(450L)
                 assertTrue("图片残影不能持续到动画结束后", redPixelCount() == 0 && bluePixelCount() == 0)
 
-                rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+                rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
                 rule.mainClock.advanceTimeByFrame()
                 rule.onNodeWithTag(screenshotTag, useUnmergedTree = true).assertExists()
                 rule.onNodeWithTag(galleryTag, useUnmergedTree = true).assertExists()
-                rule.onNodeWithTag(textTag, useUnmergedTree = true).assertDoesNotExist()
+                rule.onNodeWithTag(textTag, useUnmergedTree = true).assertExists()
             }
 
-            // A source switch inside the same category must drop the outgoing photo too.
+            // A source switch inside 全部 must drop the outgoing photo too.
             rule.runOnIdle {
                 galleryEnabled.value = false
                 feed.value = listOf(screenshot)

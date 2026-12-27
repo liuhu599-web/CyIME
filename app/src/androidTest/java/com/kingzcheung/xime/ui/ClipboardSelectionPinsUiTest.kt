@@ -62,15 +62,11 @@ class ClipboardSelectionPinsUiTest {
                             onQuickSend = {},
                             onSelectText = { text, _ -> pasted = text },
                             onSelectImage = {},
-                            onSplit = { _, _ -> },
                             onAddQuick = {},
                             onPinsChange = { pins = it },
                             onRemove = { removed = it },
-                            onPhotoAccess = {},
-                            onPick = {},
                             onSystemPaste = {},
                             onShare = { _, _ -> },
-                            onPullRemote = null,
                         )
                     }
                 }
@@ -79,11 +75,12 @@ class ClipboardSelectionPinsUiTest {
     }
 
     private fun selectByLongPress(id: Long) {
-        rule.onNodeWithTag("clipboard-card:text:$id").performTouchInput { longClick() }
-        rule.onNodeWithText("多选").performScrollTo().performClick()
+        // 第40版：多选只在顶栏原三点位置，长按菜单不再有多选。
+        rule.onNodeWithTag("clipboard-select").performClick()
+        rule.onNodeWithTag("clipboard-card:text:$id").performClick()
     }
 
-    @Test fun longPressSelectionShowsBothCheckedAndUncheckedCardsWithoutPasting() {
+    @Test fun topBarSelectionShowsBothCheckedAndUncheckedCardsWithoutPasting() {
         show(listOf(ClipboardItem(1, "第一条", timestamp = 2), ClipboardItem(2, "第二条", timestamp = 1)))
         selectByLongPress(1)
         rule.onNodeWithTag("clipboard-exit-selection").assertIsDisplayed()

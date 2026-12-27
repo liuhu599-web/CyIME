@@ -19,7 +19,7 @@ class SetupWizardTest {
         val state = mutableStateOf(SetupStatus())
         var finished = 0
         rule.setContent { MaterialTheme {
-            SetupWizardContent(state.value, {}, {}, {}, {}, { finished++ })
+            SetupWizardContent(state.value, {}, {}, {}, { finished++ })
         } }
         listOf("启用 CyIME", "准备输入方案", "切换到 CyIME").forEach { rule.onNodeWithText(it).assertExists() }
         rule.onNodeWithText("选择 CyIME").assertIsNotEnabled()
@@ -46,7 +46,7 @@ class SetupWizardTest {
     @Test fun preparationFailureHasRetryAndCannotClaimSuccess() {
         var retries = 0
         rule.setContent { MaterialTheme {
-            SetupWizardContent(SetupStatus(true, true, false, listOf("中文九键"), "词库准备失败，请重试"), {}, {}, { retries++ }, {}, {})
+            SetupWizardContent(SetupStatus(true, true, false, listOf("中文九键"), "词库准备失败，请重试"), {}, { retries++ }, {}, {})
         } }
         rule.onNodeWithText("需要处理").assertExists()
         rule.onNodeWithText("重试准备").performScrollTo().performClick()
@@ -59,7 +59,7 @@ class SetupWizardTest {
         var picker = 0
         rule.setContent { MaterialTheme {
             SetupWizardContent(SetupStatus(imeEnabled = true, preparing = false, schemas = listOf("中文九键")),
-                {}, {}, {}, { picker++ }, {}, pickerFallbackHint = "vivo 提示", onOpenImeSettings = { settings++ })
+                {}, {}, { picker++ }, {}, pickerFallbackHint = "vivo 提示", onOpenImeSettings = { settings++ })
         } }
         rule.onNodeWithText("vivo 提示").assertExists()
         rule.onNodeWithText("去系统设置选择 CyIME").performScrollTo().assertIsEnabled().performClick()
@@ -73,7 +73,7 @@ class SetupWizardTest {
         var restarts = 0
         val stall = mutableStateOf<PreparationStall?>(null)
         rule.setContent { MaterialTheme {
-            SetupWizardContent(SetupStatus(), {}, {}, {}, {}, {},
+            SetupWizardContent(SetupStatus(), {}, {}, {}, {},
                 progress = PreparationProgress.State(PreparationProgress.Step.COMPILE, "正在写 rime_ice.table.bin（38 MB）", done = 1, total = 3),
                 stepElapsedMs = 42_000L, stall = stall.value, onExportLog = { exports++ }, onRestart = { restarts++ })
         } }

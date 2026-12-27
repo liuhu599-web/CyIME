@@ -86,7 +86,7 @@ internal fun containsPhoneNumber(text: String): Boolean {
     }
 }
 
-/** 一条文字记录算不算 [filter] 这一类（全部、未分类、图片之外的分类）。剪贴板面板和「按类型清空」都用它。 */
+/** 一条文字记录算不算 [filter] 这一类（全部、未分类、图片之外的分类）。剪贴板面板分类判断用它；按类型清空入口已删。 */
 internal fun clipboardTextMatches(text: String, filter: ClipboardFilter): Boolean = when (filter) {
     ClipboardFilter.ALL, ClipboardFilter.TEXT -> true
     ClipboardFilter.LINK -> linkPattern.containsMatchIn(text)
@@ -148,8 +148,8 @@ internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boo
 }
 
 /**
- * 能「清空这一类」的分类（12-13 群友：只想删「电话」下面的，删不了）。全部、未分类就是「清空未固定」；
- * 自建分组里的记录本来就不随清空删。
+ * 旧分类的「可按类清理」标记，仅保留给分类模型与测试；第40版起面板已无三点菜单、
+ * 无清空未收藏入口，删记录走长按菜单或顶栏多选批量删除。
  */
 internal val ClipboardFilter.clearable: Boolean
     get() = this != ClipboardFilter.ALL && this != ClipboardFilter.UNGROUPED && this != ClipboardFilter.FAVORITES

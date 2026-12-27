@@ -26,8 +26,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * The long-press card opens right beside the pressed record (left, middle and right columns, top
- * and bottom rows, phone and tablet widths), and the delete confirmation replaces it in place.
+ * 第40版长按菜单是全宽纵向列表覆盖剪贴板区（左侧不露记录），不管按的是靠上还是靠下的记录、
+ * 手机还是平板宽度都一样；删除确认仍是半边锚定卡片（现状，未统一成全宽）。
  */
 class ClipboardAnchoredMenuTest {
     @get:Rule val rule = createComposeRule()
@@ -45,10 +45,7 @@ class ClipboardAnchoredMenuTest {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     Box(Modifier.requiredSize(size.value.first.dp, size.value.second.dp)) {
                         ClipboardBoardView(records, emptyList(), false, false, emptySet(), false, null,
-                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {},
-                            onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = {},
-                            onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
-                            onPullRemote = null)
+                            onBack = {}, onQuickSend = {}, onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {}, onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> },)
                     }
                 }
             }
@@ -59,38 +56,43 @@ class ClipboardAnchoredMenuTest {
             val tag = "clipboard-card:text:${item.id}"
             rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()?.let { tag to it.boundsInRoot }
         }.filter { (_, r) -> r.top >= board.top && r.bottom <= board.bottom }
-        val top = cards.minOf { it.second.top }
-        val bottom = cards.maxOf { it.second.top }
-        val picks = listOf("top" to top, "bottom" to bottom).flatMap { (row, y) ->
-            val inRow = cards.filter { kotlin.math.abs(it.second.top - y) < 2f }.sortedBy { it.second.left }
-            listOf("left" to inRow.first(), "middle" to inRow[inRow.size / 2], "right" to inRow.last())
-                .distinctBy { it.second.first }.map { (column, card) -> "$row-$column" to card }
-        }
+            .sortedBy { it.second.top }
+        // 真列表一行一条：取首屏靠上和靠下两条记录各开一次菜单。
+        val picks = listOf("top" to cards.first(), "bottom" to cards.last()).distinctBy { it.second.first }
         for ((label, card) in picks) {
             val (tag, record) = card
             rule.onNodeWithTag(tag).performTouchInput { longClick() }
             rule.waitForIdle()
             val menu = bounds("clipboard-item-menu")
             assertInside(board, menu, "$name $label menu stays inside the panel")
-            assertTrue("$name $label menu sits beside its record, not across the panel: menu=$menu record=$record",
-                kotlin.math.abs(menu.left - record.right) <= 12f || kotlin.math.abs(record.left - menu.right) <= 12f ||
-                    menu.overlaps(record))
-            assertTrue("$name $label menu starts level with its record", menu.top <= record.bottom)
+            // 全宽列表：左右各留 6 边距、贴面板顶，不锚定在记录旁边、左侧不露记录。
+            assertTrue("$name $label menu is full width: menu=$menu board=$board record=$record",
+                kotlin.math.abs(menu.left - (board.left + 6f)) <= 1f &&
+                    kotlin.math.abs(menu.right - (board.right - 6f)) <= 1f &&
+                    kotlin.math.abs(menu.top - (board.top + 6f)) <= 1f)
+            // 普通记录菜单只剩收藏/删除/朗读（本夹具没传编辑回调）；分词/翻译/片段已删。
+            for (item in listOf("收藏", "删除", "朗读")) rule.onNodeWithContentDescription(item).assertIsDisplayed()
+            for (gone in listOf("分词", "翻译", "片段")) rule.onNodeWithContentDescription(gone).assertDoesNotExist()
             save("$name-$label")
             rule.onNodeWithTag("clipboard-item-menu-dismiss").performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, height - 4f)) }
             rule.waitForIdle()
+            rule.onNodeWithTag("clipboard-item-menu").assertDoesNotExist()
         }
-        // The delete confirmation takes the menu's place at the same size class.
+        // 删除确认现状是半边锚定卡片（没传 fullWidth），不是全宽列表。
         val (tag, record) = picks.first().second
         rule.onNodeWithTag(tag).performTouchInput { longClick() }
         rule.waitForIdle()
-        val menu = bounds("clipboard-item-menu")
-        rule.onNodeWithText("删除").performClick()
+        rule.onNodeWithContentDescription("删除").performClick()
         rule.waitForIdle()
         val confirm = bounds("clipboard-delete-menu")
-        assertTrue("$name confirmation opens where the menu was", kotlin.math.abs(confirm.top - menu.top) <= 24f &&
-            (kotlin.math.abs(confirm.left - menu.left) <= 80f || kotlin.math.abs(confirm.right - menu.right) <= 80f))
-        assertTrue("$name confirmation is a normal touch size", confirm.width >= 200f && confirm.height >= 120f)
+        assertInside(board, confirm, "$name confirmation stays inside the panel")
+        val halfWidth = (board.width - 18f) * 0.5f
+        assertTrue("$name confirmation is a half-width anchored card: confirm=$confirm board=$board",
+            kotlin.math.abs(confirm.width - maxOf(halfWidth, minOf(148f, board.width - 12f))) <= 1f &&
+                confirm.height >= 120f)
+        assertTrue("$name confirmation docks to one side",
+            kotlin.math.abs(confirm.left - (board.left + 6f)) <= 1f ||
+                kotlin.math.abs(confirm.right - (board.right - 6f)) <= 1f)
         rule.onNodeWithTag("clipboard-confirm-delete").assertIsDisplayed()
         save("$name-confirm")
         assertTrue(record.width > 0f)

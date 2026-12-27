@@ -43,10 +43,12 @@ class ClipboardImagesLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, v.font)) {
                 MaterialTheme {
                     Box(Modifier.requiredSize(v.width.dp, v.height.dp)) {
-                        ClipboardBoardView(listOf(ClipboardItem(99, "保留记录", timestamp = 20)), emptyList(),
-                            false, false, emptySet(), false, failure.value,
-                            {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, {}, {}, {}, {},
-                            { _, _ -> shares++ }, null, onDismissFailure = { failure.value = null })
+                        ClipboardBoardView(textItems = listOf(ClipboardItem(99, "保留记录", timestamp = 20)),
+                            images = emptyList(), initialImages = false, expanded = false, pins = emptySet(),
+                            photoAccess = false, failure = failure.value, onBack = {}, onQuickSend = {},
+                            onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {}, onPinsChange = {},
+                            onRemove = {}, onSystemPaste = {}, onShare = { _, _ -> shares++ },
+                            onDismissFailure = { failure.value = null })
                     }
                 }
             }
@@ -117,23 +119,27 @@ class ClipboardImagesLayoutTest {
                     ClipboardBoardView(listOf(ClipboardItem(1, "熊本大学", timestamp = 20)), images,
                         initialImages = false, expanded = true, pins = emptySet(), photoAccess = false,
                         failure = ImagePasteFailure(image, "fixture"), onBack = {}, onQuickSend = {},
-                        onSelectText = { _, _ -> }, onSelectImage = {}, onSplit = { _, _ -> }, onAddQuick = {},
-                        onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
-                        onSystemPaste = { pasted++ }, onShare = { _, _ -> }, onPullRemote = null)
+                        onSelectText = { _, _ -> }, onSelectImage = {}, onAddQuick = {},
+                        onPinsChange = {}, onRemove = {},
+                        onSystemPaste = { pasted++ }, onShare = { _, _ -> },)
                 } }
             }
         }
         for (v in listOf(Viewport(240, 240, 2f), Viewport(360, 500, 1f), Viewport(800, 300, 1.3f))) {
             rule.runOnIdle { viewport.value = v }
-            rule.onNodeWithTag("clipboard-more").assertIsDisplayed()
-            rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().assertIsSelected()
+            rule.onNodeWithTag("clipboard-select").assertIsDisplayed()
+            rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().assertContentDescriptionEquals("全部，已选中")
             rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("images-system-paste"))
             rule.onNodeWithTag("images-system-paste").performScrollTo().performClick()
             rule.onNodeWithTag("clipboard-records").performScrollToNode(hasTestTag("clipboard-card:text:1"))
             rule.onNodeWithTag("clipboard-card:text:1").assertExists()
-            rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().performClick()
+            // 只剩全部/收藏：没有图片分类标签；图片混在全部里，收藏为空时文字不在收藏页。
+            rule.onNodeWithTag("clipboard-filter:IMAGE").assertDoesNotExist()
+            rule.onNodeWithTag("clipboard-filter:FAVORITES").performScrollTo().performClick()
+                .assertContentDescriptionEquals("收藏，已选中")
             rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
             rule.onNodeWithTag("clipboard-filter:ALL").performScrollTo().performClick()
+                .assertContentDescriptionEquals("全部，已选中")
         }
         assertEquals(3, pasted)
     }

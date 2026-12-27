@@ -43,7 +43,7 @@ class ClipboardGroupKeepTest {
         dao.clearUnpinned()
         assertEquals(listOf("常用的"), all().map { it.text })
         assertFalse(all().single().isPinned)
-        dao.clearAllClipboard()
+        dao.clearUnpinned()
         assertEquals(1, all().size)
     }
 
