@@ -49,6 +49,9 @@ class EditorTabKeyTest {
         }
         val service = mock<XimeInputMethodService> {
             on { uiState } doReturn mutableStateOf(InputUIState(toolPanelInputFocused = true))
+            // 跳首尾前 finishComposingForDocumentJump 读 candidateState，延迟播报走 mainHandler：装配须给真值，mock 默认 null 会 NPE。
+            on { candidateState } doReturn mutableStateOf(CandidateState())
+            on { mainHandler } doReturn android.os.Handler(android.os.Looper.getMainLooper())
             on { currentInputConnection } doReturn editor.onCreateInputConnection(EditorInfo())
         }
         val controller = ImeSchemaController(service)
@@ -96,6 +99,8 @@ class EditorTabKeyTest {
         }
         val service = mock<XimeInputMethodService> {
             on { uiState } doReturn mutableStateOf(InputUIState(toolPanelInputFocused = true))
+            on { candidateState } doReturn mutableStateOf(CandidateState())
+            on { mainHandler } doReturn android.os.Handler(android.os.Looper.getMainLooper())
             on { currentInputConnection } doReturn editor.onCreateInputConnection(EditorInfo())
         }
         val controller = ImeSchemaController(service)

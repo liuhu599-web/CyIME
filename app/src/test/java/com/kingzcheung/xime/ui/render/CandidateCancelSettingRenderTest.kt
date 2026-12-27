@@ -18,9 +18,9 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -95,19 +95,20 @@ class CandidateCancelSettingRenderTest {
         prefs.edit().remove(SpellingPatches.DOUBLE_PINYIN_RAW_PREEDIT_KEY).commit()
         assertTrue(SpellingPatches.doublePinyinRawPreedit(context))
         KeyboardThemes.initFromConfig(context)
-        // 「双拼编码显示全拼」已从候选词页移到小鹤双拼页（只留小鹤），开关仍写同一份偏好。
+        // 「双拼编码显示全拼」开关仍在小鹤双拼页（删的只是设置搜索条目），写同一份偏好。
+        // 本页是 verticalScroll、没有 ScrollToIndex，performScrollToNode 找不到滚动节点；直接定位开关再 performScrollTo。
         rule.setContent { XimeTheme(darkTheme = false, themeId = "soft_blue") {
             DoublePinyinSettingsContent(onBack = {}) } }
+        rule.waitForIdle()
         val settingTag = hasTestTag("settings-search-anchor:双拼编码显示全拼")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(settingTag)
-        val setting = rule.onNode(isToggleable() and hasAnyAncestor(settingTag))
+        val setting = rule.onNode(isToggleable() and hasAnyAncestor(settingTag), useUnmergedTree = true)
+        setting.performScrollTo()
         setting.assertIsOff()
         setting.performClick()
         setting.assertIsOn()
         rule.runOnIdle { assertFalse(SpellingPatches.doublePinyinRawPreedit(context)) }
         rule.runOnIdle { SpellingPatches.setDoublePinyinRawPreedit(context, true) }
         setting.assertIsOff()
-        rule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }
         val view = rule.activity.window.decorView
         val frame = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         rule.runOnIdle { view.draw(android.graphics.Canvas(frame)) }

@@ -93,7 +93,7 @@ class KeyGesturePagesRenderTest {
         shot("key-gesture-page-t9")
     }
 
-    /** 17 键已迁移：合并键那一页拿 14 键举例（qw 合并键），左右滑选字母照列。 */
+    /** 17 键已删守卫：存着旧 17 键方案时合并键那一页仍拿 14 键举例（qw 合并键），左右滑选字母照列，不再出 17 键自己的 we 键。 */
     @Test fun mergedKeyPageShowsFourteenKeyExample() {
         KeysConfigHelper.loadConfig(rule.activity)
         AppFonts.initialize(rule.activity)
@@ -113,26 +113,5 @@ class KeyGesturePagesRenderTest {
         rule.onNodeWithTag("key-gesture-merged:CORNER").assertExists()
         rule.onNodeWithTag("key-gesture-merged:KEY_LETTERS").assertExists()
         shot("key-gesture-page-merged")
-    }
-
-    @Test fun seventeenKeyPageShowsItsOwnKeyAndHidesLetterSlide() {
-        KeysConfigHelper.loadConfig(rule.activity)
-        AppFonts.initialize(rule.activity)
-        KeyboardInputPreferences().save(rule.activity)
-        SettingsPreferences.setCurrentSchema(rule.activity, "pinyin_17jian")
-        rule.setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { KeyGestureSettingsSections() }
-                }
-            }
-        }
-        rule.waitForIdle()
-        rule.onNodeWithTag("gesture-keyboard:MERGED").performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitForIdle()
-        assertEquals(listOf("we", "2", "@"), texts("corner-mode-plan-merged:SWIPE").take(3))
-        rule.onNodeWithTag("key-gesture-merged:CORNER").assertExists()
-        rule.onNodeWithTag("key-gesture-merged:KEY_LETTERS").assertDoesNotExist()
-        shot("key-gesture-page-17")
     }
 }

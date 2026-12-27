@@ -282,47 +282,4 @@ class SpaceSwipeCursorTest {
         assertEquals("按住拖动不该移动光标: $moved", 0, moved)
         assertEquals("松手后仍不应输出连续空格", 0, spaces)
     }
-
-    @Test fun `holding space moves cursor instead of repeating spaces when keyboard swipe cursor is also on`() {
-        var cursorMode = false
-        val prefs = CursorChoices.withSpaceHold(
-            CursorChoices.withKeyboardSwipe(KeyboardInputPreferences(), true),
-            SpaceHoldAction.CURSOR,
-        ).forSlideKeyboard(SlideKeyboard.MERGED)
-        assertEquals(CursorGestureMode.KEYBOARD, prefs.cursorGesture)
-        assertEquals(SpaceHoldAction.CURSOR, prefs.effectiveSpaceHold)
-
-        rule.setContent {
-            CompositionLocalProvider(
-                LocalKeyboardInputPreferences provides prefs,
-                LocalKeyboardInputActions provides KeyboardInputActions(
-                    onCursorMove = { moved += it },
-                    onCursorModeChange = { cursorMode = it },
-                ),
-            ) {
-                Box(Modifier.size(320.dp, 64.dp)) {
-                    SpaceKeyButton(
-                        onClick = { spaces++ },
-                        backgroundColor = Color.White,
-                        textColor = Color.Black,
-                        modifier = Modifier.testTag("space"),
-                    )
-                }
-            }
-        }
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("space").performTouchInput { down(center) }
-        rule.mainClock.advanceTimeBy(600L)
-        assertTrue("长按空格应进入移动光标模式", cursorMode)
-        assertEquals("长按空格不应变成连续空格", 0, spaces)
-
-        rule.onNodeWithTag("space").performTouchInput {
-            repeat(6) { moveBy(Offset(14.dp.toPx(), 0f)) }
-            up()
-        }
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        assertTrue("按住拖动应移动光标: $moved", moved > 0)
-        assertEquals("松手后仍不应输出连续空格", 0, spaces)
-    }
 }

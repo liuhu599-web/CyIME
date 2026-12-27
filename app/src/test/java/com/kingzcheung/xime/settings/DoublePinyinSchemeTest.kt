@@ -801,18 +801,15 @@ class DoublePinyinSchemeTest {
         assertEquals(listOf("double_pinyin_flypy"), CyimeInputDefaults.doublePinyin)
         assertNull(DoublePinyinSchemes.find(DoublePinyinScheme.LXSQ17_ID))
         assertEquals(DoublePinyinScheme.FLYPY, DoublePinyinSchemes.find("double_pinyin_flypy"))
-    }
-
-    @Test fun lxsq17IsBuiltinButNotADefaultDoublePinyin() {
-        assertFalse(DoublePinyinScheme.LXSQ17_ID in CyimeInputDefaults.doublePinyin)
+        // 键位表数据还在 ALL_BUILTINS 里（死数据），但 find 查不到就不再解析它的自带 17 键：
+        // 旧存值方案只剩双拼身份、布局回标准 26 键，不再是「乱序17键」。
         assertEquals(DoublePinyinScheme.BUILTINS + DoublePinyinScheme.LXSQ17, DoublePinyinScheme.ALL_BUILTINS)
-        assertEquals(DoublePinyinScheme.LXSQ17, DoublePinyinSchemes.find(DoublePinyinScheme.LXSQ17_ID))
         assertEquals("qwerty_lxsq17", DoublePinyinScheme.LXSQ17.ownLayout)
         for (scheme in DoublePinyinScheme.BUILTINS) {
             assertNull(scheme.ownLayout)
             assertTrue(scheme.plainInitials.isEmpty())
         }
         assertEquals(InputScheme.DOUBLE_PINYIN, InputProfiles.builtin(DoublePinyinScheme.LXSQ17_ID).scheme)
-        assertEquals(InputLayout("qwerty_lxsq17", "乱序17键", LayoutKind.MERGED), InputProfiles.builtin(DoublePinyinScheme.LXSQ17_ID).layout)
+        assertEquals(InputLayout.QWERTY, InputProfiles.builtin(DoublePinyinScheme.LXSQ17_ID).layout)
     }
 }

@@ -243,8 +243,8 @@ class KeySlidesTest {
         assertEquals(emptySet<KeySlide>(), base.toggleKeySlide(SlideKeyboard.MERGED, C, false)
             .toggleKeySlide(SlideKeyboard.MERGED, L, false).keySlides.merged)
         assertEquals(on, on.toggleKeySlide(SlideKeyboard.T9, G, false))
-        // 九键开滑行不收（已删），保持默认角标+选字母。
-        assertEquals(setOf(C, L), base.withKeySlide(SlideKeyboard.T9, G).keySlides.t9)
+        // 九键开滑行不收（已删），保持默认：九键默认只有角标，拂动选字母默认关（合并键默认才是角标+选字母）。
+        assertEquals(setOf(C), base.withKeySlide(SlideKeyboard.T9, G).keySlides.t9)
     }
 
     @Test fun upgradeWithCornersOffKeepsSlideToAnotherKey() {

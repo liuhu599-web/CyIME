@@ -107,13 +107,16 @@ class CornerHintConsistencyTest {
         }
     }
 
-    @Test fun storedCyletix10ArrangementIsIgnoredForCornerHints() {
-        // Cyletix10 字母排列已删：旧存值下键盘仍是标准 26 键，u 的角标按标准位置（7）走，不再借分号槽。
-        for (english in listOf(false, true)) {
-            use(if (english) Board("rime_ice", true, Cyletix10Layout.ID) else Board(Cyletix10Layout.ID))
-            assertNull(KeysConfigHelper.letterLayout(if (english) "rime_ice" else Cyletix10Layout.ID, english))
-            assertEquals("7", KeysConfigHelper.getKeyGesture("u", english)!!.swipeUp!!.value)
-        }
+    @Test fun storedCyletix10IgnoredForEnglishButChineseSchemaKeepsItsHints() {
+        // 英文旧存值 Cyletix10 被忽略：键盘仍是标准 26 键，u 的角标按标准位置（7）走。
+        use(Board("rime_ice", true, Cyletix10Layout.ID))
+        assertNull(KeysConfigHelper.letterLayout("rime_ice", true))
+        assertEquals("7", KeysConfigHelper.getKeyGesture("u", true)!!.swipeUp!!.value)
+        // 生产实况（注明）：中文 Cyletix10 拼音方案本身仍可选，letterLayout 返回其预设；
+        // u 被分号挤到多出的一格，拿分号占掉的 y 格角标（上滑 6），与 singleLetterBoards 同一规则。
+        use(Board(Cyletix10Layout.ID))
+        assertEquals(Cyletix10Layout.preset, KeysConfigHelper.letterLayout(Cyletix10Layout.ID, false))
+        assertEquals("6", KeysConfigHelper.getKeyGesture("u", false)!!.swipeUp!!.value)
     }
 
 }

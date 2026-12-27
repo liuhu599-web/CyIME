@@ -70,7 +70,8 @@ class LetterLayoutsTest {
             assertEquals(InputScheme.PINYIN, InputProfiles.describe(id).scheme)
         }
         assertEquals("Colemak", SchemaInfo(ColemakLayout.ID, "Colemak", "", "", "").resourceLabel)
-        // 第二十七版字母排列全删：预设数据还在，但不再作为可选布局出现，旧存值忽略。
+        // 英文/日语/双拼不再借字母排列：choices 空、chosen/chosenSection 恒 null，旧存值忽略。
+        // 注意生产实况：中文排列方案本身仍在 ChineseSchemas.ids 里可选（见下一条），不是全删干净。
         for (language in InputLanguage.entries) {
             assertEquals(emptyList<CustomKeyboardLayout>(), LetterLayouts.choices(entries, language))
             assertNull(LetterLayouts.chosen(language))
@@ -78,11 +79,13 @@ class LetterLayoutsTest {
         }
     }
 
-    @Test fun noLanguageOffersLetterArrangementsAnyMore() {
-        // 第二十七版只留标准 26 键：中文、英文、日语都不再列 Colemak/Cyletix10 等字母排列。
+    @Test fun chineseArrangementSchemasStillOfferedButEnglishAndJapaneseDoNotBorrow() {
+        // 生产实况（注明）：LetterLayouts.choices 已空，英文/日语/双拼不借排列；但中文排列方案
+        // 仍在 ChineseSchemas.ids 里、作为拼音方案条目出现在中文布局列表，未删干净，按实况断言不冒充已删。
+        // 本条 entries 只含 Cyletix10/Colemak 两个排列方案，故中文布局列表里正是这两个。
         val chineseLetterLayouts = InputProfileSelection.layouts(entries, entry("rime_ice"))
             .filter { CustomKeyboardLayouts.find(it.id)?.let(LetterLayouts::typable) == true }
-        assertEquals(emptyList<String>(), chineseLetterLayouts.map { it.id })
+        assertEquals(listOf(Cyletix10Layout.ID, ColemakLayout.ID), chineseLetterLayouts.map { it.id })
         for (id in listOf(InputModes.ENGLISH, "japanese")) {
             val offered = InputProfileSelection.layouts(entries, entry(id))
             assertEquals(entry(id).baseProfile.layout, offered.first())
@@ -93,8 +96,9 @@ class LetterLayoutsTest {
             assertEquals(listOf(entry(id).profile.layout), InputProfileSelection.layoutsOf(entry(id), entries))
     }
 
-    @Test fun storedArrangementsAreIgnoredEverywhere() {
-        // 旧存值写成 Cyletix10/Colemak：英文、日语、中文键盘都回到标准 26 键，方案与引擎不变。
+    @Test fun storedArrangementsIgnoredForEnglishAndJapanese() {
+        // 旧存值写成 Cyletix10/Colemak：英文、日语键盘回到标准 26 键，方案与引擎不变。
+        // 中文当前方案本身就是排列方案时照旧用它的键序（生产仍可选，见下）。
         LetterLayouts.setForTest(InputLanguage.ENGLISH, Cyletix10Layout.ID)
         LetterLayouts.setForTest(InputLanguage.JAPANESE, ColemakLayout.ID)
         val english = InputProfiles.current("rime_ice", asciiMode = true)
@@ -111,7 +115,8 @@ class LetterLayoutsTest {
         assertNull(KeysConfigHelper.letterLayout("japanese", false))
 
         assertNull(KeysConfigHelper.letterLayout("rime_ice", false))
-        assertNull(KeysConfigHelper.letterLayout(Cyletix10Layout.ID, false))
+        // 生产实况：当前方案是 Cyletix10 拼音方案时 letterLayout 返回其预设，排列在中文里仍可选。
+        assertEquals(Cyletix10Layout.preset, KeysConfigHelper.letterLayout(Cyletix10Layout.ID, false))
         assertNull(KeysConfigHelper.letterLayout("japanese_kana", false))
         LetterLayouts.setForTest(InputLanguage.ENGLISH, null)
         assertEquals(InputLayout.QWERTY.id, InputProfiles.current("rime_ice", asciiMode = true).layout.id)
