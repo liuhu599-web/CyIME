@@ -107,4 +107,15 @@ class LetterLayoutRenderTest {
         shot("keyboard-english-words")
     }
 
+    private fun shot(name: String) {
+        val out = System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotBlank() } ?: return
+        File(out).mkdirs()
+        val body = rule.onNodeWithTag("layout-body", true).fetchSemanticsNode().boundsInRoot
+        val root = rule.activity.window.decorView
+        val full = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        rule.runOnIdle { root.draw(android.graphics.Canvas(full)) }
+        val crop = Bitmap.createBitmap(full, body.left.toInt().coerceAtLeast(0), body.top.toInt().coerceAtLeast(0),
+            body.width.toInt().coerceAtMost(full.width), body.height.toInt().coerceAtMost(full.height))
+        File(out, "$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

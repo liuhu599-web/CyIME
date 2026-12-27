@@ -217,4 +217,11 @@ class ImportedLayoutAndAuxTest {
         assertNull(KeysConfigHelper.letterLayout(original.schemaId, false))
     }
 
+    private fun shot(name: String) {
+        val dir = System.getenv("CYIME_RENDER_OUT") ?: return
+        val view = rule.activity.window.decorView
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnIdle { view.draw(android.graphics.Canvas(image)) }
+        File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }
