@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,5 +20,27 @@ class FullscreenSessionTest {
         assertFalse(session.current)
         assertTrue(session.toggle())
         assertFalse(session.reopen())
+    }
+
+    @Test fun singleFingerSlideStepsEvery40dpAndKeepsRemainder() {
+        // 左滑下一个、右滑上一个；未满一步不选，余量保留连滑连续选。
+        val t = FullscreenSlideTracker(stepPx = 40f)
+        t.enter(200f)
+        assertEquals(emptyList<Int>(), t.move(180f))
+        assertEquals(listOf(1), t.move(150f))          // 左移 50，余 10
+        assertEquals(emptyList<Int>(), t.move(125f))   // 再左移 25，累计余量 35
+        assertEquals(listOf(1), t.move(115f))          // 满 40 再下一步
+        assertEquals(listOf(-1), t.move(160f))         // 右滑回上一个
+        assertEquals(listOf(1, 1), t.move(70f))        // 一次跨两步连选两个
+        t.exit()
+        assertEquals(emptyList<Int>(), t.move(0f))     // 抬手后移动不选，重新记锚点
+    }
+
+    @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
+        // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
+        assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))
+        assertTrue(fullscreenClickAllowed(nowMs = 10_500, lastSlideAtMs = 10_000, lastCommitAtMs = 0))
+        assertFalse(fullscreenClickAllowed(nowMs = 10_600, lastSlideAtMs = 10_000, lastCommitAtMs = 10_500))
+        assertTrue(fullscreenClickAllowed(nowMs = 11_000, lastSlideAtMs = 10_000, lastCommitAtMs = 10_500))
     }
 }

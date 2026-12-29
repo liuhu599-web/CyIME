@@ -249,8 +249,11 @@ internal fun InputExperienceSettings(
                     settings = settings.copy(fullscreenDefault = it)
                     settings.save(context)
                 }, verticalAlignment = Alignment.CenterVertically) {
-                Text("默认全屏选字", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("默认全屏选字", style = MaterialTheme.typography.titleSmall)
+                    Text("单指左右滑选字，双击上屏", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Switch(checked = settings.fullscreenDefault, onCheckedChange = null)
             }
             SrTierButtons("空格长按语音时长", "",
