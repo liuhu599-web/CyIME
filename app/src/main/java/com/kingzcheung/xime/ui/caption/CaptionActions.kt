@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -115,7 +114,6 @@ internal enum class TurnAction(val label: String, val icon: ImageVector) {
     Share("分享", Icons.Rounded.Share),
     Edit("改字", Icons.Rounded.Edit),
     Speak("朗读", Icons.AutoMirrored.Rounded.VolumeUp),
-    Translate("翻译", Icons.Rounded.Translate),
     Multi("多选", Icons.Rounded.SelectAll),
     Who("是谁说的", Icons.Rounded.Person),
     Split("从这拆开", Icons.Rounded.ContentCut),
@@ -155,7 +153,6 @@ internal class CaptionActions(val controller: CaptionController, val selection: 
             TurnAction.Share -> { share(context, text); selection.clear() }
             TurnAction.Edit -> if (unfinished) toast("这句还没说完，说完再改") else editing = EditRequest(ids, split = false)
             TurnAction.Speak -> controller.speak(controller.textOf(ids, withNames = false))
-            TurnAction.Translate -> controller.translate(ids)?.let(::toast)
             TurnAction.Multi -> selection.startMulti()
             TurnAction.Who -> who = WhoRequest(ids, if (several) "这些话是谁说的？" else "这句话是谁说的？")
             TurnAction.Split -> if (unfinished) toast("这句还没说完，说完再拆") else editing = EditRequest(ids, split = true)
@@ -210,11 +207,6 @@ internal fun CaptionSelectionBars(actions: CaptionActions) {
             }
             if (!selection.multi && ids.isNotEmpty() && actions.sheet == null) {
                 CaptionPanel(Modifier.fillMaxWidth(), padding = 8.dp) {
-                    // A translation asked for here shows above the buttons too (the landscape lanes are one line high).
-                    val translated = controller.linesOf(ids).mapNotNull { it.translation }.joinToString(" ")
-                    if (translated.isNotEmpty()) androidx.compose.material3.Text(translated, fontSize = 19.sp, lineHeight = 26.sp,
-                        maxLines = 4, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     // 点一句只给最常用的：复制、改字；其余在「更多」（GPT 审计 11-30：只想复制的老人不必先读一屏按钮）。
                     BarRow(listOf(TurnAction.Copy, TurnAction.Edit), onAction = { actions.run(it, ids, context) }) {
                         BarButton("更多", Icons.Rounded.MoreHoriz) { actions.sheet = ids }
@@ -407,7 +399,5 @@ internal fun OnlySpeakerBanner(controller: CaptionController) {
 /** 「已改」 after a message's time. */
 internal fun marksOf(lines: List<SegmentUi>): String = if (lines.any { it.edited }) "  已改" else ""
 
-/** Translations asked for on these lines, in order; "" when none. */
-internal fun translationOf(lines: List<SegmentUi>): String = lines.mapNotNull { it.translation }.joinToString(" ")
 
 private const val UNDO_MS = 6_000L

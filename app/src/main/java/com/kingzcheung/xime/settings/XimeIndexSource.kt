@@ -145,7 +145,7 @@ object XimeIndexSource {
      * 已装的照常能用，在「插件」页卸载。
      */
     internal val RETIRED_PLUGIN_IDS = setOf(
-        "online_asr", "typing_stats", "ai_translate", "ai_write", "kaomoji", "meme_bunny", "quick_send_demo",
+        "online_asr", "typing_stats", "ai_translate", "translate", "ai_write", "kaomoji", "meme_bunny", "quick_send_demo",
         "funasr_asr", "tencent_asr", "volc_asr", "webdav_backup", "webdav_clipboard_sync", "ximed_sync",
         // 日语是语言，不是插件（12-14）：开关只在「语言与方案」，词库在「模型 › 语言」。已装的启动时收掉（JapanesePlugin.retireOnce）。
         "japanese",

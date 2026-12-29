@@ -167,9 +167,9 @@ def adb_evidence(root: Path, packager, hashes: dict[str, str]) -> list[dict]:
             continue
         run = lambda *cmd: subprocess.run([adb, "-s", device["serial"], "shell", *cmd],
                                           capture_output=True, text=True, timeout=60).stdout
-        dump = run("dumpsys", "package", "com.cyletix.cyime")
+        dump = run("dumpsys", "package", "com.cyletix.cyime.sr")
         name, code = re.search(r"versionName=(\S+)", dump), re.search(r"versionCode=(\d+)", dump)
-        base = next((x.removeprefix("package:").strip() for x in run("pm", "path", "com.cyletix.cyime").splitlines()
+        base = next((x.removeprefix("package:").strip() for x in run("pm", "path", "com.cyletix.cyime.sr").splitlines()
                      if x.strip().endswith("/base.apk")), None)
         digest = re.match(r"([0-9a-fA-F]{64})\s", run("sha256sum", base) if base else "")
         digest = digest[1].lower() if digest else None

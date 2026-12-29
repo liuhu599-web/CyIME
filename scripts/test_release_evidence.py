@@ -37,7 +37,7 @@ class Fixture:
         self.commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.root, capture_output=True, text=True).stdout.strip()
         out = self.root / 'app/build/outputs/apk/editions/9.9.9/full/release'
         out.mkdir(parents=True)
-        apk = out / 'CyIME-9.9.9-full-arm64-v8a.apk'
+        apk = out / 'OfflineIME-9.9.9-full-arm64-v8a.apk'
         with zipfile.ZipFile(apk, 'w') as z:
             z.writestr('assets/bundled-models/m/model.onnx', MODEL)
             z.writestr('assets/small.txt', b'not data')

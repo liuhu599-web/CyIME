@@ -66,7 +66,7 @@ class CaptionPluginTest {
     @Test fun `别的插件卸载不动字幕按钮`() {
         SettingsPreferences.setQuickActions(app, com.kingzcheung.xime.keyboard.QuickActionLayout(listOf("voice", CaptionPlugin.BUTTON_ID),
             listOf("settings", "arrange")))
-        SettingsPreferences.forgetUninstalledPlugin(app, "com.kingzcheung.xime.plugin.translate", listOf("com.kingzcheung.xime.plugin.translate:open"))
+        SettingsPreferences.forgetUninstalledPlugin(app, "com.kingzcheung.xime.plugin.ai_rewrite", listOf("com.kingzcheung.xime.plugin.ai_rewrite:open"))
         assertTrue(CaptionPlugin.BUTTON_ID in SettingsPreferences.getToolbarButtons(app))
     }
 }

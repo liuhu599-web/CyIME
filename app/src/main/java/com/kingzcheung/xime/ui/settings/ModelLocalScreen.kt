@@ -298,9 +298,9 @@ fun ModelLocalContent(
                         icon = Icons.TwoTone.Tune,
                         title = "联网开关",
                         subtitle = if (networkEnabled)
-                            "开着：可以下载模型；下完请在本页关掉。关着时模型下载、更新、同步、在线翻译全不联网"
+                            "开着：可以下载模型；下完请在本页关掉。关着时模型下载、更新、同步全不联网"
                         else
-                            "关着：模型下载、更新、同步、在线翻译全不联网；要下载模型先打开本页这个开关，下完在本页关掉",
+                            "关着：模型下载、更新、同步全不联网；要下载模型先打开本页这个开关，下完在本页关掉",
                         checked = networkEnabled,
                         onCheckedChange = { enabled ->
                             networkEnabled = enabled

@@ -203,7 +203,7 @@ class FakeDelivery(m.Delivery):
             edition = 'full' if '-BundleModels' in parameters else 'standard'
             directory = self.receipt_path(edition).parent
             directory.mkdir(parents=True, exist_ok=True)
-            apk = directory / f"CyIME-1.6.0{'-full' if edition=='full' else ''}-arm64-v8a.apk"
+            apk = directory / f"OfflineIME-1.6.0{'-full' if edition=='full' else ''}-arm64-v8a.apk"
             apk.write_bytes(('APK '+edition+' '+self.fingerprint()).encode())
             m.write_json(self.receipt_path(edition), dict(version=self.version, versionCode=self.code,
                 buildType='release', bundledModels=edition=='full',sourceCommit=self.commit,

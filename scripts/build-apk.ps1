@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$BuildType = 'Release',
     [string[]]$GradleArguments = @(),
-    [ValidateSet('arm64-v8a', 'armeabi-v7a')][string]$ReleaseAbi = 'arm64-v8a',
+    [ValidateSet('arm64-v8a')][string]$ReleaseAbi = 'arm64-v8a',
     [switch]$BundleModels,
     [switch]$RunLayoutGate,
     [int]$AdbPort = 5037,
@@ -35,7 +35,7 @@ try {
         $output = Join-Path $apkRoot $variant
         if (-not (Test-Path -LiteralPath $output)) { continue }
         $old = @(Get-ChildItem -LiteralPath $output -File -Filter '*.apk' | Where-Object {
-            $variant -eq $kind -or -not $_.Name.StartsWith("CyIME-$version-")
+            $variant -eq $kind -or -not $_.Name.StartsWith("OfflineIME-$version-")
         })
         foreach ($file in $old) {
             # Only generated files directly in these two output folders may be moved.
@@ -53,9 +53,7 @@ try {
         }
     }
     $editionArguments = @("-PbundleModels=$($BundleModels.IsPresent.ToString().ToLowerInvariant())")
-    if ($ReleaseAbi -ne 'arm64-v8a') {
-        $editionArguments += @('-I', (Join-Path $PSScriptRoot 'phone-release-abi.gradle'), "-PcyimeReleaseAbi=$ReleaseAbi")
-    }
+    # 第42版起源码 splits/abiFilters 只 arm64-v8a、无 universal，不再加载 ABI 限制脚本。
     $buildTasks = @(':app:assemble' + $BuildType)
     if ($RunLayoutGate) { $buildTasks += @(':app:assembleDebug', ':app:assembleDebugAndroidTest') }
     & ./gradlew.bat @buildTasks --no-daemon @editionArguments @GradleArguments
@@ -76,7 +74,7 @@ try {
         $metadataPath = [IO.Path]::GetFullPath((Join-Path (Split-Path $locator -Parent) $listing[0].Substring(12)))
         if (-not $metadataPath.StartsWith($buildRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'APK metadata is outside the build directory.' }
         $generated = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
-        if ($generated.applicationId -ne 'com.cyletix.cyime' -or $generated.variantName -ne $kind) { throw 'Unexpected generated APK identity.' }
+        if ($generated.applicationId -ne 'com.cyletix.cyime.sr' -or $generated.variantName -ne $kind) { throw 'Unexpected generated APK identity.' }
         $artifactRoot = Split-Path $metadataPath -Parent
         New-Item -ItemType Directory -Force -Path $output | Out-Null
         foreach ($element in $generated.elements) {
@@ -90,7 +88,7 @@ try {
         Copy-Item -LiteralPath $metadataPath -Destination (Join-Path $output 'output-metadata.json')
     }
     $metadata = Get-Content (Join-Path $output 'output-metadata.json') -Raw | ConvertFrom-Json
-    if ($metadata.applicationId -ne 'com.cyletix.cyime') { throw 'Unexpected application ID.' }
+    if ($metadata.applicationId -ne 'com.cyletix.cyime.sr') { throw 'Unexpected application ID.' }
     $deliveryElements = if ($BuildType -eq "Release") {
         @($metadata.elements | Where-Object { @($_.filters | Where-Object { $_.filterType -eq "ABI" -and $_.value -eq $ReleaseAbi }).Count -eq 1 })
     } else { @($metadata.elements) }

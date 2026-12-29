@@ -69,6 +69,6 @@
   },
   "handwritingBanks": {
     "dir": "D:/CyIME-Data/handwriting_training/banks",
-    "deviceDir": "/sdcard/Android/data/com.cyletix.cyime/files/handwriting_training"
+    "deviceDir": "/sdcard/Android/data/com.cyletix.cyime.sr/files/handwriting_training"
   }
 }

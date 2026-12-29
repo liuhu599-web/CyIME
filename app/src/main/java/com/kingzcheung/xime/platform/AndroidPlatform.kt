@@ -66,6 +66,7 @@ enum class PlatformFeature(val minSdk: Int, val label: String) {
     PLAYBACK_CAPTURE(Build.VERSION_CODES.Q, "抓手机里播放的声音（悬浮字幕）"),
     SCREEN_CAPTURE_CONFIG(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "抓声音的系统确认框直接给整屏"),
     INSTALL_SOURCE(Build.VERSION_CODES.R, "读安装来源（F-Droid 装的不在应用里更新）"),
+    NOTIFICATION_LISTENER_DETAIL(Build.VERSION_CODES.R, "通知读取设置直达本应用那一页（验证码通知读取引导）"),
     CURRENT_INPUT_METHOD(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "默认输入法设置读不到时问系统当前输入法"),
     FOREGROUND_SERVICE_TYPE(Build.VERSION_CODES.Q, "前台服务声明类型（首次准备词库的 dataSync 服务）"),
     FOREGROUND_SERVICE_MICROPHONE(Build.VERSION_CODES.R, "前台服务声明麦克风类型（录音转文字锁屏继续录音）"),
@@ -228,6 +229,8 @@ object AndroidPlatform {
     val screenCaptureConfig: Boolean = has(PlatformFeature.SCREEN_CAPTURE_CONFIG)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.R)
     val installSource: Boolean = has(PlatformFeature.INSTALL_SOURCE)
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.R)
+    val notificationListenerDetail: Boolean = has(PlatformFeature.NOTIFICATION_LISTENER_DETAIL)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     val currentInputMethod: Boolean = has(PlatformFeature.CURRENT_INPUT_METHOD)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)

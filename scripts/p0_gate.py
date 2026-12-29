@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = "com.cyletix.cyime"
+PACKAGE = "com.cyletix.cyime.sr"
 GATE_VERSION = 2  # 2：加了 latency，旧回执不认
 NATIVE_FILTER = "*NgramModel*:*LearnedSpelling*:*LearnedEvidence*"
 SHOW_HIDE_ROUNDS = 5

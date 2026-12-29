@@ -58,29 +58,6 @@ class LuaSharedAiModuleTest {
     }
 
     @Test
-    fun `翻译栏和 AI 改写的翻译发同一个请求`() {
-        val text = "明天上午十点在三楼开会"
-        // 翻译栏（没有流式接口时整段请求）
-        val barHttp = Recorder("We have a meeting.")
-        val bar = runtime("com.kingzcheung.xime.plugin.translate", "../plugins/translate", connection(), barHttp)
-        bar.call("onPanelInput", LuaValue.valueOf(text))
-        bar.call("onPanelAction", LuaValue.valueOf("generate"))
-        // AI 改写 › 翻译
-        val rewriteHttp = Recorder("We have a meeting at ten tomorrow morning on the third floor.")
-        val rewrite = runtime("com.kingzcheung.xime.plugin.ai_rewrite", "../plugins/ai-rewrite", connection(), rewriteHttp)
-        rewrite.call("getPanelState", LuaValue.valueOf(text))
-        rewrite.call("onPanelAction", LuaValue.valueOf("mode:translate"))
-
-        assertEquals(1, barHttp.bodies.size)
-        assertEquals(1, rewriteHttp.bodies.size)
-        assertEquals("https://api.example.com/v1/chat/completions", barHttp.urls.single())
-        assertEquals(barHttp.urls.single(), rewriteHttp.urls.single())
-        assertEquals(barHttp.headers.single(), rewriteHttp.headers.single())
-        assertEquals("同一句、同一个方向：请求体一字不差", barHttp.bodies.single(), rewriteHttp.bodies.single())
-        assertTrue(barHttp.bodies.single().contains("翻译成英文"))
-    }
-
-    @Test
     fun `插件自己带的同名模块盖不掉宿主那份`() {
         val dir = kotlin.io.path.createTempDirectory("lua-shadow").toFile()
         File(dir, "libs").mkdirs()
@@ -98,25 +75,4 @@ class LuaSharedAiModuleTest {
         assertEquals("https://spark-api-open.xf-yun.com/x2", runtime.call("which").tojstring())
     }
 
-    @Test
-    fun `原文语言：汉字和字母看哪个多`() {
-        val dir = kotlin.io.path.createTempDirectory("lua-detect").toFile()
-        File(dir, "main.lua").writeText(
-            """
-            local ai = require("cyime_ai")
-            local plugin = {}
-            function plugin.detect(s) return ai.detectLang(s) end
-            return plugin
-            """.trimIndent()
-        )
-        val runtime = LuaScriptRuntime("test.detect", dir, "main.lua", Store())
-        assertTrue(runtime.load())
-        fun detect(s: String) = runtime.call("detect", LuaValue.valueOf(s)).tojstring()
-        assertEquals("zh", detect("你好，明天见"))
-        assertEquals("zh", detect("这个 bug 修好了"))
-        assertEquals("en", detect("Please check the attached 合同 before Friday"))
-        assertEquals("ja", detect("明日はよろしく"))
-        assertEquals("ko", detect("안녕하세요"))
-        assertEquals("en", detect("See you tomorrow"))
-    }
 }

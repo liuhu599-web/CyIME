@@ -149,7 +149,7 @@ class XfyunPluginTest {
         values["sourceLang"] = "日文"
         values["targetLang"] = "韩文"
         val app = rule.activity.application
-        val id = "com.kingzcheung.xime.plugin.translate"
+        val id = "com.kingzcheung.xime.plugin.ai_rewrite"
         val lua = runtime("translate") { url, headers, body ->
             val signed = url.toHttpUrl()
             assertEquals(its, url.substringBefore('?'))

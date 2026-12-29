@@ -113,41 +113,6 @@ class LuaConfigKeptAcrossUpdateTest {
         return store
     }
 
-    private val translateId = "com.kingzcheung.xime.plugin.translate"
-
-    @Test
-    fun `复现：108 的翻译插件、旧宿主，启动时读不出就被默认值盖掉`() {
-        val store = updateWithFlakyRead(translateId, shippedPackage("translate-0.5.2"), newHost = false)
-        assertEquals("https://api.openai.com/v1", store.get("baseUrl"))
-        assertEquals("gpt-4o-mini", store.get("model"))
-        assertEquals("密钥没人写，所以留着", "sk-test-not-a-real-key", store.get("apiKey"))
-    }
-
-    @Test
-    fun `108 的翻译插件、新宿主：地址和模型保留`() {
-        val store = updateWithFlakyRead(translateId, shippedPackage("translate-0.5.2"), newHost = true)
-        assertEquals(userValues, store.stored)
-    }
-
-    @Test
-    fun `新翻译插件、旧宿主：地址和模型保留，翻译发到用户填的接口和模型`() {
-        val store = EncryptedStore(userValues, down = setOf("baseUrl", "model"), newHost = false)
-        val sse = RecordingSse()
-        val adapter = startUp(translateId, File("../plugins/translate"), store, sse)
-        store.recover()
-        assertEquals(userValues, store.stored)
-        adapter.onPanelInput("你好，明天见")
-        adapter.onPanelAction("generate")
-        assertEquals("https://api.deepseek.com/v1/chat/completions", sse.urls.single())
-        assertTrue(sse.bodies.single().contains("\"deepseek-chat\""))
-    }
-
-    @Test
-    fun `新翻译插件、新宿主：地址和模型保留`() {
-        val store = updateWithFlakyRead(translateId, File("../plugins/translate"), newHost = true)
-        assertEquals(userValues, store.stored)
-    }
-
     @Test
     fun `AI 改写和 AI 回复：新插件、旧宿主都保留，提示词列表也不被盖`() {
         val rewrite = EncryptedStore(userValues + ("prompts" to "[{\"name\":\"我的\",\"prompt\":\"自己写的\"}]"),
@@ -174,12 +139,12 @@ class LuaConfigKeptAcrossUpdateTest {
     @Test
     fun `没填过还是补默认值；填了空也补（和以前一样）`() {
         val fresh = EncryptedStore(emptyMap(), down = emptySet(), newHost = true)
-        startUp(translateId, File("../plugins/translate"), fresh)
+        startUp("com.kingzcheung.xime.plugin.ai_rewrite", File("../plugins/ai-rewrite"), fresh)
         assertEquals("https://api.openai.com/v1", fresh.get("baseUrl"))
         assertEquals("gpt-4o-mini", fresh.get("model"))
 
         val blank = EncryptedStore(mapOf("baseUrl" to " ", "model" to ""), down = emptySet(), newHost = true)
-        startUp(translateId, File("../plugins/translate"), blank)
+        startUp("com.kingzcheung.xime.plugin.ai_rewrite", File("../plugins/ai-rewrite"), blank)
         assertEquals("https://api.openai.com/v1", blank.get("baseUrl"))
         assertEquals("gpt-4o-mini", blank.get("model"))
     }

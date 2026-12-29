@@ -1,3 +1,5 @@
+> **本倉庫是讀屏自改 fork「離線輸入法」**（分支 `screen-reader-mode`，基於上游 CyIME 1.16.13）：安裝包名 `com.cyletix.cyime.sr`、檔名 `OfflineIME-<版本>-arm64-v8a.apk`、只打 arm64。下文上游官方包名 `com.cyletix.cyime` 指原作者發布，與本 fork 不是同一個應用、不能互相覆蓋升級。
+
 <h1 align="center">CyIME</h1>
 
 <p align="center">

@@ -162,8 +162,7 @@ fun SchemaSettingsContent(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingsJumpText(
-                        "五笔等常用方案在「扩展 › 方案」里获取。",
-                        jumps = listOf("扩展 › 方案"),
+                        "五笔等常用方案可导入方案包获取。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

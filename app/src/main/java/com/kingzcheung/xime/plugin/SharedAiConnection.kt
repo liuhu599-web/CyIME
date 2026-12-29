@@ -1,29 +1,28 @@
 package com.kingzcheung.xime.plugin
 
 /**
- * 翻译、AI 改写、AI 回复三个插件的接口设置只存一份（12-14 查重复实现）。
+ * AI 改写、AI 回复两个插件的接口设置只存一份（12-14 查重复实现）。
  *
- * 以前每个插件各存一份 API 密钥、接口地址、模型、请求头、星火 APIPassword：同一个密钥要填三遍，
- * 换了一个另两个还是旧的。现在这几个键不管从哪个插件读写，都落在同一个文件 [PREFS] 里；
- * 三个插件的设置页还各有这几个输入框（入口不删），改哪个都是改这一份。
- * 选哪家服务商（provider）、提示词、翻译成什么语言、讯飞机器翻译（只有翻译用）仍是各插件自己的。
+ * 以前每个插件各存一份 API 密钥、接口地址、模型、请求头、星火 APIPassword：同一个密钥要填两遍，
+ * 换了一个另一个还是旧的。现在这几个键不管从哪个插件读写，都落在同一个文件 [PREFS] 里；
+ * 两个插件的设置页还各有这几个输入框（入口不删），改哪个都是改这一份。
+ * 选哪家服务商（provider）、提示词、各插件自己的设置仍归各插件。
  *
  * 旧的几份怎么合（[migrate]）：插件自己的文件里还有这些键时（第一次升级、恢复了旧备份）就搬过来，
  * 几份不一样时用 [PLUGINS] 里排前面、而且填了密钥的那个插件的；一组键一起搬，不会拿 A 的密钥配 B 的地址。
  * 搬完插件文件里就不再有这些键，以后只存一份。
  *
  * 用户的密钥升级后不能找不回来：和最后用的那份不一样的旧的几份（别的插件填的、恢复旧备份时被换下来的那份）
- * 原样留在共用文件里（[KEPT]，不再用到），三个插件的设置页列出来，可以换上（[use]，换下来的那份同样留着）或删掉（[discard]）。
+ * 原样留在共用文件里（[KEPT]，不再用到），两个插件的设置页列出来，可以换上（[use]，换下来的那份同样留着）或删掉（[discard]）。
  */
 internal object SharedAiConnection {
 
     /** 共用的那份设置文件（和插件各自的 `plugin_cfg_<插件>` 一样加密存值）。 */
     const val PREFS = "plugin_cfg_shared_ai_connection"
 
-    /** 用共用接口设置的插件。迁移时几份不一样，用排前面的：AI 改写最常用（剪贴板长按「翻译」也走它）。 */
+    /** 用共用接口设置的插件。迁移时几份不一样，用排前面的：AI 改写最常用。 */
     val PLUGINS = listOf(
         "com.kingzcheung.xime.plugin.ai_rewrite",
-        "com.kingzcheung.xime.plugin.translate",
         "com.kingzcheung.xime.plugin.ai_reply",
     )
 
@@ -36,7 +35,7 @@ internal object SharedAiConnection {
     val KEYS: Set<String> = GROUPS.flatten().toSet()
 
     /**
-     * 插件设置页一打开就自己填上的默认值（cyime_ai.lua 的 DEFAULT_BASE_URL、DEFAULT_MODEL，以前三个插件各写一份也是这两个）。
+     * 插件设置页一打开就自己填上的默认值（cyime_ai.lua 的 DEFAULT_BASE_URL、DEFAULT_MODEL，以前各插件各写一份也是这两个）。
      * 只打开过设置页、没填密钥的那份只有这些，不算用户填的，合并时不留。
      */
     val DEFAULTS = mapOf("baseUrl" to "https://api.openai.com/v1", "model" to "gpt-4o-mini")

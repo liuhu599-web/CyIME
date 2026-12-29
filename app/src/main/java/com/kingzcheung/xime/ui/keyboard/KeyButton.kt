@@ -674,9 +674,19 @@ fun SwipeableKeyButton(
     }
     val bindings = if (nonCornerSlide) emptyMap()
         else if (inputActions.englishLetters) inputPreferences.englishLetterSwipes else inputPreferences.chineseLetterSwipes
-    val effectiveActions = if (bindings.isEmpty() || letterSwipeLayout ||
+    val boundActions = if (bindings.isEmpty() || letterSwipeLayout ||
         flick != null || letterGroup?.length != 1 || inputActions.onLetterSwipeAction == null) gestureActions
         else gestureActions.withLetterSwipes(letterGroup.lowercase(), bindings, inputActions.onLetterSwipeAction)
+    // 第42版零停稳红线：读屏打字模式下角标上下滑/长按菜单与摸进朗读、抬手触发冲突，
+    // 一律禁用（不加停留）；符号走符号面板，普通模式不受影响。
+    val effectiveActions = if (!LocalScreenReaderTyping.current) boundActions else boundActions.copy(
+        onUp = null, onDown = null, onLeft = null, onRight = null,
+        upText = null, downText = null, leftText = null, rightText = null,
+        upPreviewText = null, downPreviewText = null,
+        longPressItems = emptyList(), longPressDrawableIds = emptyList(),
+        onLongPress = null, onLongPressSelect = null, longPressBubbleText = null,
+        blockUpSwipe = true, blockDownSwipe = true,
+    )
     val currentActions by rememberUpdatedState(effectiveActions.let { actions ->
         // 没有动作的方向滑出去以后交给键盘找手指下的键，松手按那个键（有动作的方向照旧出它的东西，见 slideTaps）。
         // 合并键（qw）开着左右选字母时也一样（12-18 平板：仅长按下滑到 as 松手被吞）：左右有字母，sides 为假，

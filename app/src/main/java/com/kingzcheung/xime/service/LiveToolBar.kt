@@ -268,7 +268,6 @@ internal class LiveToolBar(private val service: XimeInputMethodService) {
                     val before = previous
                     previous = now
                     if (!isOpen()) return@collect
-                    setDownloadProgress(downloadingProgress(now, translateModelIds))
                     // 开栏时插件的栏已经取过一次
                     if (before == null) return@collect
                     refreshBar()
@@ -337,8 +336,6 @@ internal class LiveToolBar(private val service: XimeInputMethodService) {
         private const val TIMEOUT_MS = 30_000L
         /** 下载进度重拉栏的最短间隔。 */
         private const val DOWNLOAD_REFRESH_MS = 300L
-        /** 翻译插件离线用的模型（中译英、英译中）。 */
-        private val translateModelIds = com.kingzcheung.xime.translate.OfflineTranslation.directions.map { it.modelId }.toSet()
     }
 }
 
@@ -357,11 +354,6 @@ internal fun modelDownloadSignature(states: Map<String, ModelDownloadState>): Ma
 internal fun finishedDownloads(before: Map<String, Int>, now: Map<String, Int>): Set<String> =
     before.filter { (id, progress) -> progress >= 0 && now[id] == MODEL_DOWNLOAD_DONE }.keys
 
-/** [ids] 里正在下载的模型的平均进度 0~1；一个都没在下是 null。 */
-internal fun downloadingProgress(signature: Map<String, Int>, ids: Set<String>): Float? {
-    val running = ids.mapNotNull { id -> signature[id]?.takeIf { it >= 0 } }
-    return if (running.isEmpty()) null else running.average().toFloat() / 100f
-}
 
 internal const val MODEL_DOWNLOAD_DONE = -1
 internal const val MODEL_DOWNLOAD_FAILED = -2

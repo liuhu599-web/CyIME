@@ -47,3 +47,9 @@ GitHub 当前返回仓库正式名称 `Cyletix/CyIME`，所有者仍为 Cyletix�
 - 影响：Android 视为新应用，可与旧 `com.kingzcheung.xime` 安装并存；旧版数据与配置不自动继承，输入法需在系统设置中重新启用。输入法组件 id 现为 `com.cyletix.cyime/com.kingzcheung.xime.service.XimeInputMethodService`。
 - 验证：`processDebugManifest` 产物 `package="com.cyletix.cyime"`，组件类名仍指向 `com.kingzcheung.xime.*`，FileProvider authority 自动变为 `com.cyletix.cyime.fileprovider`（与代码中的 `packageName + ".fileprovider"` 一致）；`compileDebugKotlin` / `compileDebugAndroidTestKotlin` 通过。真机安装显示名、输入法启用与升级行为待设备验收。
 - 上游截图（`docs/Screenshot/*`）与 fastlane 的图标 / 商店截图已删除，占位说明见 `docs/Screenshot/README.md` 与 `fastlane/metadata/android/README.md`；应用启动图标仍是继承的 Xime 图标，待替换。
+
+## 读屏自改 fork（离线输入法）
+
+- 分支 `screen-reader-mode`，基于上游 CyIME 1.16.13；applicationId `com.cyletix.cyime.sr`，与官方 `com.cyletix.cyime` 并存、不能互相覆盖。namespace 仍 `com.kingzcheung.xime`，插件 ID 与协议标识不动。
+- 只打 arm64-v8a（splits/abiFilters 锁定、无 universal），APK 文件名 `OfflineIME-<版本>[-debug]-arm64-v8a.apk`。
+- 变更统计须注提交范围：`b5d376d..9ab5eaf` 31 文件 +323/-358（含 41 版生产改动，不是只改测试）；`9ab5eaf..1ba6f099` 108 文件 +919/-5322（测试同步）；合计 139 文件 +1242/-5680。

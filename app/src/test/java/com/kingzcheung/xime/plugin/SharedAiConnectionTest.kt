@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 翻译、AI 改写、AI 回复的接口设置合成一份（[SharedAiConnection]）：旧的几份怎么搬、搬完插件文件里不再留，
+ * AI 改写、AI 回复的接口设置合成一份（[SharedAiConnection]）：旧的几份怎么搬、搬完插件文件里不再留，
  * 和最后用的不一样的旧的几份原样留着、能换回来。
  * 值在这里用明文代替密文；"" 算没填，"LOCKED" 模拟这会儿读不出（值还在，算填了）。
  */
@@ -26,61 +26,57 @@ class SharedAiConnectionTest {
     }
 
     private val rewrite = "com.kingzcheung.xime.plugin.ai_rewrite"
-    private val translate = "com.kingzcheung.xime.plugin.translate"
     private val reply = "com.kingzcheung.xime.plugin.ai_reply"
     private val filled: (String) -> Boolean = { it.isNotBlank() }
 
     @Test
-    fun `只在一个插件里填过：三个都用它`() {
+    fun `只在一个插件里填过：两个都用它`() {
         val files = mapOf(
             rewrite to Mem("baseUrl" to "https://api.openai.com/v1", "model" to "gpt-4o-mini", "prompts" to "[...]"),
-            translate to Mem("apiKey" to "sk-t", "baseUrl" to "https://api.deepseek.com/v1", "model" to "deepseek-chat",
-                "targetLang" to "日文", "itsKey" to "its"),
-            reply to Mem(),
+            reply to Mem("apiKey" to "sk-t", "baseUrl" to "https://api.deepseek.com/v1", "model" to "deepseek-chat",
+                "itsKey" to "its"),
         )
         val shared = Mem()
         assertTrue(SharedAiConnection.migrate(files, shared, filled))
         assertEquals("sk-t", shared.map["apiKey"])
         assertEquals("https://api.deepseek.com/v1", shared.map["baseUrl"])
         assertEquals("deepseek-chat", shared.map["model"])
-        // 插件里不再留接口设置；自己的设置（提示词、翻译成、讯飞机器翻译）不动
+        // 插件里不再留接口设置；自己的设置（提示词等）不动
         assertEquals(mapOf("prompts" to "[...]"), files.getValue(rewrite).map)
-        assertEquals(mapOf("targetLang" to "日文", "itsKey" to "its"), files.getValue(translate).map)
+        assertEquals(mapOf("itsKey" to "its"), files.getValue(reply).map)
     }
 
     @Test
     fun `几份不一样：用 AI 改写的，一组一起搬`() {
         val files = mapOf(
             rewrite to Mem("apiKey" to "sk-r", "baseUrl" to "https://r/v1", "model" to "mr"),
-            translate to Mem("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt", "customHeaders" to "X: 1"),
-            reply to Mem("sparkPassword" to "spark-reply"),
+            reply to Mem("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt", "customHeaders" to "X: 1"),
         )
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled)
-        assertEquals(mapOf("apiKey" to "sk-r", "baseUrl" to "https://r/v1", "model" to "mr", "sparkPassword" to "spark-reply"), shared.inUse)
-        assertNull("不拿翻译的请求头配 AI 改写的地址", shared.map["customHeaders"])
-        // 翻译自己填的那份原样留着，不再用；插件文件里不留
-        assertEquals(mapOf("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt", "customHeaders" to "X: 1"), shared.kept(translate))
-        assertEquals(listOf(translate), SharedAiConnection.slots(shared))
-        assertTrue(files.getValue(translate).map.isEmpty())
+        assertEquals(mapOf("apiKey" to "sk-r", "baseUrl" to "https://r/v1", "model" to "mr"), shared.inUse)
+        assertNull("不拿 AI 回复的请求头配 AI 改写的地址", shared.map["customHeaders"])
+        // AI 回复自己填的那份原样留着，不再用；插件文件里不留
+        assertEquals(mapOf("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt", "customHeaders" to "X: 1"), shared.kept(reply))
+        assertEquals(listOf(reply), SharedAiConnection.slots(shared))
+        assertTrue(files.getValue(reply).map.isEmpty())
     }
 
     @Test
     fun `换上留着的那份：现在用的换进它的位置，再换一次回到原样`() {
         val files = mapOf(
             rewrite to Mem("apiKey" to "sk-r", "baseUrl" to "https://r/v1"),
-            translate to Mem("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt"),
-            reply to Mem(),
+            reply to Mem("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt"),
         )
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled)
         val before = shared.map.toMap()
-        SharedAiConnection.use(shared, translate)
+        SharedAiConnection.use(shared, reply)
         assertEquals(mapOf("apiKey" to "sk-t", "baseUrl" to "https://t/v1", "model" to "mt"), shared.inUse)
-        assertEquals(mapOf("apiKey" to "sk-r", "baseUrl" to "https://r/v1"), shared.kept(translate))
-        SharedAiConnection.use(shared, translate)
+        assertEquals(mapOf("apiKey" to "sk-r", "baseUrl" to "https://r/v1"), shared.kept(reply))
+        SharedAiConnection.use(shared, reply)
         assertEquals(before, shared.map)
-        SharedAiConnection.discard(shared, translate)
+        SharedAiConnection.discard(shared, reply)
         assertTrue(SharedAiConnection.slots(shared).isEmpty())
         assertEquals(mapOf("apiKey" to "sk-r", "baseUrl" to "https://r/v1"), shared.map)
     }
@@ -89,15 +85,14 @@ class SharedAiConnectionTest {
     fun `一样的不留，没填的不留，同一份不留两遍`() {
         val files = mapOf(
             rewrite to Mem("apiKey" to "sk-r"),
-            translate to Mem("apiKey" to "sk-r"),
-            reply to Mem("apiKey" to ""),
+            reply to Mem("apiKey" to "sk-r"),
         )
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled)
         assertTrue(SharedAiConnection.slots(shared).isEmpty())
         // 同一份旧备份恢复两次
         repeat(2) {
-            SharedAiConnection.migrate(mapOf(rewrite to Mem(), translate to Mem("apiKey" to "sk-old"), reply to Mem()), shared, filled)
+            SharedAiConnection.migrate(mapOf(rewrite to Mem(), reply to Mem("apiKey" to "sk-old")), shared, filled)
         }
         assertEquals("sk-old", shared.map["apiKey"])
         assertEquals(listOf(SharedAiConnection.EARLIER), SharedAiConnection.slots(shared))
@@ -109,8 +104,7 @@ class SharedAiConnectionTest {
         val files = mapOf(
             rewrite to Mem("apiKey" to "sk-r", "baseUrl" to "https://r/v1", "model" to "mr"),
             // 只打开过设置页：没填密钥，地址和模型是自己填上的默认值
-            translate to Mem("apiKey" to "", "baseUrl" to "https://api.openai.com/v1", "model" to "gpt-4o-mini"),
-            reply to Mem("baseUrl" to "https://api.openai.com/v1", "model" to "gpt-4o-mini"),
+            reply to Mem("apiKey" to "", "baseUrl" to "https://api.openai.com/v1", "model" to "gpt-4o-mini"),
         )
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled)
@@ -131,19 +125,17 @@ class SharedAiConnectionTest {
     fun `没填密钥但地址或模型不是默认的（不用密钥的本地接口）照样留`() {
         val files = mapOf(
             rewrite to Mem("apiKey" to "sk-r"),
-            translate to Mem("apiKey" to "", "baseUrl" to "http://192.168.1.5:11434/v1", "model" to "gpt-4o-mini"),
-            reply to Mem("baseUrl" to "https://api.openai.com/v1", "model" to "qwen2.5"),
+            reply to Mem("apiKey" to "", "baseUrl" to "http://192.168.1.5:11434/v1", "model" to "gpt-4o-mini"),
         )
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled)
-        assertEquals(listOf(translate, reply), SharedAiConnection.slots(shared))
-        assertEquals("http://192.168.1.5:11434/v1", shared.kept(translate)["baseUrl"])
-        assertEquals("qwen2.5", shared.kept(reply)["model"])
+        assertEquals(listOf(reply), SharedAiConnection.slots(shared))
+        assertEquals("http://192.168.1.5:11434/v1", shared.kept(reply)["baseUrl"])
     }
 
     @Test
     fun `密文不同、解开一样的算同一份`() {
-        val files = mapOf(rewrite to Mem("apiKey" to "enc1:sk"), translate to Mem("apiKey" to "enc2:sk"), reply to Mem())
+        val files = mapOf(rewrite to Mem("apiKey" to "enc1:sk"), reply to Mem("apiKey" to "enc2:sk"))
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, filled) { a, b -> a.substringAfter(':') == b.substringAfter(':') }
         assertTrue(SharedAiConnection.slots(shared).isEmpty())
@@ -153,7 +145,6 @@ class SharedAiConnectionTest {
     fun `排前面的没填密钥：用填了的那个`() {
         val files = mapOf(
             rewrite to Mem("apiKey" to "", "baseUrl" to "https://api.openai.com/v1"),
-            translate to Mem(),
             reply to Mem("apiKey" to "sk-reply", "baseUrl" to "https://reply/v1"),
         )
         val shared = Mem()
@@ -165,16 +156,16 @@ class SharedAiConnectionTest {
     @Test
     fun `恢复旧备份：带了密钥的盖过现在的，只带地址的不拿空密钥盖`() {
         val shared = Mem("apiKey" to "sk-now", "baseUrl" to "https://now/v1")
-        val onlyUrl = mapOf(rewrite to Mem(), translate to Mem("baseUrl" to "https://old/v1"), reply to Mem())
+        val onlyUrl = mapOf(rewrite to Mem(), reply to Mem("baseUrl" to "https://old/v1"))
         assertTrue(SharedAiConnection.migrate(onlyUrl, shared, filled))
         assertEquals("sk-now", shared.map["apiKey"])
         assertEquals("https://now/v1", shared.map["baseUrl"])
-        assertTrue(onlyUrl.getValue(translate).map.isEmpty())
+        assertTrue(onlyUrl.getValue(reply).map.isEmpty())
 
         // 只带地址的那份也留着
-        assertEquals(mapOf("baseUrl" to "https://old/v1"), shared.kept(translate))
+        assertEquals(mapOf("baseUrl" to "https://old/v1"), shared.kept(reply))
 
-        val withKey = mapOf(rewrite to Mem(), translate to Mem("apiKey" to "sk-old", "baseUrl" to "https://old/v1"), reply to Mem())
+        val withKey = mapOf(rewrite to Mem(), reply to Mem("apiKey" to "sk-old", "baseUrl" to "https://old/v1"))
         SharedAiConnection.migrate(withKey, shared, filled)
         assertEquals("sk-old", shared.map["apiKey"])
         assertEquals("https://old/v1", shared.map["baseUrl"])
@@ -184,16 +175,16 @@ class SharedAiConnectionTest {
 
     @Test
     fun `读不出但还在的密钥算填了，原样搬`() {
-        val files = mapOf(rewrite to Mem("apiKey" to "LOCKED"), translate to Mem("apiKey" to "sk-t"), reply to Mem())
+        val files = mapOf(rewrite to Mem("apiKey" to "LOCKED"), reply to Mem("apiKey" to "sk-t"))
         val shared = Mem()
         SharedAiConnection.migrate(files, shared, { it == "LOCKED" || it.isNotBlank() })
         assertEquals("LOCKED", shared.map["apiKey"])
-        assertEquals(mapOf("apiKey" to "sk-t"), shared.kept(translate))
+        assertEquals(mapOf("apiKey" to "sk-t"), shared.kept(reply))
     }
 
     @Test
     fun `搬过一次再来不动`() {
-        val files = mapOf(rewrite to Mem("apiKey" to "sk-r"), translate to Mem(), reply to Mem())
+        val files = mapOf(rewrite to Mem("apiKey" to "sk-r"), reply to Mem())
         val shared = Mem()
         assertTrue(SharedAiConnection.migrate(files, shared, filled))
         assertFalse(SharedAiConnection.migrate(files, shared, filled))
@@ -201,11 +192,11 @@ class SharedAiConnectionTest {
     }
 
     @Test
-    fun `只有这三个插件、只有接口的几个键共用`() {
-        assertTrue(SharedAiConnection.isShared(translate, "apiKey"))
+    fun `只有这两个插件、只有接口的几个键共用`() {
+        assertTrue(SharedAiConnection.isShared(reply, "apiKey"))
         assertTrue(SharedAiConnection.isShared(reply, "sparkPassword"))
-        assertFalse(SharedAiConnection.isShared(translate, "provider"))
-        assertFalse(SharedAiConnection.isShared(translate, "itsKey"))
+        assertFalse(SharedAiConnection.isShared(reply, "provider"))
+        assertFalse(SharedAiConnection.isShared(reply, "itsKey"))
         assertFalse(SharedAiConnection.isShared(rewrite, "targetLang"))
         assertFalse(SharedAiConnection.isShared("com.kingzcheung.xime.plugin.caption", "apiKey"))
     }

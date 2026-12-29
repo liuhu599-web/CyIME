@@ -634,7 +634,7 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
                 SettingsItem(icon = Icons.TwoTone.GraphicEq, title = pluginNames[id] ?: id,
                     subtitle = if (!chosen) "点击切换到此插件"
                         else if (routeReady(id)) "当前在线语音插件"
-                        else "请先在「扩展 › 插件」中打开插件设置，配置服务接口",
+                        else "请先打开该插件的设置，配置服务接口",
                     status = if (chosen) "正在用" else null,
                     onClick = { choose(id) })
             }

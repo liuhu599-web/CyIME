@@ -82,8 +82,6 @@ class SegmentUi(val id: Long, val wallMs: Long) {
     var edited by mutableStateOf(false)
     /** Begins its own message even right after the same speaker (the second half of 「拆成两句」). */
     var startsMessage by mutableStateOf(false)
-    /** Offline translation asked for with 「翻译」, shown under the words; null = not asked. */
-    var translation by mutableStateOf<String?>(null)
 }
 
 /**
@@ -515,7 +513,6 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val ui = segments.firstOrNull { it.id == id } ?: return
         if (!line.confirmed || ui.edited || !transcript.correct(id, text)) return
         ui.text = displayText(line)
-        ui.translation = null
         FileLogger.i(TAG, "seg=$id corrected len=${text.length}")
         scheduleSave()
     }
@@ -905,7 +902,6 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val words = text.trim()
         if (words.isEmpty()) { delete(ids); return true }
         if (words == lines.joinToString("") { it.text }) return true
-        first.text = words; first.reveal.showAll(); first.edited = true; first.translation = null
         transcript.edit(first.id, words)
         for (line in lines.drop(1)) { segments.remove(line); transcript.remove(line.id); deleted += line.id }
         scheduleSave()
@@ -946,7 +942,6 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             it.speakerId != REPLY_SPEAKER && shows(it) && speakers.none { s -> s.id == it.speakerId && s.ignored } } ?: return false
         previous.speakerId?.let { who -> for (line in lines) if (line.speakerId != who) reassign(line.id, who) }
         val joined = previous.text + lines.joinToString("") { it.text }
-        previous.text = joined; previous.reveal.showAll(); previous.edited = true; previous.translation = null
         transcript.edit(previous.id, joined)
         for (line in lines) { segments.remove(line); transcript.remove(line.id); deleted += line.id }
         scheduleSave()
@@ -1020,36 +1015,6 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val chinese = text.any { it in '\u4e00'..'\u9fff' }
         runCatching { engine.setLanguage(if (chinese) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.US) }
         engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "caption")
-    }
-
-    /**
-     * 「翻译」: Chinese ↔ English with the offline translation models (same as the translate bar); the
-     * result shows under the words. Returns a reason when it cannot (e.g. model not downloaded yet,
-     * in which case the download starts).
-     */
-    fun translate(ids: List<Long>): String? {
-        val lines = linesOf(ids)
-        val first = lines.firstOrNull() ?: return null
-        val text = lines.joinToString("") { it.text }
-        val chinese = text.any { it in '\u4e00'..'\u9fff' }
-        val (from, to) = if (chinese) "zh" to "en" else "en" to "zh"
-        val translation = com.kingzcheung.xime.translate.OfflineTranslation
-        val status = translation.status(app, from, to)
-        when (status.state) {
-            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_UNSUPPORTED ->
-                return "用不了离线翻译" + status.reason.let { if (it.isEmpty()) "" else "：$it" }
-            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_MISSING -> {
-                translation.download(app, from, to)
-                return "正在下载离线翻译模型（${status.sizeMb} MB），下完再点「翻译」"
-            }
-            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_DOWNLOADING -> return "离线翻译模型正在下载（${status.progress}%）"
-        }
-        first.translation = "…"
-        translation.translate(app, text, from, to, object : com.kingzcheung.xime.plugin.core.lua.OfflineTranslateListener {
-            override fun onDone(text: String) { main.post { first.translation = text.trim() } }
-            override fun onError(message: String) { main.post { first.translation = null; notice = "翻译没成功：$message" } }
-        })
-        return null
     }
 
     fun cycleFont() = chooseFont((fontLevel + 1) % FONT_SP.size)

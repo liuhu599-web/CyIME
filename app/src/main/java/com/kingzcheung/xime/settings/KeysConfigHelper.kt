@@ -860,9 +860,10 @@ object KeysConfigHelper {
         applyLetterLayouts()
     }
 
+    /** 第42版：中排分号键入口已删，恒关；双拼微软方案（semicolonOnShift）与自定义布局的分号不受影响。 */
     fun setQwertySemicolonKey(on: Boolean) {
-        if (qwertySemicolonKey == on) return
-        qwertySemicolonKey = on
+        if (!qwertySemicolonKey) return
+        qwertySemicolonKey = false
         applyLetterLayouts()
     }
 
@@ -1001,8 +1002,7 @@ object KeysConfigHelper {
             val currentPrefs = SettingsPreferences.getPrefsPublic(context)
             semicolonOnShift = currentPrefs.getBoolean(
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.DOUBLE_PINYIN_SEMICOLON_ON_SHIFT_KEY, false)
-            qwertySemicolonKey = currentPrefs.getBoolean(
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.QWERTY_SEMICOLON_KEY, false)
+            qwertySemicolonKey = false // 第42版：中排分号键入口已删，旧存值不再读取
             englishLongPressGroups = EnglishLongPress.decode(currentPrefs.getString(EnglishLongPress.PREF_KEY, null))
             englishLongPressCache.clear()
             val symbolCustomText = readCustomText(context)

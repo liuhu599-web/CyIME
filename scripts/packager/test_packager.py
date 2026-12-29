@@ -259,7 +259,7 @@ class P0GateTest(unittest.TestCase):
 
     def test_check_apk_r8_registers_extracts_dex_and_raises_on_overflow(self):
         with tempfile.TemporaryDirectory() as d:
-            apk = Path(d) / "CyIME-test-arm64-v8a.apk"
+            apk = Path(d) / "OfflineIME-test-arm64-v8a.apk"
             with ZipFile(apk, "w") as zf:
                 zf.writestr("classes.dex", b"fake-dex-1")
                 zf.writestr("classes2.dex", b"fake-dex-2")

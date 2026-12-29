@@ -16,7 +16,7 @@ class AppearanceDeliveryTest {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("appearanceDelivery") == "backup-and-reset-20261046")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.cyletix.cyime", context.packageName)
+        assertEquals("com.cyletix.cyime.sr", context.packageName)
         val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
         val before = prefs.all.toMap()
         val directory = File(context.getExternalFilesDir(null), "delivery-backups/20261046-${System.currentTimeMillis()}")

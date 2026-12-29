@@ -171,11 +171,10 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
                         semicolonAux = on
                     })
                 SettingsNote(
-                    if (keyboardPrefs.qwertySemicolonKey || currentSchemaUsesSemicolon)
-                        "26 键中排分号键已开启，可在「键盘布局 › 26 键」或自定义布局编辑中统一调整"
+                    if (currentSchemaUsesSemicolon)
+                        "当前双拼方案中排已有分号键"
                     else
-                        "也可使用 V 键角标或物理键盘输入分号；需要在 26 键中排常驻分号键可前往「键盘布局 › 26 键」开启",
-                    jumps = listOf("键盘布局 › 26 键"),
+                        "也可使用 V 键角标或物理键盘输入分号；自定义布局可在布局编辑中添加分号键",
                 )
                 HorizontalDivider()
                 SettingsToggleItem(Icons.TwoTone.TouchApp, "候选栏显示「辅」键",

@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-PACKAGE = "com.cyletix.cyime"
+PACKAGE = "com.cyletix.cyime.sr"
 POLICY = "cyime-auto-delivery-v2"
 # Match the existing scripts, including native-only changes. Never use file mtimes.
 SOURCE_PATHS = ["app/src/main", "app/build.gradle.kts", "app/build-logic",

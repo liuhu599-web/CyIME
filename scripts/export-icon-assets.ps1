@@ -14,7 +14,7 @@ if (($result -join "`n") -notmatch 'OK \(1 test\)') { throw ($result -join "`n")
 foreach ($style in @('neon','glass','facet','frost')) {
     foreach ($suffix in @('','_foreground')) {
         $name = "cyime_$style$suffix"
-        & $Adb -P $Port -s $Serial pull "/sdcard/Android/data/com.cyletix.cyime/files/$name.png" (Join-Path $drawable "$name.png")
+        & $Adb -P $Port -s $Serial pull "/sdcard/Android/data/com.cyletix.cyime.sr/files/$name.png" (Join-Path $drawable "$name.png")
         if ($LASTEXITCODE) { throw "Failed to export $name" }
     }
     $color = if ($style -eq 'frost') { '#F3EFFA' } else { '#14111F' }

@@ -244,8 +244,6 @@ CyIME 电脑	CyIME computer
 声纹模型 · 中文	Voiceprint model · Chinese
 字幕模式用来区分不同说话人。	Used by caption mode to tell speakers apart.
 Zipformer · 中文	Zipformer · Chinese
-离线翻译 · 中译英	Offline translation · Chinese→English
-离线翻译 · 英译中	Offline translation · English→Chinese
 西班牙语补全词表	Spanish word list
 西班牙语键盘的单词补全，约 4 万个常用词。不打重音也能补全：cancion → canción、ano → año。	Word completion for the Spanish keyboard, about 40,000 common words. Works without accents: cancion → canción, ano → año.
 德语补全词表	German word list
@@ -1279,12 +1277,7 @@ SenseVoice · 多语言	SenseVoice · Multilingual
 {0} 字	{0} chars
 我的离线输入法打字速度(	My Offline IME typing speed (
 仅含统计数字，不含输入内容 · 离线输入法 	Statistics only, no typed content · Offline IME 
-离线翻译模型还没下载	Offline translation model not downloaded yet
-离线翻译失败	Offline translation failed
-离线翻译出错：{0}	Offline translation error: {0}
 加载 {0}：{1} ms	Loading {0}: {1} ms
-离线翻译没有这个方向	Offline translation doesn't support this direction
-这台手机不支持离线翻译	This phone doesn't support offline translation
 开免提后，这里会显示对方说的话	Turn on speaker and the other person's words will show here
 戴着耳机时手机听不到对方，请改用免提	The phone can't hear the other person while you wear headphones; please use speaker
 字幕已暂停，点这里回到字幕页	Captions paused. Tap here to go back to the captions page
@@ -1705,7 +1698,6 @@ GitHub 上的 README「鸣谢」	“Credits” in the README on GitHub
 本地语音识别	On-device speech recognition
 手写、识字的模型推理	Model inference for handwriting and text recognition
 日语假名汉字转换	Japanese kana–kanji conversion
-离线翻译	Offline translation
 词库与数据	Dictionaries & data
 雾凇拼音	rime-ice
 拼音词库和方案	Pinyin dictionary and scheme
@@ -1733,7 +1725,6 @@ FunASR 模型许可	FunASR model license
 拍照识字	Photo text recognition
 中文手写识别	Chinese handwriting recognition
 Firefox 翻译模型	Firefox translation models
-离线翻译（中英互译）	Offline translation (Chinese ↔ English)
 设计参考	Design references
 三星键盘	Samsung Keyboard
 键盘交互和外观	Keyboard interaction and look
@@ -4753,7 +4744,6 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 麦克风正被其他应用占用，暂时无法识别语音	Microphone in use by another app. Speech recognition is temporarily unavailable
 切换到其他应用后，字幕仍在屏幕底部显示，支持通话和微信视频。	Captions stay at the bottom in other apps, including calls and WeChat video.
 已暂停，点击继续	Paused. Tap to resume
-不支持此语言组合的离线翻译	Offline translation is unavailable for this language pair
 请求格式错误（400）	Invalid request (400)
 前往设置	Open settings
 加载语音模型时进程意外退出。请关闭部分应用释放内存。若问题仍然存在，请重新下载语音模型。{0}	Speech recognition stopped while loading the model. Free memory by closing apps. If the issue persists, download the model again. {0}
@@ -5554,8 +5544,6 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 停止朗读	Stop reading
 朗读原文	Read original
 停止朗读原文	Stop reading original
-正在在线翻译…	Translating online…
-正在离线翻译…	Translating offline…
 改用离线	Use offline
 下载离线模型	Download offline model
 配置在线接口	Set up online API
@@ -5564,7 +5552,6 @@ Qwen3-ASR 0.6B · 录音和字幕精修	Qwen3-ASR 0.6B · Refines recordings and
 上屏	Insert
 展开原文	Expand original
 收起原文	Collapse original
-在线接口连不上，已自动改用离线翻译	Online API unreachable; switched to offline translation
 没有可翻译的文字	Nothing to translate
 没有能读的字	Nothing to read aloud
 密码之类的内容不朗读	Sensitive content is not read aloud

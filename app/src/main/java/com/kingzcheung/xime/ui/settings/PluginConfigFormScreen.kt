@@ -150,7 +150,6 @@ fun PluginConfigFormScreen(
                             onSelectionChange = { if (definition.any { it.visibleWhen?.first == field.key }) selectionRevision++ },
                             // 点测试前先把填的接口地址授权，不用先点「保存」
                             beforeAction = { autoAuthorizeConfiguredHosts() },
-                            showTranslateModels = pluginButtonShowsTranslateModels(pluginId, field.key),
                         )
                     }
                 }
@@ -297,7 +296,7 @@ fun PluginConfigFormScreen(
                 } else if (entryHint != null) item { SettingsNote(entryHint) }
                 // 字幕插件：字幕的设置在宿主里（11-05 从 语音转文本 › 字幕 整组搬来），插件开着才显示。
                 if (pluginId == com.kingzcheung.xime.ui.caption.CaptionPlugin.ID && pluginEnabled) item { CaptionSettingsSection() }
-                // 翻译、AI 改写、AI 回复：合成一份接口设置时留下的旧的几份，可以换上（12-14）
+                // AI 改写、AI 回复：合成一份接口设置时留下的旧的几份，可以换上（12-14）
                 if (pluginId in com.kingzcheung.xime.plugin.SharedAiConnection.PLUGINS) item {
                     KeptAiConnectionSection(configStore) { connectionRevision++ }
                 }
@@ -361,8 +360,6 @@ private fun UiNodeEditor(
     plugin: IPluginConfigurable,
     onSelectionChange: () -> Unit,
     beforeAction: () -> Unit = {},
-    /** 这个按钮会下载离线翻译模型：按钮下面直接画两个模型的下载进度，不再让用户去「扩展 › 模型」看。 */
-    showTranslateModels: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -633,7 +630,6 @@ private fun UiNodeEditor(
             }
             val result = buttonResult
             // 下载模型的按钮：结果就是下面每个模型的状态（下载中带进度条），插件那句「进度在『扩展 › 模型』」不再显示
-            if (showTranslateModels) OfflineTranslateModelRows()
             else if (!buttonBusy && result != null) {
                 Text(
                     text = if (result.isEmpty()) "结果：成功" else "结果：$result",
@@ -647,11 +643,7 @@ private fun UiNodeEditor(
     }
 }
 
-/** 翻译插件设置页的「下载离线模型」按钮（插件的 downloadOffline 动作）。 */
-internal fun pluginButtonShowsTranslateModels(pluginId: String, action: String?): Boolean =
-    pluginId == TRANSLATE_PLUGIN_ID && action == "downloadOffline"
 
-internal const val TRANSLATE_PLUGIN_ID = "com.kingzcheung.xime.plugin.translate"
 
 /** 插件自己没有设置项、设置由宿主画在插件页里的插件（字幕的开关）。 */
 internal fun hasHostSettings(pluginId: String): Boolean =

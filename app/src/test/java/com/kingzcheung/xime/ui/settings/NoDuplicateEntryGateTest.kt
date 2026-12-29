@@ -103,7 +103,7 @@ class NoDuplicateEntryGateTest {
         assertTrue("没找到宿主内置的 AI 接口模块：${shared.path}", shared.isFile)
         // 这几样只该在宿主那份里（providerKey、translate 这类名字插件可以包一层自己的，不算）
         val hostOnly = setOf("chat", "chatParts", "contentOf", "endpoint", "serverMessage", "httpErrorText",
-            "rejectsTemperature", "withCustomHeaders", "translateMessages", "userMessage", "detectLang")
+            "rejectsTemperature", "withCustomHeaders", "userMessage")
         val provided = Regex("""(?m)^function M\.(\w+)""").findAll(shared.readText()).map { it.groupValues[1] }.toSet()
         assertTrue("cyime_ai.lua 里少了：${hostOnly - provided}", provided.containsAll(hostOnly))
         val copies = pluginDir.walkTopDown().filter { it.isFile && it.extension == "lua" }.flatMap { file ->

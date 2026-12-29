@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 工具栏按钮图标统一渲染：内置按钮用 ImageVector 图标（简繁是画成矢量图标的「简」「繁」字）；
- * 自家 AI 回复、AI 改写、翻译插件用宿主的图标（[ownPluginButtonIcon]）；
+ * 自家 AI 回复、AI 改写插件用宿主的图标（[ownPluginButtonIcon]）；
  * 其它插件按钮优先显示其资源图标（本地文件，coil 加载），无图标用 label 文字兜底。
  */
 @Composable
@@ -117,13 +117,12 @@ internal fun BlankSlotIcon(tint: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * 自家 AI 回复、AI 改写、翻译插件的按钮：用和内置按钮同一套 TwoTone 图标，
+ * 自家 AI 回复、AI 改写插件的按钮：用和内置按钮同一套 TwoTone 图标，
  * 不再显示插件 manifest 里的单字（应、改、译；用户 2026-11-11 嫌丑）。按按钮 id 认，别人的插件照旧。
  */
 internal fun ownPluginButtonIcon(buttonId: String): ImageVector? = when (buttonId) {
     "com.kingzcheung.xime.plugin.ai_reply:open" -> Icons.TwoTone.Quickreply
     "com.kingzcheung.xime.plugin.ai_rewrite:open" -> Icons.TwoTone.AutoFixHigh
-    "com.kingzcheung.xime.plugin.translate:open" -> Icons.TwoTone.Translate
     else -> null
 }
 

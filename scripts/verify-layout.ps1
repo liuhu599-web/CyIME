@@ -45,7 +45,7 @@ try {
         $resourceOutput = Join-Path $dir 'android-resources.json'
         Write-Warning "Preserving local visual-lab resources; exporting this run to $resourceOutput"
     }
-    & $Adb -P $AdbPort -s $Serial pull /sdcard/Android/data/com.cyletix.cyime/files/visual-lab-resources.json $resourceOutput
+    & $Adb -P $AdbPort -s $Serial pull /sdcard/Android/data/com.cyletix.cyime.sr/files/visual-lab-resources.json $resourceOutput
     if ($LASTEXITCODE) { throw 'Preview resources export failed; do not fall back to invented icons or colors.' }
     [pscustomobject]@{ version=$entry[0].versionName; bundledModels=($entry[0].outputFile -match '-full-'); apkSha256=(Get-FileHash $apk -Algorithm SHA256).Hash;
         serial=$Serial; tests=[int]$success.Groups[1].Value; checkedAt=(Get-Date).ToString('o'); classes=$classes } |

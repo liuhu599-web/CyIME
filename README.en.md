@@ -1,3 +1,5 @@
+> **This repository is the screen-reader fork "OfflineIME"** (branch `screen-reader-mode`, based on upstream CyIME 1.16.13): applicationId `com.cyletix.cyime.sr`, APK name `OfflineIME-<version>-arm64-v8a.apk`, arm64 only. Upstream package `com.cyletix.cyime` below is the original author's release, a different app that cannot upgrade over this fork.
+
 <h1 align="center">CyIME</h1>
 
 <p align="center">

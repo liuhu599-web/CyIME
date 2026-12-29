@@ -14,7 +14,7 @@ class PluginConfigStoreImpl(
     private val prefs: android.content.SharedPreferences =
         app.getSharedPreferences("plugin_cfg_$pluginId", Context.MODE_PRIVATE)
 
-    /** 翻译、AI 改写、AI 回复：接口密钥、地址、模型、请求头存在共用的一份里（见 [SharedAiConnection]）。 */
+    /** AI 改写、AI 回复：接口密钥、地址、模型、请求头存在共用的一份里（见 [SharedAiConnection]）。 */
     private val shared: android.content.SharedPreferences? =
         if (pluginId in SharedAiConnection.PLUGINS) {
             migrateSharedConnection(app, cipher)
@@ -76,7 +76,6 @@ class PluginConfigStoreImpl(
                 from = when (SharedAiConnection.origin(slot)) {
                     SharedAiConnection.EARLIER -> "恢复备份前用的"
                     "com.kingzcheung.xime.plugin.ai_rewrite" -> "升级前「AI 改写」里填的"
-                    "com.kingzcheung.xime.plugin.translate" -> "升级前「翻译」里填的"
                     "com.kingzcheung.xime.plugin.ai_reply" -> "升级前「AI 回复」里填的"
                     else -> "之前填的"
                 },
@@ -130,7 +129,7 @@ class PluginConfigStoreImpl(
                 same = { a, b -> a == b || plain(a)?.let { it == plain(b) } == true },
             )
             // 只记做了这件事，不记值
-            if (moved) FileLogger.i(TAG, "AI 插件的接口设置已合成一份（翻译、AI 改写、AI 回复共用）")
+            if (moved) FileLogger.i(TAG, "AI 插件的接口设置已合成一份（AI 改写、AI 回复共用）")
         }
     }
 }

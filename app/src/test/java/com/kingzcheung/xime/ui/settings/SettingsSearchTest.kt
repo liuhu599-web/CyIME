@@ -62,7 +62,7 @@ class SettingsJumpIndexTest {
         assertTrue(model.contains("SettingsPreferences.setNetworkEnabled(context, enabled)"))
         assertTrue(model.contains("联网开关已打开"))
         assertTrue(model.contains("联网开关已关闭"))
-        assertTrue(model.contains("模型下载、更新、同步、在线翻译全不联网"))
+        assertTrue(model.contains("模型下载、更新、同步全不联网"))
         // 下载确认框指向本页上方开关，不再写回语音转文本页关。
         assertTrue(model.contains("本页上方的联网开关"))
         assertFalse(model.contains("回语音转文本页"))

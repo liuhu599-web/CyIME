@@ -132,7 +132,7 @@ object VerificationCodeNotificationAccess {
      */
     fun openSettings(context: Context): Boolean {
         val intents = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (com.kingzcheung.xime.platform.AndroidPlatform.notificationListenerDetail) {
                 add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
                     Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
                     ComponentName(context, VerificationCodeNotificationListenerService::class.java)

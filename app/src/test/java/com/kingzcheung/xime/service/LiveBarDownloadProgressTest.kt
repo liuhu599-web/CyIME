@@ -10,12 +10,12 @@ import org.junit.Test
 class LiveBarDownloadProgressTest {
     @Test fun signatureKeepsPercentDoneAndFailedOnly() {
         val signature = modelDownloadSignature(mapOf(
-            "translate-zh-en" to ModelDownloadState.Downloading(0.374f, 10, 100),
-            "translate-en-zh" to ModelDownloadState.Complete,
+            "model-a" to ModelDownloadState.Downloading(0.374f, 10, 100),
+            "model-b" to ModelDownloadState.Complete,
             "sensevoice" to ModelDownloadState.Error("断网"),
             "paraformer" to ModelDownloadState.Idle,
         ))
-        assertEquals(mapOf("translate-zh-en" to 37, "translate-en-zh" to MODEL_DOWNLOAD_DONE,
+        assertEquals(mapOf("model-a" to 37, "model-b" to MODEL_DOWNLOAD_DONE,
             "sensevoice" to MODEL_DOWNLOAD_FAILED), signature)
     }
 
@@ -37,13 +37,4 @@ class LiveBarDownloadProgressTest {
         assertTrue(finishedDownloads(mapOf("a" to MODEL_DOWNLOAD_DONE), mapOf("a" to MODEL_DOWNLOAD_DONE)).isEmpty())
     }
 
-    @Test fun barProgressLineAveragesOnlyTranslateModelsStillDownloading() {
-        val ids = setOf("translate-zh-en", "translate-en-zh")
-        assertEquals(0.5f, downloadingProgress(mapOf("translate-zh-en" to 40, "translate-en-zh" to 60), ids)!!, 0.001f)
-        // 一个下完了：只看还在下的那个
-        assertEquals(0.3f, downloadingProgress(mapOf("translate-zh-en" to MODEL_DOWNLOAD_DONE, "translate-en-zh" to 30), ids)!!, 0.001f)
-        // 别的模型在下载不画
-        assertNull(downloadingProgress(mapOf("sensevoice" to 50), ids))
-        assertNull(downloadingProgress(mapOf("translate-zh-en" to MODEL_DOWNLOAD_FAILED), ids))
-    }
 }

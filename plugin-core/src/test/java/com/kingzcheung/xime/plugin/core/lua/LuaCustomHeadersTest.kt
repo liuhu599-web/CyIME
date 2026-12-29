@@ -56,7 +56,6 @@ class LuaCustomHeadersTest {
     private val plugins = mapOf(
         "ai-rewrite" to ("com.kingzcheung.xime.plugin.ai_rewrite" to "我明天早上八点到公司，你们先开会吧。"),
         "ai-reply" to ("com.kingzcheung.xime.plugin.ai_reply" to """{"candidates": ["好的，我准时到"]}"""),
-        "translate" to ("com.kingzcheung.xime.plugin.translate" to "Hello, see you tomorrow."),
     )
 
     /** 走一遍「测试接口」（和生成同一条请求），返回发出去的请求头。 */
@@ -75,7 +74,7 @@ class LuaCustomHeadersTest {
         return http.headers.last()
     }
 
-    @Test fun `三个插件都加上自定义请求头`() {
+    @Test fun `两个插件都加上自定义请求头`() {
         for (name in plugins.keys) {
             val headers = headersSent(name) { it.set("customHeaders", "X-Title: CyIME\r\nHTTP-Referer: https://example.com/app") }
             assertEquals(name, "CyIME", headers["X-Title"])
@@ -116,26 +115,4 @@ class LuaCustomHeadersTest {
         }
     }
 
-    @Test fun `翻译栏边收边出的流式请求也带上`() {
-        val store = InMemoryConfigStore()
-        store.set("apiKey", "test-key-000000")
-        store.set("customHeaders", "X-Title: CyIME")
-        val sse = RecordingSse()
-        val runtime = LuaScriptRuntime("com.kingzcheung.xime.plugin.translate", File("../plugins/translate"), "main.lua", store,
-            httpHostApi = RecordingHttp("Hello."), sseHostApi = sse)
-        assertTrue(runtime.load())
-        val adapter = LuaToolPluginAdapter(runtime, com.kingzcheung.xime.plugin.core.model.PluginContext(
-            application = android.app.Application(),
-            pluginInfo = com.kingzcheung.xime.plugin.core.model.PluginInfo(
-                id = "com.kingzcheung.xime.plugin.translate", name = "翻译", description = "测试",
-                iconResId = 0, versionCode = 1, versionName = "0.1.0",
-                path = File("../plugins/translate", "main.lua").absolutePath, type = "tool"
-            ),
-            configStore = store,
-        ))
-        adapter.getPanelState("")
-        adapter.onPanelInput("你好，明天见")
-        adapter.onPanelAction("generate")
-        assertEquals("CyIME", sse.headers.single()["X-Title"])
-    }
 }

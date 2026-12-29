@@ -14,7 +14,7 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location('p0_gate', Path(__file__).with_name('p0_gate.py'))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 
-EDIT = ('<node index="0" text="{text}" class="android.widget.EditText" package="com.cyletix.cyime" '
+EDIT = ('<node index="0" text="{text}" class="android.widget.EditText" package="com.cyletix.cyime.sr" '
         'bounds="[100,200][900,280]" />')
 
 
@@ -44,7 +44,7 @@ class FakeRunner:
                 # 三星系统：默认输入法被强行停止后，默认自动切回系统自带的。
                 self.default_ime = 'other.ime/.Service'
             elif cmd[:2] == ['ime', 'list']:
-                out = 'other.ime/.Service\ncom.cyletix.cyime/com.kingzcheung.xime.service.XimeInputMethodService\n'
+                out = 'other.ime/.Service\ncom.cyletix.cyime.sr/com.kingzcheung.xime.service.XimeInputMethodService\n'
             elif cmd[0] == 'cat':
                 self.dumps += 1
                 out = '<hierarchy>' + EDIT.format(text=self.typed if self.dumps > 1 else '') + '</hierarchy>'
@@ -130,7 +130,7 @@ class GateTest(unittest.TestCase):
 
     def test_keyboard_not_shown_or_crash_fails(self):
         self.assertFalse(self.run_gate(FakeRunner(self.root, shown=False))['passed'])
-        crash = 'E AndroidRuntime: Process: com.cyletix.cyime, PID: 1234\n'
+        crash = 'E AndroidRuntime: Process: com.cyletix.cyime.sr, PID: 1234\n'
         self.assertFalse(self.run_gate(FakeRunner(self.root, crash=crash))['passed'])
 
     def test_slow_wrong_or_unmeasured_latency_blocks(self):

@@ -255,10 +255,6 @@ private fun Message(turn: Turn, mine: Boolean, fontSp: Int, picked: Boolean, mul
                 ProgressiveText(turn.segments, fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp,
                     color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     suffix = if (turn.live) "…" else "")
-                // 「翻译」 asked for on this message: under the words, smaller.
-                val translated = translationOf(turn.segments)
-                if (translated.isNotEmpty()) androidx.compose.material3.Text(translated, fontSize = (fontSp * .75f).sp,
-                    lineHeight = (fontSp * 1f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
@@ -296,9 +292,6 @@ private fun Paragraph(turn: Turn, showName: Boolean, showClock: Boolean, labelle
             Column(Modifier.weight(1f).padding(start = if (labelled) 10.dp else 4.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)) {
                 ProgressiveText(turn.segments, fontSize = fontSp.sp, lineHeight = (fontSp * 1.4f).sp,
                     color = MaterialTheme.colorScheme.onSurface, liveColor = MaterialTheme.colorScheme.onSurfaceVariant)
-                val translated = translationOf(turn.segments)
-                if (translated.isNotEmpty()) androidx.compose.material3.Text(translated, fontSize = (fontSp * .75f).sp,
-                    lineHeight = (fontSp * 1f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 val marks = marksOf(turn.segments).trim()
                 if (marks.isNotEmpty() || multi) Text((if (multi) (if (picked) "✓ 已选  " else "○  ") else "") + marks, fontSize = 13.sp,
                     color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

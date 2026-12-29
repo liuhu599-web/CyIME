@@ -226,7 +226,7 @@ fun ToolPanelBar(
     showSwap: Boolean = false,
     onSelect: (key: String, option: String) -> Unit = { _, _ -> },
     onSwap: () -> Unit = {},
-    /** 离线翻译模型的下载进度 0~1：输入框底下画一条细线，栏里有字、看不到提示时也知道下到哪了。 */
+    /** 模型下载进度 0~1：输入框底下画一条细线，栏里有字、看不到提示时也知道下到哪了。 */
     downloadProgress: Float? = null,
 ) {
     // 圆钮用按键底色和按键字色，跟着键盘主题走（原来取应用主题的浅紫，深色下白字看不清）

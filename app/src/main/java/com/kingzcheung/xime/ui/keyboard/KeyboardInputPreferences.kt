@@ -828,7 +828,7 @@ data class KeyboardInputPreferences(
                 qwertyStagger = QwertyStaggerMode.entries.firstOrNull { it.name == prefs.getString("qwerty_stagger_mode", null) }
                     ?: QwertyStaggerMode.AUTO,
                 qwertyStaggerCustom = prefs.getFloat("qwerty_stagger_custom", 0.5f).takeIf { it.isFinite() }?.coerceIn(QWERTY_STAGGER_MIN, QWERTY_STAGGER_MAX) ?: 0.5f,
-                qwertySemicolonKey = prefs.getBoolean(QWERTY_SEMICOLON_KEY, false),
+                qwertySemicolonKey = false, // 第42版：中排分号键入口已删，旧存值不再读取（双拼微软方案与自定义布局的分号不受影响）
                 englishLongPress = com.kingzcheung.xime.settings.EnglishLongPress.decode(
                     prefs.getString(com.kingzcheung.xime.settings.EnglishLongPress.PREF_KEY, null)),
                 // 11-09 起默认开。旧键 v2 会被 save() 连同其他设置写成旧默认 false，分不出是不是用户自己关的，只认新键。

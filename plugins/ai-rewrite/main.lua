@@ -1,6 +1,5 @@
 -- AI 改写插件（Lua 脚本插件，同步请求）
 --
--- 0.2.0 起合并了原「AI 翻译」：翻译是这里的一个动作，和改写共用一个密钥。
 --
 -- 用户自己的 OpenAI 兼容接口（/chat/completions）改写选中的字；没选字时宿主给整个输入框
 -- （manifest capabilities.tool.context: field）。结果先显示在面板里，点了才替换原文。
@@ -15,12 +14,11 @@
 
 local plugin = {}
 
--- 接口（服务商、密钥、地址、模型、请求头、出错提示）和翻译的请求，跟「翻译」「AI 回复」共用宿主内置的一份
+-- 接口（服务商、密钥、地址、模型、请求头、出错提示）跟「AI 回复」共用宿主内置的一份
 -- （1.16.12 起，require("cyime_ai")）；接口密钥也只存一份，在哪个插件的设置里填都一样。
 local ai = require("cyime_ai")
 
 local KEY_CUSTOM_LABEL = "custom_label"
-local KEY_TARGET_LANG = "targetLang"
 -- 改写动作列表（0.6.0 起）：JSON 数组 [{name, text, id?}]，设置页里增删、改名、排序。
 -- id 只有自带的几条有（polish、fix…），用来套各自的校验范围；自己加的没有 id，按「自定义」只拦套话。
 local KEY_PROMPTS = "prompts"
@@ -39,7 +37,7 @@ local SYSTEM_PROMPT = table.concat({
 }, "\n")
 
 -- lo/hi：结果字数 ÷ 原文字数 的范围；src：原文的字有多少留在结果里；out：结果的字有多少来自原文。
--- keepNumbers：原文里的数字必须都在。custom 不做长度和重合检查（自定义动作可能是翻译）。
+-- keepNumbers：原文里的数字必须都在。custom 不做长度和重合检查。
 local MODES = {
   { id = "polish", label = "润色", lo = 0.5, hi = 2.0, src = 0.4, out = 0.3, keepNumbers = true,
     prompt = "把下面这段话润色得更通顺自然，意思不变，长度和原文差不多。" },
@@ -51,9 +49,6 @@ local MODES = {
     prompt = "把下面这段话改成更口语、轻松自然的说法，意思不变。" },
   { id = "shorten", label = "缩短", lo = 0.05, hi = 1.05, src = 0.15, out = 0.5, keepNumbers = false,
     prompt = "把下面这段话缩短，只保留关键信息，意思不变。" },
-  -- 翻译：换了语言，字数和重合都没法比，只查长度的大致范围、问句和网址
-  { id = "translate", label = "翻译", translate = true, lo = 0.15, hi = 6.0,
-    prompt = "把下面这段话翻译成{lang}。" },
   { id = "custom", label = "自定义", custom = true, prompt = "" },
 }
 
@@ -211,14 +206,6 @@ local function cleanOutput(out, src)
   return out
 end
 
--- 目标语言没填：原文以中文为主就译成英文，其他（英文、日文、韩文）译成简体中文。原文语言怎么判和翻译栏同一个（ai.detectLang）。
-local function targetLanguage(text)
-  local lang = trim(host.config.get(KEY_TARGET_LANG) or "")
-  if lang ~= "" then return lang end
-  if ai.detectLang(text) == "zh" then return "英文" end
-  return "简体中文"
-end
-
 -- ================= 校验 =================
 
 -- 结果里出现、原文里没有就判失败
@@ -247,16 +234,7 @@ end
 -- 返回 nil 表示通过；否则返回给用户看的原因
 local function validate(mode, src, out)
   if out == nil or trim(out) == "" then return "AI 没有给出结果" end
-  -- 翻译时「对不起」译成 I'm sorry、「Sure」译成「当然」是正常的：和译文同一种文字的套话不拦
-  local skipAscii, skipCjk = false, false
-  if mode.translate then
-    local lang = targetLanguage(src)
-    if contains(lang, "中文") or contains(lang, "汉语") then skipCjk = true else skipAscii = true end
-  end
-  local function checked(w)
-    if w:byte(1) < 128 then return not skipAscii end
-    return not skipCjk
-  end
+  local function checked(w) return true end
   for _, w in ipairs(REFUSALS) do
     if checked(w) and contains(out, w) and not contains(src, w) then return "AI 在解释或拒绝，不是在改写" end
   end
@@ -264,17 +242,6 @@ local function validate(mode, src, out)
     if checked(w) and startsWith(out, w) and not startsWith(src, w) then return "AI 在跟你说话，不是在改写" end
   end
   if mode.custom then return nil end
-  if mode.translate then
-    local n, m = charCount(src), charCount(out)
-    if m < mode.lo * n - 4 or m > mode.hi * n + 8 then
-      return string.format("长度不对（原文 %d 字，结果 %d 字）", n, m)
-    end
-    if isQuestion(src) and not isQuestion(out) then return "原文是问句，结果变成了回答" end
-    for _, keep in ipairs(mustKeep(src, false)) do
-      if not contains(out, keep) then return "原文里的“" .. keep .. "”不见了" end
-    end
-    return nil
-  end
 
   local n, m = charCount(src), charCount(out)
   local slack = 4
@@ -347,6 +314,7 @@ local function availableModes()
     local text = type(e) == "table" and trim(tostring(e.text or "")) or ""
     if text ~= "" then
       local id = type(e.id) == "string" and e.id or ""
+      if id == "translate" then goto continue end
       local base = MODE_BY_ID[id]
       if base == nil or base.custom then base = MODE_BY_ID["custom"] end
       local mode = {}
@@ -356,19 +324,14 @@ local function availableModes()
       local name = trim(tostring(e.name or ""))
       mode.label = name ~= "" and name or "未命名"
       list[#list + 1] = mode
+      ::continue::
     end
   end
   return list
 end
 
--- 提示词里的 {lang} 换成目标语言（哪一条都可以用）
 local function modePrompt(mode, text)
-  local p = mode.prompt
-  if contains(p, "{lang}") then
-    local lang = targetLanguage(text)
-    p = p:gsub("{lang}", function() return lang end)
-  end
-  return p
+  return mode.prompt
 end
 
 function plugin.getSettingsSchema()
@@ -382,10 +345,8 @@ function plugin.getSettingsSchema()
   local prompts = host.config.get(KEY_PROMPTS)
   if prompts == nil or trim(prompts) == "" then fillDefault(KEY_PROMPTS, encodeEntries(migratedEntries())) end
   schema[#schema + 1] = { key = KEY_PROMPTS, label = "改写动作", type = "entries", section = "提示词",
-    defaultValue = encodeEntries(defaultEntries()), placeholder = "比如：把下面这段话翻译成英文。",
+    defaultValue = encodeEntries(defaultEntries()), placeholder = "比如：把下面这段话改得更简洁。",
     helpText = "改写面板上的按钮按这个顺序显示。点一条改名字和提示词，长按拖动排序。" }
-  schema[#schema + 1] = { key = KEY_TARGET_LANG, label = "翻译成", type = "text", section = "提示词",
-    placeholder = "自动", helpText = "提示词里的 {lang} 换成这个；空着：中文译成英文，其他译成简体中文" }
   -- 旧宿主显示全部服务的独立字段；新版按所选服务显示并校验。
   local index = 2
   for _, field in ipairs(ai.connectionFields({ section = "接口" })) do
@@ -397,17 +358,12 @@ end
 
 -- ================= 请求 =================
 
--- 返回 content, err。翻译动作走和翻译栏同一个在线翻译（ai.translate），提示词还是用户在这里改的那条
+-- 返回 content, err。
 local function callApi(instruction, text, mode)
-  local content, err
-  if mode ~= nil and mode.translate then
-    content, err = ai.translate(text, targetLanguage(text), nil, instruction)
-  else
-    content, err = ai.chat({
-      { role = "system", content = SYSTEM_PROMPT },
-      { role = "user", content = ai.userMessage(instruction, text) },
-    }, 0.3)
-  end
+  local content, err = ai.chat({
+    { role = "system", content = SYSTEM_PROMPT },
+    { role = "user", content = ai.userMessage(instruction, text) },
+  }, 0.3)
   if err ~= nil and content == nil and providerKey() ~= "" then host.logError("AI 改写 " .. err) end
   return content, err
 end
@@ -422,53 +378,6 @@ local notice = ""        -- 其他提示（没填密钥、连不上……）
 local lastModeId = ""
 local generating = false
 local awaitingRefresh = false  -- 动作之后宿主会用空串刷新一次；其他时候空串表示“这次没有字”
-
--- ================= 本地翻译（12-01） =================
--- 「翻译」先用手机上的离线模型，离线不行再用接口。
--- 剪贴板长按「翻译」走的就是这里（他 12-01「本地翻译不行吗，优先用本地」）。
--- 宿主 1.16 起才有 host.translate.runWait；旧宿主没有，照旧只走接口。
-local OFFLINE_WAIT_MS = 20000
-
-local function canOffline()
-  return host.translate ~= nil and host.translate.runWait ~= nil
-end
-
--- 原文语言和翻译栏同一个判法（ai.detectLang）；韩文、没有字母也没有汉字的（数字、表情）不走本地。
-local function offlinePair(mode, text)
-  if not mode.translate or not canOffline() then return nil end
-  local from = ai.detectLang(text)
-  if from == "ko" or (from == "en" and not tostring(text or ""):find("%a")) then return nil end
-  local lang = targetLanguage(text)
-  local to = nil
-  if contains(lang, "英") then to = "en"
-  elseif contains(lang, "日文") or contains(lang, "日语") or lang == "日本語" then to = "ja"
-  elseif (contains(lang, "中文") or contains(lang, "汉语")) and not contains(lang, "繁") then to = "zh" end
-  if from == nil or to == nil or from == to then return nil end
-  return from, to
-end
-
--- 返回 译文 或 nil, 给用户看的原因（离线用不了时说为什么）
-local function translateLocally(mode, text)
-  local from, to = offlinePair(mode, text)
-  if from == nil then
-    if canOffline() and mode.translate then return nil, "本地翻译支持中英、中日和英日互译，其他语言请在「设置」里填 API" end
-    return nil, nil
-  end
-  local state, progress, size = host.translate.status(from, to)
-  if state == "unsupported" then return nil, "这台手机不支持本地翻译，要在「设置」里填 API" end
-  if state == "missing" then
-    local labels = { zh = "中", en = "英", ja = "日" }
-    local models = labels[from] .. "译" .. labels[to]
-    if from == "zh" and to == "ja" then models = "中译英、英译日"
-    elseif from == "ja" and to == "zh" then models = "日译英、英译中" end
-    return nil, "本地翻译要先下载模型（约 " .. tostring(size) .. " MB）：在「扩展 › 模型」补齐" .. models
-  end
-  if state == "downloading" then return nil, "本地翻译模型下载中 " .. tostring(progress) .. "%，下完就能翻" end
-  local ok, out, err = pcall(host.translate.runWait, text, from, to, OFFLINE_WAIT_MS)
-  if not ok then return nil, "本地翻译出错：" .. tostring(out) end
-  if out == nil or trim(out) == "" then return nil, tostring(err or "本地翻译没有结果") end
-  return trim(out), nil
-end
 
 local function resetResult()
   result, rejected, rejectedRaw, notice = "", "", "", ""
@@ -488,12 +397,9 @@ end
 local function buildUi()
   local ui = {}
   if generating then return ui end
-  -- 没填密钥、但能本地翻译：照常显示原文，只放「翻译」（12-01「本地翻译不行吗」）
-  local localOnly = providerKey() == "" and canOffline()
-  -- 没填密钥：一打开就说，先去设置（用户 11-03「装了插件啥都没有，不知道干啥的」）
-  if providerKey() == "" and not localOnly then
+  if providerKey() == "" then
     ui[#ui + 1] = { type = "section", label = "先填接口" }
-    ui[#ui + 1] = { type = "text", value = "AI 改写用你自己的 AI 接口改写或翻译输入框里的字。点「设置」填 API 密钥、接口地址和模型。", style = "caption" }
+    ui[#ui + 1] = { type = "text", value = "AI 改写用你自己的 AI 接口改写输入框里的字。点「设置」填 API 密钥、接口地址和模型。", style = "caption" }
     ui[#ui + 1] = { type = "button", key = "host:settings", label = "设置" }
     return ui
   end
@@ -520,18 +426,8 @@ local function buildUi()
     ui[#ui + 1] = { type = "section", label = "结果" }
     ui[#ui + 1] = { type = "text", value = "点下面的结果替换原文；不满意可以换一种改法。", style = "caption" }
   end
-  if localOnly then
-    ui[#ui + 1] = { type = "text", value = "没填 API：只能用本地翻译（中英、中日、英日互译，不联网）。润色、改错字这些要点「设置」填 API。", style = "caption" }
-  end
   ui[#ui + 1] = { type = "divider" }
   local modes = availableModes()
-  if localOnly then
-    local only = {}
-    for _, m in ipairs(modes) do
-      if m.translate then only[#only + 1] = m end
-    end
-    modes = only
-  end
   if #modes == 0 then
     ui[#ui + 1] = { type = "text", value = "还没有改写动作：点「设置」加一个。", style = "caption" }
   end
@@ -586,22 +482,6 @@ local function rewrite(mode)
     return
   end
   generating = true
-  -- 翻译：先本地，本地翻出来就用；本地不行、又没填 API，就说本地为什么不行
-  local localText, localReason = translateLocally(mode, source)
-  if localText ~= nil then
-    generating = false
-    if localText == trim(source) then
-      notice = "译文和原文一样。"
-    else
-      result = localText
-    end
-    return
-  end
-  if providerKey() == "" and localReason ~= nil then
-    generating = false
-    notice = localReason
-    return
-  end
   local ok, content, err = pcall(callApi, modePrompt(mode, source), source, mode)
   generating = false
   if not ok then
