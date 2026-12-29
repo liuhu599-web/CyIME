@@ -143,12 +143,6 @@ class LuaAiRewritePluginTest {
         assertTrue(validate(runtime, "polish", "下午3点在5号会议室，记得带电脑过来哈", "下午在会议室，记得带电脑过来。") != null)
         assertTrue(validate(runtime, "shorten", source, source + "我们下周再讨论。") != null)
         assertEquals(null, validate(runtime, "fix", "i has a apple and two banana", "I have an apple and two bananas"))
-        // 翻译（原「AI 翻译」并进来）：换了语言不比字，只拦答非所问和套话
-        assertEquals(null, validate(runtime, "translate", "明天晚上我们去哪吃饭？", "Where are we having dinner tomorrow night?"))
-        assertTrue(validate(runtime, "translate", "明天晚上我们去哪吃饭？", "We could go to the hot pot place.") != null)
-        assertEquals(null, validate(runtime, "translate", "对不起，我迟到了。", "I'm sorry, I'm late."))
-        assertEquals(null, validate(runtime, "translate", "Sure, see you tomorrow.", "当然，明天见。"))
-        assertTrue(validate(runtime, "translate", "去哪吃？", "好的，这是翻译：Where to eat?") != null)
     }
 
     @Test
@@ -245,12 +239,12 @@ class LuaAiRewritePluginTest {
     }
 
     @Test
-    fun `没改过的：默认六条，按原来的顺序`() {
+    fun `没改过的：默认五条，按原来的顺序`() {
         val (_, adapter, _) = setup()
         val defaults = prompts(adapter)
-        assertEquals(listOf("润色", "改错字", "更正式", "更口语", "缩短", "翻译"),
+        assertEquals(listOf("润色", "改错字", "更正式", "更口语", "缩短"),
             defaults.map { it["name"] })
-        assertEquals(listOf("润色", "改错字", "更正式", "更口语", "缩短", "翻译", "设置"), buttons(adapter).map { it.second })
+        assertEquals(listOf("润色", "改错字", "更正式", "更口语", "缩短", "设置"), buttons(adapter).map { it.second })
     }
 
     @Test
@@ -262,13 +256,13 @@ class LuaAiRewritePluginTest {
         ))
         adapter.getSettingsSchema()
         val saved = entries(lastStore!!.get("prompts"))
-        assertEquals(7, saved.size)
+        assertEquals(6, saved.size)
         assertEquals("我自己的润色要求", saved[0]["text"])
         assertEquals("polish", saved[0]["id"])
-        assertEquals("日语", saved[6]["name"])
-        assertEquals("把下面这段话翻译成日语。", saved[6]["text"])
+        assertEquals("日语", saved[5]["name"])
+        assertEquals("把下面这段话翻译成日语。", saved[5]["text"])
         assertEquals("我自己的润色要求", lastStore!!.get("prompt_polish"))
-        assertEquals("日语", buttons(adapter)[6].second)
+        assertEquals("日语", buttons(adapter)[5].second)
         api.content = "这个方案我觉得还不错，不过预算部分可能需要再看看，别超支了。"
         adapter.onPanelAction("mode:polish")
         assertTrue(api.lastBody!!.contains("我自己的润色要求"))
