@@ -36,6 +36,13 @@ class FullscreenSessionTest {
         assertEquals(emptyList<Int>(), t.move(0f))     // 抬手后移动不选，重新记锚点
     }
 
+    @Test fun rawSlideIgnoresSynthesizedJumpButAllowsRealDrag() {
+        // 合成点击：down 后 10ms 坐标跳变不步进；真实滑动连续小步可步进。
+        assertFalse(rawSlideStepAllowed(elapsedMs = 10, jumpPx = 200f, stepPx = 40f))
+        assertFalse(rawSlideStepAllowed(elapsedMs = 200, jumpPx = 200f, stepPx = 40f))
+        assertTrue(rawSlideStepAllowed(elapsedMs = 200, jumpPx = 30f, stepPx = 40f))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))

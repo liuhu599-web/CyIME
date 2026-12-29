@@ -92,7 +92,7 @@ enum class ToolbarButton(
     // 「跟随系统」时也按现在实际的明暗显示，点一下改成固定的另一种；长按进「显示模式」可改回跟随系统。
     // 所有布局都有，不看布局。
     DAY_NIGHT("day_night", "深色模式", Icons.TwoTone.DarkMode),
-    // 全屏选字测试版：半屏/全屏切换，全屏上半屏单指滑选字、双击上屏。
+    // 全屏选字测试版：半屏/全屏切换，全屏上半屏双指滑选字、单指双击上屏。
     FULLSCREEN("fullscreen", "全屏", Icons.TwoTone.WidthFull),
     ARRANGE("arrange", "排列", Icons.TwoTone.Padding);
 

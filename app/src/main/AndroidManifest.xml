@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     
     <queries>
+        <!-- 全屏选字测试版借天坦读屏通道设触摸穿透区（用户拍板）；不装天坦时绑定失败降级。 -->
+        <package android:name="com.android.tback" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />

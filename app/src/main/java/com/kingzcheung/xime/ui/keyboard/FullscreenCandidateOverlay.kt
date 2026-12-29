@@ -36,7 +36,7 @@ internal class FullscreenSession(private val settingDefault: Boolean) {
 }
 
 /**
- * 单指横滑步进判定：锚点起每横移满一步选一个候选，左滑下一个（+1）、右滑上一个（-1），
+ * 横滑步进判定：锚点起每横移满一步选一个候选，左滑下一个（+1）、右滑上一个（-1），
  * 步进后锚点只推进一个步长、余量保留，连滑连续选不丢距离。纯逻辑，单测覆盖。
  */
 internal class FullscreenSlideTracker(private val stepPx: Float) {
@@ -63,6 +63,13 @@ internal class FullscreenSlideTracker(private val stepPx: Float) {
 /** 滑动选字后多久内的 click 不上屏：防滑完抬手/手指先后抬起凑出的误 click。 */
 internal const val FULLSCREEN_SLIDE_CLICK_GUARD_MS = 400L
 
+/** 原始单指滑动按下后多久内的移动不步进：防读屏合成点击坐标跳变误选。 */
+internal const val RAW_SLIDE_MIN_MS = 60L
+
+/** 原始单指 move 是否可步进：按下太早（合成点击）或单次横跳过大（坐标跳变）都不可。 */
+internal fun rawSlideStepAllowed(elapsedMs: Long, jumpPx: Float, stepPx: Float): Boolean =
+    elapsedMs >= RAW_SLIDE_MIN_MS && jumpPx <= stepPx * 2.5f
+
 /** 同一次双击可能经无障碍 ACTION_CLICK 与 performClick 两条路重复到达，去重窗。 */
 internal const val FULLSCREEN_COMMIT_DEDUPE_MS = 350L
 
@@ -71,13 +78,11 @@ internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommit
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
 
 /**
- * 全屏选字测试版：键盘上方盖一层手势窗口，单指左右滑选上/下一个候选、双击上屏。
+ * 全屏选字测试版：键盘上方盖一层手势窗口，双指左右滑选上/下一个候选、单指双击上屏。
  *
- * 第一版双指原始触摸真机无用：天坦读屏触摸探索把触摸截走，天坦输入法靠私有通道
- * 通知读屏关触摸探索我们没有。改照字母区零停稳的路子：触摸探索下单指拖动给应用发
- * hover 事件（Enter/Move/Exit），手势层 onHoverEvent 收横移步进选字；双击是读屏对
- * 聚焦节点的 click，手势层做成可点击无障碍节点承接。读屏关时原始单指拖动与
- * GestureDetector 双击照常；双指原始触摸保留作兜底。
+ * 双指原始触摸会被天坦读屏触摸探索截走；借天坦读屏通道（TatansPassthrough，
+ * 用户拍板）把上半屏设为触摸穿透区，原始触摸直达本层。绑定失败降级：
+ * hover 单指滑与无障碍 click 路保留（其他读屏/无天坦时用）。
  * 只盖键盘上方区域，字母区零停稳完全不受影响。高度 = 整屏高 - 键盘窗口高。
  */
 @Composable
@@ -120,6 +125,7 @@ fun FullscreenCandidateOverlay(
         }
         var added = false
         var cancelled = false
+        val passthrough = TatansPassthrough(context.applicationContext)
         FileLogger.diagnostic("FullscreenSelect",
             "event=enable height=$height keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels}")
         root.post {
@@ -129,9 +135,11 @@ fun FullscreenCandidateOverlay(
             added = ok
             FileLogger.diagnostic("FullscreenSelect",
                 "event=window-add ok=$ok token=${root.windowToken != null}")
+            if (ok && !cancelled) passthrough.start(metrics.widthPixels, height)
         }
         onDispose {
             cancelled = true
+            passthrough.release()
             if (added || overlay.parent != null) runCatching { wm.removeView(overlay) }
             FileLogger.diagnostic("FullscreenSelect", "event=disable added=$added")
         }
@@ -152,6 +160,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var lastTwoFingerEndAt = 0L
     private var lastSlideAtMs = 0L
     private var lastCommitAtMs = 0L
+    private var rawDownAtMs = 0L
+    private var rawLastX = 0f
     private var hoverMoves = 0
     private var hoverSteps = 0
 
@@ -170,7 +180,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，单指左右滑选字，双击上屏"
+        contentDescription = "全屏选字，双指左右滑选字，单指双击上屏"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -259,7 +269,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val cx = width / 2f
         canvas.drawText(title.ifEmpty { "全屏选字" }, cx, height * 0.42f, titlePaint)
         if (subtitle.isNotEmpty()) canvas.drawText(subtitle, cx, height * 0.42f + 44f * density, subPaint)
-        canvas.drawText("单指左右滑选字，双击上屏", cx, height - 28f * density, hintPaint)
+        canvas.drawText("双指左右滑选字，单指双击上屏", cx, height - 28f * density, hintPaint)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -267,7 +277,11 @@ private class FullscreenGestureView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=raw-touch action=down pointers=${event.pointerCount}")
-                if (event.pointerCount == 1) touchSlide.enter(event.x)
+                if (event.pointerCount == 1) {
+                    touchSlide.enter(event.x)
+                    rawDownAtMs = event.eventTime
+                    rawLastX = event.x
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 FileLogger.diagnostic("FullscreenSelect",
@@ -292,8 +306,19 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     return true
                 }
                 if (event.pointerCount == 1 && touchSlide.active) {
-                    // 读屏关时原始单指拖动同样步进选字。
-                    for (dir in touchSlide.move(event.x)) slideStep(dir, "raw-single")
+                    // 原始单指拖动步进选字。防读屏合成点击坐标跳变误选（上版日志
+                    // down 后约 10ms 即触发 slide）：按下 60ms 内的移动只校准锚点不步进；
+                    // 单次 move 横跳超过 2.5 步视为合成跳变，重置锚点不步进。
+                    // 真实滑动是连续小步移动，不受影响。
+                    val jump = kotlin.math.abs(event.x - rawLastX)
+                    rawLastX = event.x
+                    if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jump, stepPx)) {
+                        for (dir in touchSlide.move(event.x)) slideStep(dir, "raw-single")
+                    } else {
+                        touchSlide.enter(event.x)
+                        if (jump > stepPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
+                            "event=raw-slide-jump-ignored jumpPx=${jump.toInt()}")
+                    }
                 }
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

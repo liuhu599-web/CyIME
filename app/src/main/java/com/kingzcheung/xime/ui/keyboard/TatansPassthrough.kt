@@ -1,0 +1,148 @@
+package com.kingzcheung.xime.ui.keyboard
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import com.kingzcheung.xime.util.FileLogger
+
+/**
+ * 借天坦读屏通道（用户 2026-12-30 拍板，测试版）：全屏选字时绑定天坦读屏
+ * com.android.tback 的 TatansImeService，请求把上半屏设为触摸探索穿透区，
+ * 双指/单指原始触摸直达手势层；退出全屏显式清穿透区并解绑。
+ *
+ * 协议照天坦输入法 8.2.8 客户端 ITatansImeService$Stub$Proxy 实测：
+ * 描述符 net.tatans.soundback.ITatansImeService；
+ * onInputModeChanged(IBinder, boolean) 事务码 2；
+ * setTouchExplorePassThrough(IBinder, int,int,int,int) 事务码 3；
+ * Parcel 顺序 writeInterfaceToken、writeStrongBinder(identity)、其余参数。
+ * 服务端 8.8.0 只查 identity 非空 + 读屏活跃，不查包名签名（已查证）。
+ * identity 传本进程任意非空 Binder（照天坦客户端传自有 Binder 的做法）。
+ * 未公开接口，天坦改版可能封堵；绑定失败只记日志降级，不崩、不影响打字。
+ */
+internal class TatansPassthrough(private val context: Context) {
+    private var remote: IBinder? = null
+    private var bound = false
+    private var released = false
+    private var width = 0
+    private var height = 0
+    private val identity: IBinder = Binder()
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            remote = service
+            FileLogger.diagnostic(TAG, "event=tatans-bind connected=${service != null}")
+            if (released) {
+                // 全屏已退出才连上：立刻清穿透并解绑，不留残留区。
+                clearAndUnbind()
+            } else if (service != null) {
+                applyPassthrough()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            FileLogger.diagnostic(TAG, "event=tatans-bind disconnected")
+            remote = null
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            FileLogger.diagnostic(TAG, "event=tatans-bind binding-died")
+            remote = null
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            FileLogger.diagnostic(TAG, "event=tatans-bind null-binding")
+            remote = null
+        }
+    }
+
+    /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用只更新区域。 */
+    fun start(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        if (bound) {
+            if (remote != null) applyPassthrough()
+            return
+        }
+        val intent = Intent(ACTION).setPackage(PACKAGE)
+        bound = runCatching {
+            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrElse {
+            FileLogger.diagnostic(TAG, "event=tatans-bind failed error=${it.javaClass.simpleName}")
+            false
+        }
+        FileLogger.diagnostic(TAG, "event=tatans-bind requested ok=$bound width=$width height=$height")
+    }
+
+    private fun applyPassthrough() {
+        val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(1) }
+        val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
+            writeInt(0); writeInt(0); writeInt(width); writeInt(height)
+        }
+        FileLogger.diagnostic(TAG,
+            "event=tatans-passthrough set okMode=$okMode okRegion=$okRegion width=$width height=$height")
+    }
+
+    /** 全屏关闭/键盘收起：清穿透区（left=-1）、通知退出全屏、解绑。未连上则标记待连上后清。 */
+    fun release() {
+        released = true
+        if (!bound) return
+        if (remote == null) {
+            // 还在绑定途中：onServiceConnected 里会 clearAndUnbind；同时先解绑防迟到回调漏清，
+            // 但解绑后回调可能不再来，穿透区此时尚未设置（未连上没发过 set），无残留。
+            runCatching { context.unbindService(connection) }
+            bound = false
+            FileLogger.diagnostic(TAG, "event=tatans-passthrough release-before-connect")
+            return
+        }
+        clearAndUnbind()
+    }
+
+    private fun clearAndUnbind() {
+        val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
+            writeInt(-1); writeInt(0); writeInt(0); writeInt(0)
+        }
+        val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(0) }
+        FileLogger.diagnostic(TAG,
+            "event=tatans-passthrough clear okRegion=$okRegion okMode=$okMode")
+        remote = null
+        if (bound) {
+            runCatching { context.unbindService(connection) }
+            bound = false
+        }
+    }
+
+    private fun transact(code: Int, writeArgs: Parcel.() -> Unit): Boolean {
+        val binder = remote ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeStrongBinder(identity)
+            data.writeArgs()
+            val ok = binder.transact(code, data, reply, 0)
+            if (ok) reply.readException()
+            ok
+        } catch (e: Exception) {
+            FileLogger.diagnostic(TAG,
+                "event=tatans-transact failed code=$code error=${e.javaClass.simpleName}")
+            false
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
+    companion object {
+        private const val TAG = "FullscreenSelect"
+        private const val PACKAGE = "com.android.tback"
+        private const val ACTION = "tatans.intent.action.IME_SERVICE"
+        private const val DESCRIPTOR = "net.tatans.soundback.ITatansImeService"
+        // 事务码照天坦输入法 8.2.8 客户端 Proxy 实测常量。
+        private const val TRANSACTION_ON_INPUT_MODE_CHANGED = 2
+        private const val TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH = 3
+    }
+}

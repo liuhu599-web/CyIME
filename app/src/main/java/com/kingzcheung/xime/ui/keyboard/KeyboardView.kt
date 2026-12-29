@@ -1281,7 +1281,7 @@ fun KeyboardView(
         val quickContext = LocalContext.current
         val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
-        // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层单指滑选字、双击上屏。
+        // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
         var fullscreenMode by remember(state.inputSessionId) { mutableStateOf(inputPreferences.fullscreenDefault) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {
@@ -1385,7 +1385,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，单指左右滑选字，双击上屏" else "半屏")
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指左右滑选字，单指双击上屏" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1907,7 +1907,7 @@ fun KeyboardView(
                 FullscreenCandidateOverlay(
                     enabled = fullscreenMode,
                     title = fsText,
-                    subtitle = if (fsList.isEmpty()) "打拼音后单指滑选字"
+                    subtitle = if (fsList.isEmpty()) "打拼音后双指滑选字"
                         else "第${fsIndex + 1}个，共${fsList.size}个",
                     onMove = { delta ->
                         if (fsList.isNotEmpty()) {
