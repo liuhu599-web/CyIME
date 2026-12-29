@@ -630,7 +630,7 @@ private fun UiNodeEditor(
             }
             val result = buttonResult
             // 下载模型的按钮：结果就是下面每个模型的状态（下载中带进度条），插件那句「进度在『扩展 › 模型』」不再显示
-            else if (!buttonBusy && result != null) {
+            if (!buttonBusy && result != null) {
                 Text(
                     text = if (result.isEmpty()) "结果：成功" else "结果：$result",
                     style = MaterialTheme.typography.bodyMedium,
