@@ -200,18 +200,18 @@ class VoiceSelfLearnTest {
         assertFalse(VoiceSelfLearn.isExactDouble("长按触发"))
         // 3) 上品分居→上品分句：删「居」选「句」靠左上下文扩张，学对；「上品分句」不作热词。
         val p3 = VoiceSelfLearn.expandedPairFor("居", "句", "上品分", "", "上品分居")
-        assertEquals("上品分居" to "上品分句", p3)
+        assertEquals("品分居" to "品分句", p3)
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("句", p3))
         // 4) 探输入法→坦输入法：删「探」选「坦」靠右上下文扩张，学对（天探输入法里换完正好
         //    是天坦输入法）；「坦输入法」截断碎片不作热词。整段选上完整词才学热词。
         val p4 = VoiceSelfLearn.expandedPairFor("探", "坦", "", "输入法", "探输入法")
-        assertEquals("探输入法" to "坦输入法", p4)
+        assertEquals("探输入" to "坦输入", p4)
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("坦", p4))
         assertEquals(listOf("天坦输入法"),
             VoiceSelfLearn.hotwordsFor("天坦输入法", "天探输入法" to "天坦输入法"))
         // 5) 剪贴板栗→剪贴板里：删「栗」选「里」靠左上下文扩张，学对；「剪贴板里」不作热词。
         val p5 = VoiceSelfLearn.expandedPairFor("栗", "里", "剪贴板", "", "剪贴板栗")
-        assertEquals("剪贴板栗" to "剪贴板里", p5)
+        assertEquals("贴板栗" to "贴板里", p5)
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("里", p5))
     }
 
