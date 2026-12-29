@@ -92,12 +92,14 @@ enum class ToolbarButton(
     // 「跟随系统」时也按现在实际的明暗显示，点一下改成固定的另一种；长按进「显示模式」可改回跟随系统。
     // 所有布局都有，不看布局。
     DAY_NIGHT("day_night", "深色模式", Icons.TwoTone.DarkMode),
+    // 全屏选字测试版：半屏/全屏切换，全屏上半屏双指滑选字、单指双击上屏。
+    FULLSCREEN("fullscreen", "全屏", Icons.TwoTone.WidthFull),
     ARRANGE("arrange", "排列", Icons.TwoTone.Padding);
 
     companion object {
         // 仅在用户还没有保存工具栏偏好时使用，保留已有选择及顺序。
         // 读屏版工具栏固定顺序：设置（最左）、剪贴板、编辑、清除全部文字、粘贴验证码；收起键盘在最右边（候选栏固定位）。
-        val DEFAULT_VISIBLE = linkedSetOf(SETTINGS, CLIPBOARD, EDIT, CLEAR_ALL, SMS_CODE)
+        val DEFAULT_VISIBLE = linkedSetOf(SETTINGS, CLIPBOARD, EDIT, CLEAR_ALL, SMS_CODE, FULLSCREEN)
 
         /** 菜单默认一页 8 项（另加末尾的“排列”）：只放打字时会临时调整的入口，其余可在“排列”中加入。 */
         // 字幕不在这份清单里：它是「字幕」插件的按钮，插件装上并启用时才放进菜单（CaptionPlugin）。
@@ -111,7 +113,7 @@ enum class ToolbarButton(
          * 自定义工具栏按钮池（第八版照天坦：可选、排序、最多 6 个，最右固定收起键盘）：
          * 只放读屏版有的入口，表情/语音/手写/字幕/简繁/布局手势等已去掉的不进池。
          */
-        val CUSTOMIZABLE = listOf(SETTINGS, CLIPBOARD, EDIT, CLEAR_ALL, SMS_CODE, PHRASES, SYMBOL, SOUND, ARRANGE)
+        val CUSTOMIZABLE = listOf(SETTINGS, CLIPBOARD, EDIT, CLEAR_ALL, SMS_CODE, FULLSCREEN, PHRASES, SYMBOL, SOUND, ARRANGE)
         const val MAX_TOOLBAR_BUTTONS = 6
 
         /** 已移除的旧版“固定内容”（quick_phrase）并入剪贴板。 */

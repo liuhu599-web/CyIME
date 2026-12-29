@@ -1281,6 +1281,13 @@ fun KeyboardView(
         val quickContext = LocalContext.current
         val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
+        // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
+        var fullscreenMode by remember { mutableStateOf(false) }
+        var fullscreenIndex by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
+            snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
+                .collect { fullscreenIndex = 0 }
+        }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
         // 中文全拼、双拼 26 键：菜单里的「滑行输入」开关的是「中文滑行输入」（其他中文键盘不滑行，不出现）。
@@ -1374,6 +1381,11 @@ fun KeyboardView(
                                 else -> quickView.announceForAccessibility("验证码已过期，请重新获取")
                             }
                         }
+                    })
+                    ToolbarButton.FULLSCREEN -> ({
+                        fullscreenMode = !fullscreenMode
+                        fullscreenIndex = 0
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指左右滑选字，单指双击上屏" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1881,6 +1893,46 @@ fun KeyboardView(
                 candidateState.value.expandedCandidatesLoaded
 
             val cs = candidateState.value
+            // 全屏手势层：候选优先，没有候选时选联想；选中朗读组词解释，双击上屏。
+            run {
+                val fsFromCandidates = cs.candidates.isNotEmpty()
+                val fsList = if (fsFromCandidates) cs.candidates else cs.associationCandidates
+                val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                val fsText = fsList.getOrNull(fsIndex) ?: ""
+                val fsExplain = if (fsText.isEmpty()) "" else CharExplain.explain(
+                    quickContext, fsText,
+                    reading = if (fsFromCandidates) cs.candidateComments.getOrNull(fsIndex) else null,
+                    input = cs.inputText)
+                FullscreenCandidateOverlay(
+                    enabled = fullscreenMode,
+                    title = fsText,
+                    subtitle = if (fsList.isEmpty()) "打拼音后双指滑选字"
+                        else "第${fsIndex + 1}个，共${fsList.size}个",
+                    onMove = { delta ->
+                        if (fsList.isNotEmpty()) {
+                            val next = (fsIndex + delta).coerceIn(0, fsList.size - 1)
+                            fullscreenIndex = next
+                            val text = fsList[next]
+                            quickView.announceForAccessibility(
+                                if (next == fsIndex && delta != 0)
+                                    (if (delta > 0) "已经是最后一个，" else "已经是第一个，") +
+                                        CharExplain.explain(quickContext, text,
+                                            reading = if (fsFromCandidates) cs.candidateComments.getOrNull(next) else null,
+                                            input = cs.inputText)
+                                else CharExplain.explain(quickContext, text,
+                                    reading = if (fsFromCandidates) cs.candidateComments.getOrNull(next) else null,
+                                    input = cs.inputText))
+                        }
+                    },
+                    onCommit = {
+                        if (fsText.isNotEmpty()) {
+                            if (fsFromCandidates) callbacks.onCandidateSelect(fsIndex)
+                            else callbacks.onAssociationSelect?.invoke(fsIndex)
+                            fullscreenIndex = 0
+                        }
+                    },
+                )
+            }
             val strokeActive = expandedStrokeFilterShown(
                 isAsciiMode = state.isAsciiMode,
                 showHandwritingCandidates = showHandwritingCandidates,
