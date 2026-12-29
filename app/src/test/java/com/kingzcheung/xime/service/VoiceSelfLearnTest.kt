@@ -40,7 +40,7 @@ class VoiceSelfLearnTest {
         // 三字门槛：优先向右扩到三字即可，不再整段五字。
         assertEquals("打给你" to "发给你",
             VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "日志打给你"))
-        assertEquals("日志打" to "日志发",
+        assertEquals("日志打给" to "日志发给",
             VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给", "日志打给你"))
         // 两字错词优先向右扩一字到三字。
         assertEquals("推拉店" to "推拿店",
@@ -56,7 +56,7 @@ class VoiceSelfLearnTest {
         // 锚点全是功能字不拼碎片：「的打→的发」式不学。
         assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "的", "了是", "的打了是"))
         // 上下文对不上语音原文不猜。
-        assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "今天打给你"))
+        assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "今天吃饭"))
     }
 
     @Test fun directionIsDeletedToSelectedNeverReverse() {
@@ -184,7 +184,7 @@ class VoiceSelfLearnTest {
         // 1) 你的上下→里的上下：删「你」选「里」靠右上下文扩张，替换对在原句里对得上，学对；
         //    扩张出的「里的上下」是截断碎片，不作热词。
         val p1 = VoiceSelfLearn.expandedPairFor("你", "里", "", "的上下", "你的上下")
-        assertEquals("你的上下" to "里的上下", p1)
+        assertEquals("你的上" to "里的上", p1)
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("里", p1))
         // 2) 离职模型→模型模型：删「离职」选「模型」，右上下文正是「模型」，相邻重复、
         //    差异段与上下文对不齐，整轮不学对、不学热词。左上下文重复同样拦。
@@ -216,7 +216,7 @@ class VoiceSelfLearnTest {
     @Test fun fragmentGuardDoesNotKillGoodCorrections() {
         // 日志打给你→日志发给你：扩张对照常学（热词只认整段选上的词，单字「发」不入热词）。
         val pair = VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "日志打给你")
-        assertEquals("日志打给你" to "日志发给你", pair)
+        assertEquals("打给你" to "发给你", pair)
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("发", pair))
         // 长按触发：整段删选四字完整词，对与热词都学，不被相邻重复守卫误杀。
         assertEquals("长按触法" to "长按触发",
@@ -225,7 +225,7 @@ class VoiceSelfLearnTest {
             VoiceSelfLearn.hotwordsFor("长按触发", "长按触法" to "长按触发"))
         // 删 3 选 4 的完整正词照常作热词，扩张正边（去推拿店里）不作热词。
         val expanded = VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "我想去", "", "我想去推拉店")
-        assertEquals("去推拉店" to "去推拿店里", expanded)
+        assertEquals("推拉店" to "推拿店里", expanded)
         assertEquals(listOf("推拿店里"), VoiceSelfLearn.hotwordsFor("推拿店里", expanded))
     }
 

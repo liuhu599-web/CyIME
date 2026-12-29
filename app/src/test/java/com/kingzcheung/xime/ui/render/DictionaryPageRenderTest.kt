@@ -99,7 +99,7 @@ class DictionaryPageRenderTest {
         // 错词反馈常驻行不随标签消失；状态行与四字规则在。
         rule.onNodeWithText("错词反馈").assertIsDisplayed()
         rule.onNodeWithTag("self-learn-status").assertIsDisplayed()
-        rule.onNodeWithText("只学四个字以上的完整词和纠错对", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("只学三个字以上的完整词和纠错对", substring = true).assertIsDisplayed()
         // 打字候选学习单独成组、标明只管打字排位。
         rule.onNodeWithText("打字候选学习").assertIsDisplayed()
         rule.onNodeWithText("选词记忆").assertIsDisplayed()

@@ -32,9 +32,10 @@ class CandidateLearningTest {
         assertEquals("是不是", CandidateLearning.topLearned(counts, "sbs", emptySet()))
         assertEquals("是", CandidateLearning.topLearned(counts, "s", emptySet()))
         assertEquals(0, CandidateLearning.score(counts, "sb", "是"))
-        // 打 shi 仍参考 shi 的次数；打 ti 参考 tian 全拼前缀。
+        // ti 本身是完整音节（体/提），精确候选优先，tian 的「天」不顶第一（同 ha 的「行」）。
         val tian = mapOf(("tian" to "天") to 5, ("t" to "天") to 5)
-        assertEquals("天", CandidateLearning.topLearned(tian, "ti", emptySet()))
+        assertEquals(null, CandidateLearning.topLearned(tian, "ti", emptySet()))
+        assertEquals("天", CandidateLearning.topLearned(tian, "t", emptySet()))
     }
     @Test fun associationCountsAndReorder() {
         assertEquals("tiantan", CandidateLearning.pinyinCode(listOf("tian1", "tan3")))
