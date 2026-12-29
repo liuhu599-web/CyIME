@@ -19,8 +19,8 @@ class SettingsJumpsTest {
         val source = dir.listFiles { f -> f.extension == "kt" }!!.joinToString("\n") { it.readText() }
         val labels = Regex("""(?:jumps|subtitleJumps) = listOf\(([^)]*)\)""").findAll(source)
             .flatMap { m -> Regex("\"([^\"]+)\"").findAll(m.groupValues[1]).map { it.groupValues[1] } }.toList()
-        // 设置精简后指路只剩 13 条（原 15 条以上）；少于这个数说明扫描写法变了。
-        assertTrue("没找到任何指路，扫描写法变了？", labels.size >= 13)
+        // 设置精简后指路只剩 11 条（42版删过期指路两条）（原 15 条以上）；少于这个数说明扫描写法变了。
+        assertTrue("没找到任何指路，扫描写法变了？", labels.size >= 11)
         // 已删功能的指路还留在死代码/过期说明里，认不出是已知的（见报告）：
         // 动态背景、字幕图标、扩展方案在已删页面；角标与气泡、玻璃效果、手写模型、
         // 让其他手机连接的说明还在现行页上指着已删设置，属过期文案，生产未改。

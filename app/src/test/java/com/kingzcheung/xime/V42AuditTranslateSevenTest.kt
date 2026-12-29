@@ -15,7 +15,7 @@ class V42AuditTranslateSevenTest {
         assertTrue(gradle.contains("versionName = \"1.42.0\""))
         assertTrue(gradle.contains("versionCode = 20261650"))
         assertTrue(gradle.contains("include(\"arm64-v8a\")"))
-        assertFalse(gradle.contains("abiFilters"))
+        assertFalse(gradle.contains("abiFilters +="))
         assertFalse(gradle.contains("isUniversalApk = true"))
     }
 

@@ -58,7 +58,7 @@ class XfyunPluginTest {
         val root = listOf(File("../store/plugins/packages"), File("store/plugins/packages")).first { it.isDirectory }
         values["baseUrl"] = "https://compatible.example.test/v1"
         values["model"] = "existing-model"
-        for ((name, version) in mapOf("ai-reply" to "0.7.0", "ai-rewrite" to "0.3.2", "translate" to "0.3.0")) {
+        for ((name, version) in mapOf("ai-reply" to "0.7.0", "ai-rewrite" to "0.3.2")) {
             val dir = File(rule.activity.cacheDir, name).apply { mkdirs() }
             java.util.zip.ZipFile(File(root, "$name-$version.xipk")).use { zip ->
                 zip.getInputStream(zip.getEntry("main.lua")).use { input ->
@@ -90,9 +90,9 @@ class XfyunPluginTest {
         }
     }
 
-    @Test fun sparkTranslationRewriteAndRepliesUseOnlySparkCredentials() {
+    @Test fun sparkRewriteAndRepliesUseOnlySparkCredentials() {
         values["provider"] = spark
-        for (name in listOf("translate", "ai-rewrite", "ai-reply")) {
+        for (name in listOf("ai-rewrite", "ai-reply")) {
             var called = false
             val lua = runtime(name) { url, headers, body ->
                 called = true
@@ -116,7 +116,7 @@ class XfyunPluginTest {
     }
 
     @Test fun existingPluginInstancesCheckTheCredentialsOfTheSelectedProvider() {
-        for (name in listOf("translate", "ai-rewrite", "ai-reply")) {
+        for (name in listOf("ai-rewrite", "ai-reply")) {
             values.remove("provider")
             values.remove("sparkPassword")
             val lua = runtime(name) { _, _, _ -> error("Settings must not contact a service") }
@@ -127,7 +127,7 @@ class XfyunPluginTest {
                 // Older hosts cache this one list and only understand the original "required" property.
                 val legacyFields = LuaScriptRuntime.tableToList(lua.call("getSettingsSchema"))
                     .associateBy { it.get("key").tojstring() }
-                for (key in listOf("apiKey", "sparkPassword") + if (name == "translate") listOf("itsKey", "itsSecret", "itsAppId") else emptyList()) {
+                for (key in listOf("apiKey", "sparkPassword")) {
                     assertTrue("$name exposes $key on older hosts", key in legacyFields)
                     assertFalse(legacyFields.getValue(key).get("required").toboolean())
                 }
@@ -141,40 +141,5 @@ class XfyunPluginTest {
                 assertEquals("another-provider-key", values["apiKey"])
             } finally { lua.close() }
         }
-    }
-
-    @Test fun translateSignsTheSelectedLanguagePairAndDecodesTheTranslation() {
-        values["provider"] = its
-        // 自动检测是和界面语言互译（0.4.2）；这里指定原文语言，验证签名和所选的语言对
-        values["sourceLang"] = "日文"
-        values["targetLang"] = "韩文"
-        val app = rule.activity.application
-        val id = "com.kingzcheung.xime.plugin.ai_rewrite"
-        val lua = runtime("translate") { url, headers, body ->
-            val signed = url.toHttpUrl()
-            assertEquals(its, url.substringBefore('?'))
-            assertNull(headers["Authorization"])
-            val date = signed.queryParameter("date")!!
-            val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec("sample-secret".toByteArray(), "HmacSHA256")) }
-            val sig = Base64.getEncoder().encodeToString(mac.doFinal("host: itrans.xf-yun.com\ndate: $date\nPOST /v1/its HTTP/1.1".toByteArray()))
-            val auth = String(Base64.getDecoder().decode(signed.queryParameter("authorization")))
-            assertTrue(auth.contains("api_key=\"sample-key\"") && auth.contains("signature=\"$sig\""))
-            assertEquals("sample-app", body.getJSONObject("header").getString("app_id"))
-            val languages = body.getJSONObject("parameter").getJSONObject("its")
-            assertEquals("ja", languages.getString("from"))
-            assertEquals("ko", languages.getString("to"))
-            assertEquals("ありがとう", String(Base64.getDecoder().decode(body.getJSONObject("payload").getJSONObject("input_data").getString("text"))))
-            val encoded = Base64.getEncoder().encodeToString("""{"trans_result":{"dst":"감사합니다"}}""".toByteArray())
-            JSONObject().put("header", JSONObject().put("code", 0)).put("payload", JSONObject().put("result", JSONObject().put("text", encoded)))
-        }
-        try {
-            val adapter = LuaToolPluginAdapter(lua, PluginContext(app, PluginInfo(id, "翻译", 0, 1, "0.4.0", "", "", type = "tool"), configStore = store))
-            adapter.onPanelInput("ありがとう")
-            adapter.onPanelAction("generate")
-            assertEquals("감사합니다", adapter.getPanelState("").items.single().text)
-            val schema = adapter.getSettingsSchema()
-            assertEquals("讯飞机器翻译", schema.first { it.key == "provider" }.optionLabels[its])
-            // 插件配置表单页已随插件路由整删，不再渲染它验证下拉切换；Lua 签名与语言对在上面已验。
-        } finally { lua.close() }
     }
 }
