@@ -1385,7 +1385,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，单指双击上屏" else "半屏")
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1952,6 +1952,10 @@ fun KeyboardView(
                             }
                             fullscreenIndex = 0
                         }
+                    },
+                    onTwoFingerTap = {
+                        // 复用编辑面板统计：共X字共Y行光标在第N行第M个字。
+                        callbacks.onToolbarEditingAction?.invoke("statistics")
                     },
                 )
             }

@@ -54,6 +54,14 @@ class FullscreenSessionTest {
         assertTrue(rawSlideStepAllowed(elapsedMs = 200, jumpPx = 30f, stepPx = 40f))
     }
 
+    @Test fun twoFingerTapOnlyWhenShortAndNoSlide() {
+        // 双指轻点念统计；滑出步进、横移满一步或按太久都不算点击。
+        assertTrue(fullscreenTwoFingerTap(durationMs = 150, displacementPx = 10f, stepPx = 40f, stepsEmitted = 0))
+        assertFalse(fullscreenTwoFingerTap(durationMs = 150, displacementPx = 10f, stepPx = 40f, stepsEmitted = 1))
+        assertFalse(fullscreenTwoFingerTap(durationMs = 150, displacementPx = 50f, stepPx = 40f, stepsEmitted = 0))
+        assertFalse(fullscreenTwoFingerTap(durationMs = 900, displacementPx = 10f, stepPx = 40f, stepsEmitted = 0))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))

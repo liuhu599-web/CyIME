@@ -77,6 +77,10 @@ internal fun rawSlideStepAllowed(elapsedMs: Long, jumpPx: Float, stepPx: Float):
 /** 同一次双击可能经无障碍 ACTION_CLICK 与 performClick 两条路重复到达，去重窗。 */
 internal const val FULLSCREEN_COMMIT_DEDUPE_MS = 350L
 
+/** 双指点击判定：时长短、横移未满一步、没滑出步进，才算点击念统计。 */
+internal fun fullscreenTwoFingerTap(durationMs: Long, displacementPx: Float, stepPx: Float, stepsEmitted: Int): Boolean =
+    durationMs in 0..400 && displacementPx < stepPx && stepsEmitted == 0
+
 internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommitAtMs: Long): Boolean =
     nowMs - lastSlideAtMs > FULLSCREEN_SLIDE_CLICK_GUARD_MS &&
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
@@ -96,17 +100,20 @@ fun FullscreenCandidateOverlay(
     subtitle: String,
     onMove: (Int) -> Unit,
     onCommit: () -> Unit,
+    onTwoFingerTap: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val root = LocalView.current
     val move by rememberUpdatedState(onMove)
     val commit by rememberUpdatedState(onCommit)
+    val twoFingerTap by rememberUpdatedState(onTwoFingerTap)
     val overlay = remember { FullscreenGestureView(context) }
     SideEffect {
         overlay.title = title
         overlay.subtitle = subtitle
         overlay.onMove = { move(it) }
         overlay.onCommit = { commit() }
+        overlay.onTwoFingerTap = { twoFingerTap() }
         overlay.invalidate()
     }
     DisposableEffect(enabled, root) {
@@ -155,6 +162,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     var subtitle: String = ""
     var onMove: (Int) -> Unit = {}
     var onCommit: () -> Unit = {}
+    var onTwoFingerTap: () -> Unit = {}
 
     private val density = resources.displayMetrics.density
     private val stepPx = 40f * density
@@ -164,6 +172,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private val twoFingerSlide = FullscreenSlideTracker(stepPx)
     private var rawDownX = 0f
     private var rawStepsEmitted = 0
+    private var twoFingerDownAtMs = 0L
+    private var twoFingerStartX = 0f
+    private var twoFingerStepsEmitted = 0
     private var lastTwoFingerEndAt = 0L
     private var lastSlideAtMs = 0L
     private var lastCommitAtMs = 0L
@@ -187,7 +198,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，双指右滑下一个、左滑上一个，单指双击上屏"
+        contentDescription = "全屏选字，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -224,6 +235,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     }
 
     private fun slideStep(dir: Int, source: String) {
+        if (source.startsWith("two-finger")) twoFingerStepsEmitted++
         lastSlideAtMs = System.currentTimeMillis()
         FileLogger.diagnostic("FullscreenSelect", "event=slide source=$source dir=$dir")
         onMove(dir)
@@ -276,7 +288,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val cx = width / 2f
         canvas.drawText(title.ifEmpty { "全屏选字" }, cx, height * 0.42f, titlePaint)
         if (subtitle.isNotEmpty()) canvas.drawText(subtitle, cx, height * 0.42f + 44f * density, subPaint)
-        canvas.drawText("双指右滑下一个、左滑上一个，单指双击上屏", cx, height - 28f * density, hintPaint)
+        canvas.drawText("双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏", cx, height - 28f * density, hintPaint)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -298,6 +310,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 if (event.pointerCount == 2) {
                     twoFingerAnchorX = centroidX(event)
                     twoFingerSlide.enter(centroidX(event))
+                    twoFingerDownAtMs = event.eventTime
+                    twoFingerStartX = centroidX(event)
+                    twoFingerStepsEmitted = 0
                     touchSlide.exit()
                 } else if (event.pointerCount > 2) {
                     twoFingerAnchorX = null
@@ -338,7 +353,16 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     // 快速双指滑抬起补判定：手指先后抬起、move 稀疏时，用抬起时
                     // 两指质心把没走完的步数补上（只在第一根手指抬起时补一次）。
                     if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.pointerCount == 2) {
-                        for (dir in twoFingerSlide.finish(centroidX(event))) slideStep(dir, "two-finger-up")
+                        val displacement = abs(centroidX(event) - twoFingerStartX)
+                        if (fullscreenTwoFingerTap(event.eventTime - twoFingerDownAtMs,
+                                displacement, stepPx, twoFingerStepsEmitted)) {
+                            // 双指轻点不滑动：朗读编辑框统计（共X字共Y行光标位置）。
+                            FileLogger.diagnostic("FullscreenSelect", "event=two-finger-tap")
+                            lastSlideAtMs = System.currentTimeMillis()
+                            onTwoFingerTap()
+                        } else {
+                            for (dir in twoFingerSlide.finish(centroidX(event))) slideStep(dir, "two-finger-up")
+                        }
                     }
                     lastTwoFingerEndAt = System.currentTimeMillis()
                     if (event.actionMasked != MotionEvent.ACTION_POINTER_UP) {

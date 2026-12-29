@@ -251,7 +251,7 @@ internal fun InputExperienceSettings(
                 }, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("默认全屏选字", style = MaterialTheme.typography.titleSmall)
-                    Text("双指右滑下一个、左滑上一个，单指双击上屏", style = MaterialTheme.typography.bodySmall,
+                    Text("双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = settings.fullscreenDefault, onCheckedChange = null)
