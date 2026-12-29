@@ -36,8 +36,9 @@ internal class FullscreenSession(private val settingDefault: Boolean) {
 }
 
 /**
- * 横滑步进判定：锚点起每横移满一步选一个候选，左滑下一个（+1）、右滑上一个（-1），
+ * 横滑步进判定：锚点起每横移满一步选一个候选，右滑下一个（+1）、左滑上一个（-1），
  * 步进后锚点只推进一个步长、余量保留，连滑连续选不丢距离。纯逻辑，单测覆盖。
+ * 日志 dir=+1 即右滑选下一个，dir=-1 即左滑选上一个。
  */
 internal class FullscreenSlideTracker(private val stepPx: Float) {
     private var anchorX: Float? = null
@@ -51,13 +52,16 @@ internal class FullscreenSlideTracker(private val stepPx: Float) {
         var anchor = anchorX ?: run { anchorX = x; return emptyList() }
         val steps = mutableListOf<Int>()
         while (abs(x - anchor) >= stepPx) {
-            val dir = if (x < anchor) 1 else -1
+            val dir = if (x > anchor) 1 else -1
             steps += dir
-            anchor -= dir * stepPx
+            anchor += dir * stepPx
         }
         anchorX = anchor
         return steps
     }
+
+    /** 抬起补判定：快速滑动 move 稀疏/合并时，用抬起坐标把没走完的步数补上。 */
+    fun finish(x: Float): List<Int> = move(x)
 }
 
 /** 滑动选字后多久内的 click 不上屏：防滑完抬手/手指先后抬起凑出的误 click。 */
@@ -78,7 +82,7 @@ internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommit
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
 
 /**
- * 全屏选字测试版：键盘上方盖一层手势窗口，双指左右滑选上/下一个候选、单指双击上屏。
+ * 全屏选字测试版：键盘上方盖一层手势窗口，双指右滑选下一个、左滑选上一个候选、单指双击上屏。
  *
  * 双指原始触摸会被天坦读屏触摸探索截走；借天坦读屏通道（TatansPassthrough，
  * 用户拍板）把上半屏设为触摸穿透区，原始触摸直达本层。绑定失败降级：
@@ -157,6 +161,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private val hoverSlide = FullscreenSlideTracker(stepPx)
     private val touchSlide = FullscreenSlideTracker(stepPx)
     private var twoFingerAnchorX: Float? = null
+    private val twoFingerSlide = FullscreenSlideTracker(stepPx)
+    private var rawDownX = 0f
+    private var rawStepsEmitted = 0
     private var lastTwoFingerEndAt = 0L
     private var lastSlideAtMs = 0L
     private var lastCommitAtMs = 0L
@@ -180,7 +187,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，双指左右滑选字，单指双击上屏"
+        contentDescription = "全屏选字，双指右滑下一个、左滑上一个，单指双击上屏"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -269,7 +276,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val cx = width / 2f
         canvas.drawText(title.ifEmpty { "全屏选字" }, cx, height * 0.42f, titlePaint)
         if (subtitle.isNotEmpty()) canvas.drawText(subtitle, cx, height * 0.42f + 44f * density, subPaint)
-        canvas.drawText("双指左右滑选字，单指双击上屏", cx, height - 28f * density, hintPaint)
+        canvas.drawText("双指右滑下一个、左滑上一个，单指双击上屏", cx, height - 28f * density, hintPaint)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -281,6 +288,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     touchSlide.enter(event.x)
                     rawDownAtMs = event.eventTime
                     rawLastX = event.x
+                    rawDownX = event.x
+                    rawStepsEmitted = 0
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -288,21 +297,22 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     "event=raw-touch action=pointer-down pointers=${event.pointerCount}")
                 if (event.pointerCount == 2) {
                     twoFingerAnchorX = centroidX(event)
+                    twoFingerSlide.enter(centroidX(event))
                     touchSlide.exit()
                 } else if (event.pointerCount > 2) {
                     twoFingerAnchorX = null
+                    twoFingerSlide.exit()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                val anchor = twoFingerAnchorX
-                if (anchor != null && event.pointerCount == 2) {
-                    // 双指原始触摸兜底保留：质心横移满一步选一个。
-                    val cx = centroidX(event)
-                    val dx = cx - anchor
-                    if (abs(dx) >= stepPx) {
-                        slideStep(if (dx < 0) 1 else -1, "two-finger")
-                        twoFingerAnchorX = cx
+                if (twoFingerAnchorX != null && event.pointerCount == 2) {
+                    // 双指质心横移满一步选一个；快速滑动 move 被合并时先走历史点，
+                    // 不丢中间步数。右滑下一个（+1）、左滑上一个（-1）。
+                    for (h in 0 until event.historySize) {
+                        val hx = (event.getHistoricalX(0, h) + event.getHistoricalX(1, h)) / 2f
+                        for (dir in twoFingerSlide.move(hx)) slideStep(dir, "two-finger")
                     }
+                    for (dir in twoFingerSlide.move(centroidX(event))) slideStep(dir, "two-finger")
                     return true
                 }
                 if (event.pointerCount == 1 && touchSlide.active) {
@@ -313,7 +323,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     val jump = kotlin.math.abs(event.x - rawLastX)
                     rawLastX = event.x
                     if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jump, stepPx)) {
-                        for (dir in touchSlide.move(event.x)) slideStep(dir, "raw-single")
+                        for (dir in touchSlide.move(event.x)) { rawStepsEmitted++; slideStep(dir, "raw-single") }
                     } else {
                         touchSlide.enter(event.x)
                         if (jump > stepPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
@@ -325,9 +335,23 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=raw-touch action=up pointers=${event.pointerCount}")
                 if (twoFingerAnchorX != null || event.pointerCount >= 2) {
+                    // 快速双指滑抬起补判定：手指先后抬起、move 稀疏时，用抬起时
+                    // 两指质心把没走完的步数补上（只在第一根手指抬起时补一次）。
+                    if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.pointerCount == 2) {
+                        for (dir in twoFingerSlide.finish(centroidX(event))) slideStep(dir, "two-finger-up")
+                    }
                     lastTwoFingerEndAt = System.currentTimeMillis()
-                    if (event.actionMasked != MotionEvent.ACTION_POINTER_UP) twoFingerAnchorX = null
+                    if (event.actionMasked != MotionEvent.ACTION_POINTER_UP) {
+                        twoFingerAnchorX = null
+                        twoFingerSlide.exit()
+                    }
                     return true
+                }
+                // 快速单指滑抬起补判定：全程没步进但起止横移满一步，补一步。
+                // 合成点击起止同点、横移近零，不会误补；60ms 防跳变只挡 move 步进。
+                if (event.actionMasked == MotionEvent.ACTION_UP && rawStepsEmitted == 0 &&
+                    abs(event.x - rawDownX) >= stepPx) {
+                    slideStep(if (event.x > rawDownX) 1 else -1, "raw-single-up")
                 }
                 touchSlide.exit()
             }

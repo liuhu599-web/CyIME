@@ -1385,7 +1385,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指左右滑选字，单指双击上屏" else "半屏")
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，单指双击上屏" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1895,40 +1895,61 @@ fun KeyboardView(
 
             val cs = candidateState.value
             // 全屏手势层：候选优先，没有候选时选联想；选中朗读组词解释，双击上屏。
+            // 默认选中第一个（fullscreenIndex=0，打拼音听到的第一个）；右滑下一个、
+            // 左滑上一个。候选走展开全量列表（跨批，服务层最多读 500 个），
+            // 本批滑完自动接着下一批，左滑跨批回上一批；全量没读完前先用第一批。
+            if (fullscreenMode && cs.candidates.isNotEmpty() && !cs.expandedCandidatesLoaded) {
+                androidx.compose.runtime.LaunchedEffect(cs.engineRevision, cs.inputText) {
+                    callbacks.onExtendCandidateStrip?.invoke()
+                }
+            }
             run {
                 val fsFromCandidates = cs.candidates.isNotEmpty()
-                val fsList = if (fsFromCandidates) cs.candidates else cs.associationCandidates
+                val fsExpanded = if (fsFromCandidates && cs.expandedCandidatesLoaded)
+                    cs.expandedCandidates.withIndex().filter { !it.value.expandedOnly }
+                        .map { Triple(it.index, it.value.text, it.value.comment as String?) }
+                else emptyList()
+                val fsUseExpanded = fsExpanded.isNotEmpty()
+                val fsEntries: List<Triple<Int, String, String?>> = when {
+                    fsUseExpanded -> fsExpanded
+                    fsFromCandidates -> cs.candidates.mapIndexed { i, t ->
+                        Triple(i, t, cs.candidateComments.getOrNull(i)) }
+                    else -> cs.associationCandidates.mapIndexed { i, t -> Triple(i, t, null) }
+                }
+                val fsList = fsEntries.map { it.second }
                 val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
-                val fsExplain = if (fsText.isEmpty()) "" else CharExplain.explain(
-                    quickContext, fsText,
-                    reading = if (fsFromCandidates) cs.candidateComments.getOrNull(fsIndex) else null,
-                    input = cs.inputText)
                 FullscreenCandidateOverlay(
                     enabled = fullscreenMode,
                     title = fsText,
-                    subtitle = if (fsList.isEmpty()) "打拼音后双指滑选字"
-                        else "第${fsIndex + 1}个，共${fsList.size}个",
+                    subtitle = when {
+                        fsList.isEmpty() -> "打拼音后双指右滑选字"
+                        fsUseExpanded -> "第${fsIndex + 1}个，共${fsList.size}个"
+                        fsFromCandidates && cs.hasNextPage ->
+                            "第${fsIndex + 1}个，本批共${fsList.size}个，后面还有"
+                        else -> "第${fsIndex + 1}个，共${fsList.size}个"
+                    },
                     onMove = { delta ->
                         if (fsList.isNotEmpty()) {
                             val next = (fsIndex + delta).coerceIn(0, fsList.size - 1)
                             fullscreenIndex = next
                             val text = fsList[next]
+                            val explain = CharExplain.explain(quickContext, text,
+                                reading = fsEntries[next].third, input = cs.inputText)
                             quickView.announceForAccessibility(
                                 if (next == fsIndex && delta != 0)
-                                    (if (delta > 0) "已经是最后一个，" else "已经是第一个，") +
-                                        CharExplain.explain(quickContext, text,
-                                            reading = if (fsFromCandidates) cs.candidateComments.getOrNull(next) else null,
-                                            input = cs.inputText)
-                                else CharExplain.explain(quickContext, text,
-                                    reading = if (fsFromCandidates) cs.candidateComments.getOrNull(next) else null,
-                                    input = cs.inputText))
+                                    (if (delta > 0) "已经是最后一个，" else "已经是第一个，") + explain
+                                else explain)
                         }
                     },
                     onCommit = {
                         if (fsText.isNotEmpty()) {
-                            if (fsFromCandidates) callbacks.onCandidateSelect(fsIndex)
-                            else callbacks.onAssociationSelect?.invoke(fsIndex)
+                            when {
+                                fsUseExpanded -> callbacks.onGlobalCandidateSelect
+                                    ?.invoke(fsEntries[fsIndex].first)
+                                fsFromCandidates -> callbacks.onCandidateSelect(fsIndex)
+                                else -> callbacks.onAssociationSelect?.invoke(fsIndex)
+                            }
                             fullscreenIndex = 0
                         }
                     },

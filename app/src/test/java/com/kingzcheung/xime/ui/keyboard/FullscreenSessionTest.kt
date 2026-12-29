@@ -23,17 +23,28 @@ class FullscreenSessionTest {
     }
 
     @Test fun singleFingerSlideStepsEvery40dpAndKeepsRemainder() {
-        // 左滑下一个、右滑上一个；未满一步不选，余量保留连滑连续选。
+        // 右滑下一个（+1）、左滑上一个（-1）；未满一步不选，余量保留连滑连续选。
         val t = FullscreenSlideTracker(stepPx = 40f)
         t.enter(200f)
-        assertEquals(emptyList<Int>(), t.move(180f))
-        assertEquals(listOf(1), t.move(150f))          // 左移 50，余 10
-        assertEquals(emptyList<Int>(), t.move(125f))   // 再左移 25，累计余量 35
-        assertEquals(listOf(1), t.move(115f))          // 满 40 再下一步
-        assertEquals(listOf(-1), t.move(160f))         // 右滑回上一个
-        assertEquals(listOf(1, 1), t.move(70f))        // 一次跨两步连选两个
+        assertEquals(emptyList<Int>(), t.move(220f))
+        assertEquals(listOf(1), t.move(250f))          // 右移 50，余 10
+        assertEquals(emptyList<Int>(), t.move(275f))   // 再右移 25，累计余量 35
+        assertEquals(listOf(1), t.move(285f))          // 满 40 再下一步
+        assertEquals(listOf(-1), t.move(240f))         // 左滑回上一个
+        assertEquals(listOf(1, 1), t.move(330f))       // 一次跨两步连选两个
         t.exit()
         assertEquals(emptyList<Int>(), t.move(0f))     // 抬手后移动不选，重新记锚点
+    }
+
+    @Test fun fastSwipeFinishOnLiftCompletesSteps() {
+        // 快速滑动 move 稀疏：抬起坐标补判定，右滑补下一个、左滑补上一个。
+        val t = FullscreenSlideTracker(stepPx = 40f)
+        t.enter(100f)
+        assertEquals(listOf(1), t.finish(150f))
+        val u = FullscreenSlideTracker(stepPx = 40f)
+        u.enter(200f)
+        assertEquals(listOf(-1), u.finish(150f))
+        assertEquals(emptyList<Int>(), u.finish(145f)) // 未满一步不补
     }
 
     @Test fun rawSlideIgnoresSynthesizedJumpButAllowsRealDrag() {
