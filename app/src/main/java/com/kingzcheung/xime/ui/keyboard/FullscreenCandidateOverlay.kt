@@ -22,6 +22,17 @@ import androidx.compose.ui.platform.LocalView
 import kotlin.math.abs
 
 /**
+ * 全屏会话状态：键盘打开按设置常驻值初始化，工具栏切换只改本次会话，
+ * 收起重开（新会话）恢复设置值，常驻值本身不被工具栏改动。
+ */
+internal class FullscreenSession(private val settingDefault: Boolean) {
+    var current: Boolean = settingDefault
+        private set
+    fun toggle(): Boolean { current = !current; return current }
+    fun reopen(): Boolean { current = settingDefault; return current }
+}
+
+/**
  * 全屏选字测试版（照天坦结构）：键盘上方盖一层透明手势窗口收触摸，
  * 双指左右滑选上/下一个候选，单指双击上屏选中候选。
  * 天坦是整屏高窗口再把键盘区触摸转发回键盘；这里只盖键盘上方区域，

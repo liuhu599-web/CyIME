@@ -243,6 +243,16 @@ internal fun InputExperienceSettings(
                     modifier = Modifier.weight(1f))
                 Switch(checked = settings.screenReaderTyping, onCheckedChange = null)
             }
+            Row(Modifier.settingsSearchAnchor("默认全屏选字", bleed = 16.dp, bleedVertical = 6.dp)
+                .fillMaxWidth()
+                .toggleable(value = settings.fullscreenDefault, role = Role.Switch) {
+                    settings = settings.copy(fullscreenDefault = it)
+                    settings.save(context)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                Text("默认全屏选字", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f))
+                Switch(checked = settings.fullscreenDefault, onCheckedChange = null)
+            }
             SrTierButtons("空格长按语音时长", "",
                 listOf(Triple(500, "快速", "0.5 秒"), Triple(1000, "中速", "1 秒"), Triple(1500, "慢速", "1.5 秒")),
                 settings.spaceVoiceHoldMs) {

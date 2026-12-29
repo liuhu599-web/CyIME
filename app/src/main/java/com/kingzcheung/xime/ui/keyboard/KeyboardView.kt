@@ -1282,7 +1282,7 @@ fun KeyboardView(
         val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
         // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
-        var fullscreenMode by remember { mutableStateOf(false) }
+        var fullscreenMode by remember(state.inputSessionId) { mutableStateOf(inputPreferences.fullscreenDefault) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
@@ -1497,6 +1497,7 @@ fun KeyboardView(
                 in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences, chineseGlideMenu, nineGlideMenu)
                 ToolbarButton.FULL_SHAPE -> widthSwitch?.let { it.states.getOrNull(it.currentIndex) == "全角" } == true
                 ToolbarButton.TRADITIONAL -> inputPreferences.traditionalOutput
+                ToolbarButton.FULLSCREEN -> fullscreenMode
                 else -> false
             }) {
                 toolbarFeedback()
