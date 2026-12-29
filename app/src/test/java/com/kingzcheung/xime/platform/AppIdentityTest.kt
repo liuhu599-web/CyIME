@@ -18,7 +18,7 @@ class AppIdentityTest {
         assertEquals("离线输入法验证码通知读取", AppIdentity.NOTIFICATION_LISTENER_LABEL)
         assertEquals("1.42.0", BuildConfig.VERSION_NAME)
         assertEquals(20261650, BuildConfig.VERSION_CODE)
-        assertEquals(41, BuildConfig.SR_EDITION)
+        assertEquals(42, BuildConfig.SR_EDITION)
         assertEquals("1.16.13", BuildConfig.UPSTREAM_VERSION)
     }
 
