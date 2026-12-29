@@ -44,7 +44,7 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 
 /**
  * 词库页「语音自学习」标签（第三十二版从「按键与手势」搬来）：状态行（热词/纠错对/候选记录条数）、
- * 隔离旧记录提示（有才显示）、四字规则常驻；打字候选学习单独成组（选词记忆只管打字排位）；
+ * 隔离旧记录提示（有才显示）、三字规则常驻；打字候选学习单独成组（选词记忆只管打字排位）；
  * 语音组替换开关与导出/导入/编辑/新建/删除整宽大按钮，删除沉底。空词库只留导入与新建。
  * 导出文件名与文件头不变（[AppIdentity.SELF_LEARN_FILE_NAME] / [AppIdentity.SELF_LEARN_HEADER]）。
  */
@@ -55,7 +55,7 @@ internal fun SelfLearnLexiconContent() {
     var hotwordCount by remember { mutableIntStateOf(VoiceSelfLearn.corrections(context).size) }
     var pairCount by remember { mutableIntStateOf(VoiceSelfLearn.pairs(context).size) }
     var candidateCount by remember { mutableIntStateOf(CandidateLearning.counts(context).size) }
-    // 第三十版四字门槛：存量不足四字的对与词隔离（不应用、不作热词、不导出），
+    // 第三十版三字门槛：存量不足三字的对与词隔离（不应用、不作热词、不导出），
     // 数量单独记，有隔离项才提示并可一键删除；总条数含隔离项，免得只剩隔离项时没删除入口。
     var isolatedCount by remember { mutableIntStateOf(VoiceSelfLearn.isolatedCount(context)) }
     val totalCount = hotwordCount + pairCount + candidateCount + isolatedCount
@@ -101,7 +101,7 @@ internal fun SelfLearnLexiconContent() {
                 words.size to importable
             }.onSuccess { (count, importable) ->
                 announce(if (!importable)
-                    "导入文件里没有符合四字以上规则的词条，旧词库未改动"
+                    "导入文件里没有符合三字以上规则的词条，旧词库未改动"
                 else "自学习词库已导入 $count 个词" +
                     if (replaceOnImport) "，已替换旧词库" else "，已合并到旧词库")
                 refreshCounts()
@@ -121,8 +121,8 @@ internal fun SelfLearnLexiconContent() {
                 Text("热词 $hotwordCount 个 · 纠错对 $pairCount 对 · 候选记录 $candidateCount 条",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.testTag("self-learn-status"))
-                // 四字规则常驻：不用等导入失败才知道为什么没学上。
-                Text("语音改错学到的词都在这里。只学四个字以上的完整词和纠错对，不足四字的不学、" +
+                // 三字规则常驻：不用等导入失败才知道为什么没学上。
+                Text("语音改错学到的词都在这里。只学三个字以上的完整词和纠错对，不足三字的不学、" +
                     "不用于语音纠错和热词；扩张拼出的碎片只作纠错对，不作热词。" +
                     "第38版起自学习词库随「备份与恢复」的完整备份一起导出，不再单独导文件；旧的自学习 txt 仍可在这里导入。",
                     style = MaterialTheme.typography.bodySmall,
@@ -135,7 +135,7 @@ internal fun SelfLearnLexiconContent() {
         }
         if (isolatedCount > 0) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("有 $isolatedCount 条旧记录不符合四字以上自学习规则，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
+                Text("有 $isolatedCount 条旧记录不符合三字以上自学习规则，已隔离：不再用于语音纠错和热词，也不会导出。可以一键删除。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = {
@@ -178,7 +178,7 @@ internal fun SelfLearnLexiconContent() {
                     .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (totalCount == 0) {
                         // 空词库只留导入与新建：没可导出/编辑/删除的对象，不放假入口。
-                        Text("词库还是空的。语音上屏后删掉错字、选上四个字以上的正确词，就会自动学习；也可以导入别人导出的词库。",
+                        Text("词库还是空的。语音上屏后删掉错字、选上三个字以上的正确词，就会自动学习；也可以导入别人导出的词库。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },

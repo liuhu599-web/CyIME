@@ -195,7 +195,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabPhrases), "自定义短语 短语 快捷短语 常用语 编码", anchor = null),
         SettingsSearchEntry("语音自学习", "$dictionary › 语音自学习",
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
-            "语音自学习 自学习 自学习词库 热词 纠错对 错词正词 四字 隔离", anchor = "自学习词库导出导入"),
+            "语音自学习 自学习 自学习词库 热词 纠错对 错词正词 三字 隔离", anchor = "自学习词库导出导入"),
         SettingsSearchEntry("自学习词库", "$dictionary › 语音自学习",
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
             "自学习词库 导出自学习词库 导入自学习词库 导出词库 导入词库 语音学习 错词正词 候选次数 单字", anchor = "自学习词库导出导入"),

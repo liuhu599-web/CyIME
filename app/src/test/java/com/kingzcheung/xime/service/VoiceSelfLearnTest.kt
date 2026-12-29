@@ -18,34 +18,40 @@ class VoiceSelfLearnTest {
             VoiceSelfLearn.WINDOW_MS + 1, deletedAfterVoice = true))
     @Test fun windowIsSixtySeconds() = assertEquals(60_000L, VoiceSelfLearn.WINDOW_MS)
 
-    @Test fun fourCharThreshold() {
-        // 三字对不学、四字学；热词三字不入、四字入。
-        assertNull(VoiceSelfLearn.pairFor("天坛毒", "天坦读", "天坛毒"))
-        assertEquals("天坛毒品" to "天坦读屏",
-            VoiceSelfLearn.pairFor("天坛毒品", "天坦读屏", "我想用天坛毒品"))
-        assertFalse(VoiceSelfLearn.learnedEligible("天坦读"))
-        assertTrue(VoiceSelfLearn.learnedEligible("天坦读屏"))
-        assertFalse(VoiceSelfLearn.shouldLearn("天坦读", "天坛毒", 1000, 2000, deletedAfterVoice = true))
-        assertFalse(VoiceSelfLearn.safePair("推拉店" to "推拿店"))
-        assertTrue(VoiceSelfLearn.safePair("推拉店里" to "推拿店里"))
+    @Test fun threeCharThreshold() {
+        // 三字对学、两字不学；热词三字入、两字不入（用户定三字以上就学习）。
+        assertEquals("天坛毒" to "天坦读",
+            VoiceSelfLearn.pairFor("天坛毒", "天坦读", "天坛毒"))
+        assertNull(VoiceSelfLearn.pairFor("天坛", "天坦", "天坛"))
+        assertTrue(VoiceSelfLearn.learnedEligible("天坦读"))
+        assertFalse(VoiceSelfLearn.learnedEligible("天坦"))
+        assertTrue(VoiceSelfLearn.shouldLearn("天坦读", "天坛毒", 1000, 2000, deletedAfterVoice = true))
+        assertTrue(VoiceSelfLearn.safePair("推拉店" to "推拿店"))
+        assertFalse(VoiceSelfLearn.safePair("推拉" to "推拿"))
+        // 存量三字可应用导出，一二字仍隔离。
+        assertEquals(listOf("推拉店" to "推拿店"),
+            VoiceSelfLearn.safePairs(listOf("推拉店" to "推拿店", "问题" to "问天")))
+        assertEquals(listOf("问天"), VoiceSelfLearn.isolatedWordsOf(listOf("问天", "天坦读")))
     }
 
     @Test fun expandRightFirstWithContext() {
         // 用户例子：「日志打给你」删「打」选「发」，优先向右扩张再向左补，
         // 学「日志打给你→日志发给你」，不是单字「打→发」全局替换。
-        assertEquals("日志打给你" to "日志发给你",
+        // 三字门槛：优先向右扩到三字即可，不再整段五字。
+        assertEquals("打给你" to "发给你",
             VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给你", "日志打给你"))
-        // 右边只有一字时向左补足四字。
-        assertEquals("日志打给" to "日志发给",
+        assertEquals("日志打" to "日志发",
             VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给", "日志打给你"))
-        // 两字错词优先向右扩，不带左边。
-        assertEquals("推拉店里" to "推拿店里",
+        // 两字错词优先向右扩一字到三字。
+        assertEquals("推拉店" to "推拿店",
             VoiceSelfLearn.expandedPairFor("推拉", "推拿", "我想去", "店里", "我想去推拉店里"))
     }
 
     @Test fun expandFailsWhenContextTooShortOrFunctionOnly() {
-        // 扩不到四字不学。
-        assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "志", "给", "志打给"))
+        // 扩不到三字不学；左右各一字能扩到三字就学。
+        assertEquals("志打给" to "志发给",
+            VoiceSelfLearn.expandedPairFor("打", "发", "志", "给", "志打给"))
+        assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "志", "", "志打"))
         assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "", "", "打"))
         // 锚点全是功能字不拼碎片：「的打→的发」式不学。
         assertNull(VoiceSelfLearn.expandedPairFor("打", "发", "的", "了是", "的打了是"))
@@ -87,25 +93,28 @@ class VoiceSelfLearnTest {
         // 不应用、不导出、不导入；有效四字对照常。
         val legacy = listOf("问题" to "问天", "的打" to "的发", "里草啊" to "里长按",
             "日志打给你" to "日志发给你")
-        assertEquals(listOf("日志打给你" to "日志发给你"), VoiceSelfLearn.safePairs(legacy))
-        assertEquals(legacy.dropLast(1), VoiceSelfLearn.isolatedPairsOf(legacy))
+        assertEquals(listOf("里草啊" to "里长按", "日志打给你" to "日志发给你"),
+            VoiceSelfLearn.safePairs(legacy))
+        assertEquals(legacy.take(2), VoiceSelfLearn.isolatedPairsOf(legacy))
         val corrections = VoiceSelfLearn.correctionsFor(legacy)
         assertEquals("问题", corrections.apply("问题"))
         assertEquals("日志发给你", corrections.apply("日志打给你"))
         val exported = VoiceSelfLearn.exportText(listOf("问天", "天坦读屏"), legacy)
-        assertEquals(listOf("日志打给你" to "日志发给你"), VoiceSelfLearn.parseImportPairs(exported))
-        assertEquals(listOf("天坦读屏", "日志发给你"), VoiceSelfLearn.parseImport(exported))
+        assertEquals(listOf("里草啊" to "里长按", "日志打给你" to "日志发给你"),
+            VoiceSelfLearn.parseImportPairs(exported))
+        assertEquals(listOf("天坦读屏", "里长按", "日志发给你"), VoiceSelfLearn.parseImport(exported))
         assertEquals(emptyList<Pair<String, String>>(),
             VoiceSelfLearn.parseImportPairs("问题→问天\n的打→的发\n"))
         assertEquals(listOf("问天"), VoiceSelfLearn.isolatedWordsOf(listOf("问天", "天坦读屏")))
     }
 
-    @Test fun hotwordUnderFourCharsNotLearnedOrImported() {
-        assertEquals(listOf("天坦读屏"),
+    @Test fun hotwordUnderThreeCharsNotLearnedOrImported() {
+        assertEquals(listOf("天坦读", "天坦读屏"),
             VoiceSelfLearn.parseImport("推拿\n天坦读\n天坦读屏\n拿\nabc\n"))
-        // 对的正词不足四字整对不学（错词够四字也不行）。
+        // 对的正词不足三字整对不学；三字正词可学。
         assertFalse(VoiceSelfLearn.safePair("天坛毒品" to "天坦"))
-        assertNull(VoiceSelfLearn.pairFor("天坛毒品", "天坦读", "天坛毒品"))
+        assertEquals("天坛毒品" to "天坦读",
+            VoiceSelfLearn.pairFor("天坛毒品", "天坦读", "天坛毒品"))
     }
 
     @Test fun exportImportRoundTrip() {
@@ -148,12 +157,11 @@ class VoiceSelfLearnTest {
             VoiceSelfLearn.pairFor("天坛毒品真的", "天坦读屏真的好", "天坛毒品真的好"))
         assertEquals("天坛毒品真的好" to "天坦读屏真的很好",
             VoiceSelfLearn.pairFor("天坛毒品真的好", "天坦读屏真的很好", "天坛毒品真的好"))
-        assertEquals("去推拉店" to "去推拿店里",
+        // 三字门槛：删3选4、删3选7两边都够三字，直接成对不扩张。
+        assertEquals("推拉店" to "推拿店里",
             VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "我想去", "", "我想去推拉店"))
-        assertEquals("天坛毒品" to "天坦读屏真的好品",
+        assertEquals("天坛毒" to "天坦读屏真的好",
             VoiceSelfLearn.expandedPairFor("天坛毒", "天坦读屏真的好", "我想", "品啊", "我想天坛毒品啊"))
-        // 不等长但有一边扩不到四字仍不学。
-        assertNull(VoiceSelfLearn.expandedPairFor("推拉店", "推拿店里", "", "", "推拉店"))
     }
 
     @Test fun learnCursorCaptureAndCompositionCorrection() {

@@ -320,9 +320,9 @@ internal object VoiceWords {
         val key = (listOf(userFile, correctionsFile, countsFile, switchFile, lm) + cellFiles)
             .joinToString("|") { "${it.name}:${it.isFile}:${it.length()}:${it.lastModified()}" }
         cached?.let { if (it.first == key) return@runCatching it.second }
-        // 第三十版四字门槛：自学习存量短词隔离，不作热词（用户自己的词与细胞词库不受影响）。
+        // 第三十版三字门槛：自学习存量短词隔离，不作热词（用户自己的词与细胞词库不受影响）。
         val corrections = if (correctionsFile.isFile)
-            correctionsFile.readLines(Charsets.UTF_8).filter { it.trim().length >= 4 } else emptyList()
+            correctionsFile.readLines(Charsets.UTF_8).filter { it.trim().length >= 3 } else emptyList()
         val userLines = if (userFile.isFile) userFile.readLines(Charsets.UTF_8) else emptyList()
         val user = userLines.map { it.substringBefore('\t') }
         // 细胞词库各自按权重排好后轮流取，一本大词库（如方舟 5000 多条）不会把别的挤掉。
