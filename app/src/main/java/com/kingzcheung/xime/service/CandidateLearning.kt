@@ -212,7 +212,10 @@ internal object CandidateLearning {
         if (c.isEmpty()) return null
         val matching = counts.entries
             .filter { (key, n) -> n >= 2 && key.second !in exclude &&
-                codeMatches(key.first, key.second, c) }
+                codeMatches(key.first, key.second, c) &&
+                // 完整单音节只许单字精确常选置顶：在 zi 下选过的「自己」是前缀选词，
+                // 不许顶到 zi 的精确候选「字」前面（ha 的「行」同理）。
+                !(c in COMPLETE_SYLLABLES && key.second.length > 1) }
         // 简拼门槛：同编码第二名次数作参照，够格（3 次或领先 2 次）才注入第一。
         return matching
             .filter { (key, n) ->
@@ -295,6 +298,8 @@ internal object CandidateLearning {
         if (scores.all { it == 0 }) return words.indices.toList()
         // 简拼门槛（第33版）：简拼 2 次且没领先第二名 2 次的只提前、不强制第一。
         fun eligible(index: Int): Boolean {
+            if (code.lowercase().filter { it in 'a'..'z' } in COMPLETE_SYLLABLES &&
+                words[index].length > 1) return false
             val second = words.indices.filter { it != index }.maxOfOrNull { scores[it] } ?: 0
             return canForceTop(scores[index], code.lowercase().filter { it in 'a'..'z' }, words[index], second)
         }

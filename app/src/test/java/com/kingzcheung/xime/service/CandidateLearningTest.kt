@@ -82,4 +82,14 @@ class CandidateLearningTest {
         assertEquals(listOf(1, 0),
             CandidateLearning.reorderIndices(counts, "ha", listOf("蛤", "哈")))
     }
+
+    @Test fun completeSyllableZiExactBeatsLearnedMultiChar() {
+        // 用户例子：打 zi 第一应是「字」，在 zi 下常选的「自己」不许顶第一。
+        val counts = mapOf(("zi" to "自己") to 9, ("zj" to "自己") to 9, ("ziji" to "自己") to 9)
+        assertEquals(null, CandidateLearning.topLearned(counts, "zi", setOf("字", "自")))
+        assertEquals(listOf(0, 1, 2),
+            CandidateLearning.reorderIndices(counts, "zi", listOf("字", "自", "自己")))
+        // 简拼 zj 下「自己」仍可第一。
+        assertEquals("自己", CandidateLearning.topLearned(counts, "zj", setOf("字")))
+    }
 }
