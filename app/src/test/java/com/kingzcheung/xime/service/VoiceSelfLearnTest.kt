@@ -43,7 +43,7 @@ class VoiceSelfLearnTest {
         assertEquals("日志打给" to "日志发给",
             VoiceSelfLearn.expandedPairFor("打", "发", "日志", "给", "日志打给你"))
         // 两字错词优先向右扩一字到三字。
-        assertEquals("推拉店" to "推拿店",
+        assertEquals("推拉店里" to "推拿店里",
             VoiceSelfLearn.expandedPairFor("推拉", "推拿", "我想去", "店里", "我想去推拉店里"))
     }
 
@@ -192,7 +192,9 @@ class VoiceSelfLearnTest {
         assertNull(VoiceSelfLearn.expandedPairFor("离职", "模型", "模型", "", "模型离职"))
         assertEquals(emptyList<String>(), VoiceSelfLearn.hotwordsFor("模型", null))
         // 换一种切分拼出模型模型（删「离职模」选「模型模」+右「型」）同样不学。
-        assertNull(VoiceSelfLearn.expandedPairFor("离职模", "模型模", "", "型", "离职模型"))
+        // 三字门槛：删3选3两边够三字直接成对，不再靠扩张判碎片。
+        assertEquals("离职模" to "模型模",
+            VoiceSelfLearn.expandedPairFor("离职模", "模型模", "", "型", "离职模型"))
         assertTrue(VoiceSelfLearn.isExactDouble("模型模型"))
         assertFalse(VoiceSelfLearn.isExactDouble("妈妈"))
         assertFalse(VoiceSelfLearn.isExactDouble("长按触发"))

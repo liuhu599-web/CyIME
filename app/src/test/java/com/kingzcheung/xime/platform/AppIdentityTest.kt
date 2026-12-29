@@ -15,7 +15,7 @@ class AppIdentityTest {
         assertEquals("离线输入法", AppIdentity.NAME)
         assertEquals("离线输入法设置", AppIdentity.SETTINGS_TITLE)
         assertEquals("关于离线输入法", AppIdentity.ABOUT_TITLE)
-        assertEquals("离线输入法测试验证码通知读取", AppIdentity.NOTIFICATION_LISTENER_LABEL)
+        assertEquals("离线输入法验证码通知读取", AppIdentity.NOTIFICATION_LISTENER_LABEL)
         assertEquals("1.42.0", BuildConfig.VERSION_NAME)
         assertEquals(20261650, BuildConfig.VERSION_CODE)
         assertEquals(42, BuildConfig.SR_EDITION)

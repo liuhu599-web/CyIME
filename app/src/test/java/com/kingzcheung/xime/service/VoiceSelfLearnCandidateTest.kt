@@ -75,11 +75,11 @@ class VoiceSelfLearnCandidateTest {
         deleteTail("我想去推拉店", "推拉店", atMs = 2_000)
         val learned = VoiceSelfLearn.learnFromCandidate(
             context, "推拿店里", "pkg|1|1", cursorBefore = 3, nowMs = 3_000)
-        assertEquals("去推拿店里", learned)
+        assertEquals("推拿店里", learned)
         assertTrue("推拿店里" in VoiceSelfLearn.corrections(context))
         // 第32版：扩张拼出的「去推拿店里」只作纠错对正边，不作热词。
         assertFalse("去推拿店里" in VoiceSelfLearn.corrections(context))
-        assertEquals(listOf("去推拉店" to "去推拿店里"), VoiceSelfLearn.pairs(context))
+        assertEquals(listOf("推拉店" to "推拿店里"), VoiceSelfLearn.pairs(context))
     }
 
     @Test fun segmentedPickOvershootingDeletionStillLearns() {
@@ -109,9 +109,9 @@ class VoiceSelfLearnCandidateTest {
         VoiceSelfLearn.noteDeletion("探", "", "输入法", "pkg|1|1", cursorBefore = 1, nowMs = 2_000)
         val learned = VoiceSelfLearn.learnFromCandidate(
             context, "坦", "pkg|1|1", cursorBefore = 0, nowMs = 3_000)
-        assertEquals("坦输入法", learned)
-        assertEquals(listOf("探输入法" to "坦输入法"), VoiceSelfLearn.pairs(context))
-        assertFalse("坦输入法" in VoiceSelfLearn.corrections(context))
+        assertEquals("坦输入", learned)
+        assertEquals(listOf("探输入" to "坦输入"), VoiceSelfLearn.pairs(context))
+        assertFalse("坦输入" in VoiceSelfLearn.corrections(context))
         assertTrue(VoiceSelfLearn.corrections(context).isEmpty())
     }
 
