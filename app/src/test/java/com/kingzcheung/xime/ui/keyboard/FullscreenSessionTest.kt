@@ -62,6 +62,14 @@ class FullscreenSessionTest {
         assertFalse(fullscreenTwoFingerTap(durationMs = 900, displacementPx = 10f, stepPx = 40f, stepsEmitted = 0))
     }
 
+    @Test fun singleSwipeLeftHidesAndDownExits() {
+        assertEquals(-2, fullscreenSingleSwipe(dxPx = -100f, dyPx = 20f, thresholdPx = 80f))
+        assertEquals(-3, fullscreenSingleSwipe(dxPx = 20f, dyPx = 100f, thresholdPx = 80f))
+        assertEquals(0, fullscreenSingleSwipe(dxPx = -50f, dyPx = 0f, thresholdPx = 80f))
+        assertEquals(0, fullscreenSingleSwipe(dxPx = -100f, dyPx = 90f, thresholdPx = 80f))
+        assertEquals(0, fullscreenSingleSwipe(dxPx = 100f, dyPx = 0f, thresholdPx = 80f))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))

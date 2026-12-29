@@ -81,6 +81,13 @@ internal const val FULLSCREEN_COMMIT_DEDUPE_MS = 350L
 internal fun fullscreenTwoFingerTap(durationMs: Long, displacementPx: Float, stepPx: Float, stepsEmitted: Int): Boolean =
     durationMs in 0..400 && displacementPx < stepPx && stepsEmitted == 0
 
+/** 单指大滑判定：左滑满 80dp 且横向为主收起键盘（-2），下滑满 80dp 且纵向为主回半屏（-3）。 */
+internal fun fullscreenSingleSwipe(dxPx: Float, dyPx: Float, thresholdPx: Float): Int = when {
+    dxPx <= -thresholdPx && abs(dxPx) > abs(dyPx) * 1.5f -> -2
+    dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f -> -3
+    else -> 0
+}
+
 internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommitAtMs: Long): Boolean =
     nowMs - lastSlideAtMs > FULLSCREEN_SLIDE_CLICK_GUARD_MS &&
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
@@ -101,12 +108,16 @@ fun FullscreenCandidateOverlay(
     onMove: (Int) -> Unit,
     onCommit: () -> Unit,
     onTwoFingerTap: () -> Unit = {},
+    onSwipeLeftHide: () -> Unit = {},
+    onSwipeDownExit: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val root = LocalView.current
     val move by rememberUpdatedState(onMove)
     val commit by rememberUpdatedState(onCommit)
     val twoFingerTap by rememberUpdatedState(onTwoFingerTap)
+    val swipeLeftHide by rememberUpdatedState(onSwipeLeftHide)
+    val swipeDownExit by rememberUpdatedState(onSwipeDownExit)
     val overlay = remember { FullscreenGestureView(context) }
     SideEffect {
         overlay.title = title
@@ -114,6 +125,8 @@ fun FullscreenCandidateOverlay(
         overlay.onMove = { move(it) }
         overlay.onCommit = { commit() }
         overlay.onTwoFingerTap = { twoFingerTap() }
+        overlay.onSwipeLeftHide = { swipeLeftHide() }
+        overlay.onSwipeDownExit = { swipeDownExit() }
         overlay.invalidate()
     }
     DisposableEffect(enabled, root) {
@@ -163,6 +176,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
     var onMove: (Int) -> Unit = {}
     var onCommit: () -> Unit = {}
     var onTwoFingerTap: () -> Unit = {}
+    var onSwipeLeftHide: () -> Unit = {}
+    var onSwipeDownExit: () -> Unit = {}
 
     private val density = resources.displayMetrics.density
     private val stepPx = 40f * density
@@ -171,6 +186,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var twoFingerAnchorX: Float? = null
     private val twoFingerSlide = FullscreenSlideTracker(stepPx)
     private var rawDownX = 0f
+    private var rawDownY = 0f
+    private var singleSwipeFired = false
     private var rawStepsEmitted = 0
     private var twoFingerDownAtMs = 0L
     private var twoFingerStartX = 0f
@@ -198,7 +215,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏"
+        contentDescription = "全屏选字，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏，单指左滑收起键盘，单指下滑回半屏"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -257,8 +274,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 hoverMoves++
                 val steps = hoverSlide.move(event.x)
                 for (dir in steps) {
-                    hoverSteps++
-                    slideStep(dir, "hover")
+                    // 全屏选字以双指为准；单指只保留右滑下一个，左滑留给收起键盘。
+                    if (dir > 0) { hoverSteps++; slideStep(dir, "hover") }
                 }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
@@ -288,7 +305,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val cx = width / 2f
         canvas.drawText(title.ifEmpty { "全屏选字" }, cx, height * 0.42f, titlePaint)
         if (subtitle.isNotEmpty()) canvas.drawText(subtitle, cx, height * 0.42f + 44f * density, subPaint)
-        canvas.drawText("双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏", cx, height - 28f * density, hintPaint)
+        canvas.drawText("双指滑选字·双指点击统计·单指左滑收起·下滑半屏", cx, height - 28f * density, hintPaint)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -301,7 +318,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawDownAtMs = event.eventTime
                     rawLastX = event.x
                     rawDownX = event.x
+                    rawDownY = event.y
                     rawStepsEmitted = 0
+                    singleSwipeFired = false
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -330,7 +349,15 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     for (dir in twoFingerSlide.move(centroidX(event))) slideStep(dir, "two-finger")
                     return true
                 }
-                if (event.pointerCount == 1 && touchSlide.active) {
+                if (event.pointerCount == 1 && touchSlide.active && !singleSwipeFired) {
+                    val swipe = fullscreenSingleSwipe(event.x - rawDownX, event.y - rawDownY, 80f * density)
+                    if (swipe != 0) {
+                        singleSwipeFired = true
+                        FileLogger.diagnostic("FullscreenSelect",
+                            "event=single-swipe kind=${if (swipe == -2) "left-hide" else "down-exit"}")
+                        if (swipe == -2) onSwipeLeftHide() else onSwipeDownExit()
+                        return true
+                    }
                     // 原始单指拖动步进选字。防读屏合成点击坐标跳变误选（上版日志
                     // down 后约 10ms 即触发 slide）：按下 60ms 内的移动只校准锚点不步进；
                     // 单次 move 横跳超过 2.5 步视为合成跳变，重置锚点不步进。
@@ -338,7 +365,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     val jump = kotlin.math.abs(event.x - rawLastX)
                     rawLastX = event.x
                     if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jump, stepPx)) {
-                        for (dir in touchSlide.move(event.x)) { rawStepsEmitted++; slideStep(dir, "raw-single") }
+                        for (dir in touchSlide.move(event.x)) if (dir > 0) {
+                            rawStepsEmitted++; slideStep(dir, "raw-single")
+                        }
                     } else {
                         touchSlide.enter(event.x)
                         if (jump > stepPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
@@ -373,9 +402,14 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 }
                 // 快速单指滑抬起补判定：全程没步进但起止横移满一步，补一步。
                 // 合成点击起止同点、横移近零，不会误补；60ms 防跳变只挡 move 步进。
-                if (event.actionMasked == MotionEvent.ACTION_UP && rawStepsEmitted == 0 &&
-                    abs(event.x - rawDownX) >= stepPx) {
-                    slideStep(if (event.x > rawDownX) 1 else -1, "raw-single-up")
+                if (event.actionMasked == MotionEvent.ACTION_UP && !singleSwipeFired) {
+                    val swipe = fullscreenSingleSwipe(event.x - rawDownX, event.y - rawDownY, 80f * density)
+                    when {
+                        swipe == -2 -> onSwipeLeftHide()
+                        swipe == -3 -> onSwipeDownExit()
+                        rawStepsEmitted == 0 && event.x - rawDownX >= stepPx ->
+                            slideStep(1, "raw-single-up")
+                    }
                 }
                 touchSlide.exit()
             }

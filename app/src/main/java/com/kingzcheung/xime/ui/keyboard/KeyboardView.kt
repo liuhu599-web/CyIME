@@ -1385,7 +1385,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏" else "半屏")
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏，单指左滑收起键盘，单指下滑回半屏" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1957,6 +1957,16 @@ fun KeyboardView(
                         // 复用编辑面板统计：共X字共Y行光标在第N行第M个字。
                         callbacks.onToolbarEditingAction?.invoke("statistics")
                     },
+                    onSwipeLeftHide = {
+                        // 单指左滑收起键盘并退出全屏（手势层销毁清穿透）；
+                        // 重开按设置常驻值。回半屏用单指下滑。
+                        fullscreenMode = false
+                        callbacks.onHideKeyboard?.invoke()
+                    },
+                    onSwipeDownExit = {
+                        fullscreenMode = false
+                        quickView.announceForAccessibility("半屏")
+                    },
                 )
             }
             val strokeActive = expandedStrokeFilterShown(
@@ -2253,7 +2263,8 @@ fun KeyboardView(
                 voicePluginName = state.voicePluginName,
                 voicePreviewText = if (state.voiceSticky) state.voiceRecognizedText else "",
                 voiceAssociationAnnounceAfterMs = state.voiceAssociationAnnounceAfterMs,
-                toolbarActions = toolbarQuickActions,
+                // 全屏选字时不显示工具栏，半屏照常。
+                toolbarActions = if (fullscreenMode) emptyList() else toolbarQuickActions,
                 visuals = CandidateBarVisuals(
                     backgroundColor = Color.Transparent,
                     textColor = candidateTextColor,
