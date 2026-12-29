@@ -9,6 +9,10 @@ import java.io.File
  * 次数存本机文件，含单字，随自学习词库导出导入。语音上屏不计（防污染）。
  */
 internal object CandidateLearning {
+    /** 完整拼音音节表（复用双拼方案的音节清单）：打满音节后不再认前缀常选。 */
+    private val COMPLETE_SYLLABLES: Set<String> by lazy {
+        com.kingzcheung.xime.settings.DoublePinyinScheme.SYLLABLES.toSet()
+    }
     const val FILE = "voice/candidate_counts.txt"
     private const val MAX_ENTRIES = 2000
     @Volatile private var cache: Pair<String, Map<Pair<String, String>, Int>>? = null
@@ -195,6 +199,9 @@ internal object CandidateLearning {
         val c = code.lowercase().filter { it in 'a'..'z' }
         if (c.isEmpty()) return false
         if (keyCode == c) return true
+        // 已打完整拼音音节时精确候选优先：ha 是完整音节，hang 的「行」只是前缀匹配，
+        // 不许靠常选顶到 ha 的「哈」前面。没打完（ti 之于 tian）才认前缀。
+        if (c in COMPLETE_SYLLABLES) return false
         return word.length == 1 && c.length >= 2 && keyCode.length > c.length &&
             keyCode.startsWith(c) && c.any { it in "aeiou" }
     }

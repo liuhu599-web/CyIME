@@ -58,4 +58,28 @@ class CandidateLearningTest {
         assertEquals(2, parsed.size)
         assertEquals(Triple("t", "天", 3), parsed[0])
     }
+
+    @Test fun completeSyllableExactCandidateBeatsPrefixLearned() {
+        // 用户报：打 ha 第一候选是「行」应是「哈」。hang 的常选「行」只是前缀匹配，
+        // ha 已是完整音节，不许注入/重排顶到精确候选前面。
+        val counts = mapOf(("hang" to "行") to 9, ("h" to "行") to 9)
+        assertEquals(null, CandidateLearning.topLearned(counts, "ha", setOf("哈", "蛤")))
+        assertEquals(0, CandidateLearning.score(counts, "ha", "行"))
+        assertEquals(listOf(0, 1, 2),
+            CandidateLearning.reorderIndices(counts, "ha", listOf("哈", "蛤", "行")))
+    }
+    @Test fun initialOnlyLearnedCanStillTop() {
+        // 只打声母/简拼 h：常选常用可排第一。
+        val counts = mapOf(("hang" to "行") to 9, ("h" to "行") to 9)
+        assertEquals("行", CandidateLearning.topLearned(counts, "h", setOf("哈")))
+        assertEquals(listOf(1, 0),
+            CandidateLearning.reorderIndices(counts, "h", listOf("哈", "行")))
+    }
+    @Test fun exactLearnedStillTopsCompleteSyllable() {
+        // 常选本身精确匹配完整音节时仍第一。
+        val counts = mapOf(("ha" to "哈") to 5, ("hang" to "行") to 9)
+        assertEquals("哈", CandidateLearning.topLearned(counts, "ha", setOf("蛤")))
+        assertEquals(listOf(1, 0),
+            CandidateLearning.reorderIndices(counts, "ha", listOf("蛤", "哈")))
+    }
 }
