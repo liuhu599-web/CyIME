@@ -1394,7 +1394,7 @@ fun KeyboardView(
                             // 与单指下滑回半屏同口径：清未上屏组合并朗读，不留残留候选。
                             val hadComposition = candidateState.value.let {
                                 it.isComposing || it.inputText.isNotEmpty() ||
-                                    it.candidates.isNotEmpty() || it.associationCandidates.isNotEmpty()
+                                    it.candidates.isNotEmpty()
                             }
                             if (hadComposition) callbacks.onKeyPress("clear_composition", false)
                             quickView.announceForAccessibility(
@@ -2009,8 +2009,9 @@ fun KeyboardView(
                         // 候选与 candidateStripExtended 若留着，回半屏候选栏显示旧候选
                         // 且删除键清不掉。clear_composition 与工具栏清除同一口径，
                         // 清了要朗读反馈，不静默丢。
+                        // 只认未上屏拼音/候选；已上屏后的联想不算残留，不清更不碰编辑框文字。
                         val hadComposition = cs.isComposing || cs.inputText.isNotEmpty() ||
-                            cs.candidates.isNotEmpty() || cs.associationCandidates.isNotEmpty()
+                            cs.candidates.isNotEmpty()
                         fullscreenMode = false
                         if (hadComposition) {
                             callbacks.onKeyPress("clear_composition", false)
