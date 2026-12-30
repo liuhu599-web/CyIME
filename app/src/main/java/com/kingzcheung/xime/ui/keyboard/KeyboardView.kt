@@ -1387,9 +1387,21 @@ fun KeyboardView(
                         }
                     })
                     ToolbarButton.FULLSCREEN -> ({
+                        val turningOff = fullscreenMode
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标" else "半屏")
+                        if (turningOff) {
+                            // 与单指下滑回半屏同口径：清未上屏组合并朗读，不留残留候选。
+                            val hadComposition = candidateState.value.let {
+                                it.isComposing || it.inputText.isNotEmpty() ||
+                                    it.candidates.isNotEmpty() || it.associationCandidates.isNotEmpty()
+                            }
+                            if (hadComposition) callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility(
+                                if (hadComposition) "半屏，未上屏候选已清空" else "半屏")
+                        } else {
+                            quickView.announceForAccessibility("全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+                        }
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
