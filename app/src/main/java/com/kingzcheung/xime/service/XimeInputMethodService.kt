@@ -3688,7 +3688,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 keyboardPrefs.traditionalOutput) {
                                 HardwareKeyboardCandidateBar(
                                     inputSessionId = state.inputSessionId,
-                                    windowShownCount = state.windowShownCount,
                                     frostedGlass = glass,
                                     inputText = if (hardwareEnglish) "" else cand.inputText,
                                     preeditText = if (hardwareEnglish) "" else cand.shownPreedit(state.inputProfile),
@@ -4053,6 +4052,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     toolbarPluginButtons = state.toolbarPluginButtons,
                                     isCalculatorMode = calculatorEngine.isActive(),
                                     inputSessionId = state.inputSessionId,
+                                    windowShownCount = state.windowShownCount,
                                     isAddressField = state.isAddressField,
                                     isFloatingMode = state.isFloatingMode && !handwritingExpanded,
                                     isHandwritingMode = isHandwritingMode,
