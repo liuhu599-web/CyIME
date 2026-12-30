@@ -120,7 +120,13 @@ internal fun String?.t9CandidateLength(): Int = if (this == null) 0 else codePoi
 internal fun CandidateState.stillOffers(current: CandidateState, index: Int, expanded: RimeCandidate?): Boolean {
     if (engineRevision != current.engineRevision || inputText != current.inputText ||
         isShowingRecentClipboard != current.isShowingRecentClipboard) return false
-    if (expanded != null) return expandedCandidates.getOrNull(index) == expanded && current.expandedCandidates.getOrNull(index) == expanded
+    if (expanded != null) {
+        if (expandedCandidates.getOrNull(index) != expanded) return false
+        // 展开列表被组合刷新清掉（current 为空）但引擎修订与编码没变：选的还是同一批候选，
+        // 不能因此把已入队的选词丢掉（联想后重新打字母点候选上不了屏）。
+        return current.expandedCandidates.isEmpty() ||
+            current.expandedCandidates.getOrNull(index) == expanded
+    }
     return index in candidates.indices && candidates[index] == current.candidates.getOrNull(index) &&
         candidateComments.getOrNull(index) == current.candidateComments.getOrNull(index) &&
         candidateActions.getOrNull(index) == current.candidateActions.getOrNull(index)

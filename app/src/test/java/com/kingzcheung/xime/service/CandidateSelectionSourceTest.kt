@@ -31,4 +31,15 @@ class CandidateSelectionSourceTest {
         assertFalse(original.hasSameSelectionSource(original.copy(candidates = listOf("时", "是"))))
         assertFalse(original.hasSameSelectionSource(original.copy(expandedCandidates = listOf(RimeCandidate("时", "shi")))))
     }
+    @Test fun expandedListClearedByRefreshDoesNotDropQueuedSelection() {
+        // 联想用完再打字母：展开列表刚拉全量就点选，组合刷新把展开列表清掉，
+        // 引擎修订与编码没变时已入队的全局选词不能被丢掉。
+        val expanded = RimeCandidate("你", "ni")
+        val before = CandidateState(candidates = listOf("你", "泥"), inputText = "ni", engineRevision = 7,
+            expandedCandidates = listOf(expanded), expandedCandidatesLoaded = true)
+        val cleared = before.copy(expandedCandidates = emptyList(), expandedCandidatesLoaded = false)
+        assertTrue(before.stillOffers(cleared, 0, expanded))
+        assertFalse(before.stillOffers(cleared.copy(engineRevision = 8), 0, expanded))
+        assertFalse(before.stillOffers(cleared.copy(inputText = "nin"), 0, expanded))
+    }
 }
