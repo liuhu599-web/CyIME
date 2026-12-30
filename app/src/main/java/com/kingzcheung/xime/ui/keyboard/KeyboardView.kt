@@ -1292,6 +1292,76 @@ fun KeyboardView(
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
                 .collect { fullscreenIndex = 0 }
         }
+        // 半屏单指上滑进全屏：旧版挂候选栏 Box 的 pointerInput，读屏触摸探索下
+        // 子节点（候选/工具栏）先拿到 hover、Box 判定不触发，且滑出顶边 exit 坐标
+        // 停在 0 附近不满足 <0。改在键盘根容器 dispatchHover/Touch 只观察不消费：
+        // 候选栏区（顶部 120dp 内）起手上滑满 36dp，或从顶边滑出，即进全屏；
+        // 候选横滑摸选与工具栏零停稳照常分发不受影响。
+        val enterFullscreenBySwipe = rememberUpdatedState {
+            if (!fullscreenMode) {
+                fullscreenMode = true
+                fullscreenIndex = 0
+                callbacks.onResetExpandedCandidates?.invoke()
+                com.kingzcheung.xime.util.FileLogger.diagnostic(
+                    "FullscreenSelect", "event=half-swipe-up fire")
+                quickView.announceForAccessibility(
+                    "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+            }
+        }
+        DisposableEffect(fullscreenMode, quickView) {
+            if (fullscreenMode) return@DisposableEffect onDispose { }
+            var container: com.kingzcheung.xime.service.VoiceKeyboardContainer? = null
+            var node: android.view.ViewParent? = quickView.parent
+            while (node != null) {
+                if (node is com.kingzcheung.xime.service.VoiceKeyboardContainer) {
+                    container = node; break
+                }
+                node = node.parent
+            }
+            val density = quickContext.resources.displayMetrics.density
+            val regionPx = 120f * density
+            val thresholdPx = 36f * density
+            var startX = 0f; var startY = 0f; var tracking = false; var fired = false
+            container?.gestureObserver = { event, isHover ->
+                val action = event.actionMasked
+                val isStart = action == android.view.MotionEvent.ACTION_HOVER_ENTER ||
+                    action == android.view.MotionEvent.ACTION_DOWN
+                val isMove = action == android.view.MotionEvent.ACTION_HOVER_MOVE ||
+                    action == android.view.MotionEvent.ACTION_MOVE
+                val isExit = action == android.view.MotionEvent.ACTION_HOVER_EXIT
+                val isEnd = action == android.view.MotionEvent.ACTION_UP ||
+                    action == android.view.MotionEvent.ACTION_CANCEL
+                when {
+                    isStart -> {
+                        if (event.y <= regionPx) {
+                            startX = event.x; startY = event.y; tracking = true; fired = false
+                            com.kingzcheung.xime.util.FileLogger.diagnostic(
+                                "FullscreenSelect",
+                                "event=half-swipe-up start hover=$isHover y=${event.y.toInt()}")
+                        } else tracking = false
+                    }
+                    isMove -> if (tracking && !fired &&
+                        fullscreenSwipeUp(event.x - startX, event.y - startY, thresholdPx)) {
+                        fired = true; tracking = false
+                        enterFullscreenBySwipe.value()
+                    }
+                    isExit -> {
+                        if (tracking && !fired && fullscreenSwipeUp(
+                                event.x - startX, event.y - startY, thresholdPx,
+                                exitYPx = event.y, topEdgePx = 8f * density)) {
+                            fired = true
+                            enterFullscreenBySwipe.value()
+                        }
+                        if (tracking) com.kingzcheung.xime.util.FileLogger.diagnostic(
+                            "FullscreenSelect",
+                            "event=half-swipe-up exit dy=${(event.y - startY).toInt()} fired=$fired")
+                        tracking = false
+                    }
+                    isEnd -> tracking = false
+                }
+            }
+            onDispose { container?.gestureObserver = null }
+        }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
         // 中文全拼、双拼 26 键：菜单里的「滑行输入」开关的是「中文滑行输入」（其他中文键盘不滑行，不出现）。
@@ -1398,8 +1468,10 @@ fun KeyboardView(
                             }
                             if (hadComposition) callbacks.onKeyPress("clear_composition", false)
                             quickView.announceForAccessibility(
-                                if (hadComposition) "半屏，未上屏候选已清空" else "半屏")
+                                if (hadComposition) "已清空" else "半屏")
                         } else {
+                            // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
+                            callbacks.onResetExpandedCandidates?.invoke()
                             quickView.announceForAccessibility("全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
                         }
                     })
@@ -1907,7 +1979,8 @@ fun KeyboardView(
             val renderCandidateBar: @Composable (KeyboardPage) -> Unit = { barPage ->
             // 收起的候选栏滑到后面接上展开列表时，数据源同展开态（不打开展开页）。
             val expandedDataMode = (candidatePageExpanded || candidateStripExtended) &&
-                candidateState.value.expandedCandidatesLoaded
+                candidateState.value.expandedCandidatesLoaded &&
+                candidateState.value.candidates.isNotEmpty()
 
             val cs = candidateState.value
             // 全屏手势层：候选优先，没有候选时选联想；选中朗读组词解释，双击上屏。
@@ -1967,6 +2040,8 @@ fun KeyboardView(
                                 else -> callbacks.onAssociationSelect?.invoke(fsIndex)
                             }
                             fullscreenIndex = 0
+                            // 上屏后清旧展开列表，联想正常显示不算残留；再打拼音重新拉全量。
+                            callbacks.onResetExpandedCandidates?.invoke()
                         }
                     },
                     onTwoFingerTap = {
@@ -1979,7 +2054,20 @@ fun KeyboardView(
                         fullscreenMode = false
                         callbacks.onHideKeyboard?.invoke()
                     },
-                    onDeleteOnce = { callbacks.onKeyPress("delete", false) },
+                    onDeleteOnce = {
+                        // 双指快速左滑同删除键逻辑：有候选/未上屏拼音先清空候选，
+                        // 再左滑才删编辑框文字。
+                        val csNow = candidateState.value
+                        val hasCandidates = csNow.isComposing || csNow.inputText.isNotEmpty() ||
+                            csNow.pendingEnglishText.isNotEmpty() ||
+                            csNow.candidates.isNotEmpty() || csNow.associationCandidates.isNotEmpty()
+                        if (hasCandidates) {
+                            callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility("已清空")
+                        } else {
+                            callbacks.onKeyPress("delete", false)
+                        }
+                    },
                     onDeleteTick = {
                         // 双指左拖连删照删除键两段：开始时有未上屏拼音/候选只删这一段，
                         // 删空停下朗读已清空，不继续删编辑框；开始时没拼音照旧连删编辑框。
@@ -2015,7 +2103,7 @@ fun KeyboardView(
                         fullscreenMode = false
                         if (hadComposition) {
                             callbacks.onKeyPress("clear_composition", false)
-                            quickView.announceForAccessibility("半屏，未上屏候选已清空")
+                            quickView.announceForAccessibility("已清空")
                         } else {
                             quickView.announceForAccessibility("半屏")
                         }
@@ -2558,54 +2646,7 @@ fun KeyboardView(
             // Opening a tool must not insert a row and shrink the underlying handwriting canvas.
             // 「整行」拼音是候选栏上面多出来的一行，只给这条主候选栏（键盘已按 preeditStripDp 加高）。
             if (!state.handwritingExpanded || candidatePageExpanded) {
-                // 半屏单指上滑进全屏：入口在候选栏/工具栏这一行（工具栏全屏按钮照旧）。
-                // 只观察不消费（Initial pass），候选摸选/横滑不受影响；触摸探索下手指
-                // 摸进候选栏向上滑出（hover Exit 在顶边外）或原始触摸上滑满 36dp 都算。
-                Box(Modifier.pointerInput(fullscreenMode) {
-                    if (fullscreenMode) return@pointerInput
-                    val threshold = 36.dp.toPx()
-                    awaitPointerEventScope {
-                        var startX = 0f; var startY = 0f; var tracking = false; var fired = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: continue
-                            when (event.type) {
-                                PointerEventType.Enter, PointerEventType.Press -> {
-                                    startX = change.position.x; startY = change.position.y
-                                    tracking = true; fired = false
-                                }
-                                PointerEventType.Move -> if (tracking && !fired) {
-                                    val dx = change.position.x - startX
-                                    val dy = change.position.y - startY
-                                    if (dy <= -threshold && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f) {
-                                        fired = true
-                                        fullscreenMode = true
-                                        fullscreenIndex = 0
-                                        quickView.announceForAccessibility(
-                                            "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
-                                    }
-                                }
-                                PointerEventType.Exit -> {
-                                    if (tracking && !fired) {
-                                        val dx = change.position.x - startX
-                                        val dy = change.position.y - startY
-                                        if (change.position.y < 0f && dy <= -threshold * 0.6f &&
-                                            kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
-                                            fired = true
-                                            fullscreenMode = true
-                                            fullscreenIndex = 0
-                                            quickView.announceForAccessibility(
-                                                "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
-                                        }
-                                    }
-                                    tracking = false
-                                }
-                                PointerEventType.Release -> tracking = false
-                                else -> Unit
-                            }
-                        }
-                    }
-                }) {
+                Box {
                     CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
                 }
             }

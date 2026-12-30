@@ -80,9 +80,13 @@ class VoiceKeyboardContainer(
 
     fun clearMouseHover() { mouseOverKeyboard = false }
 
+    /** 只观察不消费的悬停/触摸回调（全屏测试版半屏上滑判定用，坐标为容器坐标）。 */
+    var gestureObserver: ((MotionEvent, Boolean) -> Unit)? = null
+
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE))
             mouseOverKeyboard = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        gestureObserver?.invoke(event, true)
         return super.dispatchHoverEvent(event)
     }
 
@@ -114,6 +118,7 @@ class VoiceKeyboardContainer(
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        ev?.let { gestureObserver?.invoke(it, false) }
         // Android may deliver old touches only after a blocked main thread resumes.
         // Consume the whole stale gesture, including its UP, rather than replaying a key.
         when (ev?.actionMasked) {

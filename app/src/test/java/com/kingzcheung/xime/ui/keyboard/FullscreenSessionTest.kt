@@ -70,6 +70,17 @@ class FullscreenSessionTest {
         assertFalse(fullscreenSingleSwipeDown(dxPx = 90f, dyPx = 100f, thresholdPx = 80f))
     }
 
+    @Test fun halfSwipeUpEntersFullscreenTopEdgeExitCounts() {
+        // 候选栏区上滑满 36dp 纵向为主进全屏；横滑摸选不误触。
+        assertTrue(fullscreenSwipeUp(dxPx = 10f, dyPx = -40f, thresholdPx = 36f))
+        assertFalse(fullscreenSwipeUp(dxPx = -60f, dyPx = -40f, thresholdPx = 36f))
+        assertFalse(fullscreenSwipeUp(dxPx = 10f, dyPx = -20f, thresholdPx = 36f))
+        // 滑出窗口顶边：exit 坐标停在顶边 0 附近（旧版要求 <0 永不触发），上移过半阈值即算。
+        assertTrue(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
+        assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -10f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
+        assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 60f, topEdgePx = 8f))
+    }
+
     @Test fun twoFingerQuickVsDragClassification() {
         // 300ms 内抬起横移满 80dp：快速右滑收键盘、快速左滑删一字。
         assertEquals(TwoFingerGesture.QUICK_RIGHT_HIDE,

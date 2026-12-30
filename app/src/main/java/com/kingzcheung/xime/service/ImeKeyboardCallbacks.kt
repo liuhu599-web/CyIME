@@ -599,6 +599,7 @@ internal fun rememberImeKeyboardCallbacks(
                     service.refreshExpandedCandidates()
                 },
                 onExtendCandidateStrip = { service.extendCandidateStrip() },
+                onResetExpandedCandidates = { service.refreshExpandedCandidates() },
                 onSingleCharFilterOn = { service.loadSingleCharacterCandidates() },
             ),
             clipboard = ClipboardCallbacks(

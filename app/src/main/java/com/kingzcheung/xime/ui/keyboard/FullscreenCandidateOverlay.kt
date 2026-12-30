@@ -87,6 +87,18 @@ internal fun fullscreenTwoFingerTap(durationMs: Long, displacementPx: Float, ste
 internal fun fullscreenSingleSwipeDown(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
+/**
+ * 半屏单指上滑进全屏判定（纯逻辑单测）：在候选栏区上滑满阈值纵向为主；
+ * 或从顶边滑出窗口（exitY 到顶边附近，旧版要求 exitY<0 真机滑出时坐标停在
+ * 顶边 0 附近永不触发）且总上移够、纵向为主。横滑摸选不误触。
+ */
+internal fun fullscreenSwipeUp(dxPx: Float, dyPx: Float, thresholdPx: Float,
+    exitYPx: Float? = null, topEdgePx: Float = 0f): Boolean {
+    if (abs(dyPx) <= abs(dxPx) * 1.5f) return false
+    if (dyPx <= -thresholdPx) return true
+    return exitYPx != null && exitYPx <= topEdgePx && dyPx <= -thresholdPx * 0.5f
+}
+
 /** 双指快速滑判定窗：300ms 内抬起且横移满 80dp 横向为主算快速滑；按住超过 300ms 算放屏拖动。 */
 internal const val TWO_FINGER_QUICK_MS = 300L
 
