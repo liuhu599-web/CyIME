@@ -39,6 +39,9 @@ internal class TatansPassthrough(private val context: Context, private val clear
     private var attemptCount = 0
     private var bindRequestedAtMs = 0L
     private var consecutiveTransactFails = 0
+    // 是否成功发过 set 穿透：断开后 remote 为 null 时 release 无从清，
+    // 靠这个标记改走绑定清残留，防半屏进设置上半屏被残留穿透盖住。
+    private var everApplied = false
     private var retryScheduled = false
     private val retryRunnable = Runnable {
         retryScheduled = false
@@ -182,6 +185,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
         }
         FileLogger.diagnostic(TAG,
             "event=tatans-passthrough set okMode=$okMode okRegion=$okRegion width=$width height=$height")
+        if (okMode && okRegion) everApplied = true
         return okMode && okRegion
     }
 
@@ -191,13 +195,18 @@ internal class TatansPassthrough(private val context: Context, private val clear
         released = true
         handler.removeCallbacks(retryRunnable)
         retryScheduled = false
-        if (!bound) return
+        if (!bound) {
+            if (everApplied) clearStale(context, "release-unbound-applied")
+            return
+        }
         if (remote == null) {
             // 还在绑定途中：onServiceConnected 里会 clearAndUnbind；同时先解绑防迟到回调漏清，
             // 但解绑后回调可能不再来，穿透区此时尚未设置（未连上没发过 set），无残留。
             runCatching { context.unbindService(connection) }
             bound = false
             FileLogger.diagnostic(TAG, "event=tatans-passthrough release-before-connect")
+            // 曾设过穿透又断开：服务端区域还在，重新绑定清一遍恢复触摸浏览。
+            if (everApplied) clearStale(context, "release-no-remote-applied")
             return
         }
         clearAndUnbind()

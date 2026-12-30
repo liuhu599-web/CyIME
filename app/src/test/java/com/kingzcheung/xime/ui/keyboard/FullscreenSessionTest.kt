@@ -127,6 +127,15 @@ class FullscreenSessionTest {
             classifySingleFinger(180, 60f, 100f, stepPx = 40f))
     }
 
+    @Test fun singleSwipeUpCommitsSelectedOnlyVerticalEnough() {
+        // 单指上滑满 80dp 纵向为主上屏所选字；横向为主/距离不够不触发，滑回抬起位移不够不触发。
+        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -100f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 100f, dyPx = -100f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -50f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = 100f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -20f, thresholdPx = 80f))
+    }
+
     @Test fun swipeDownThresholdIsHalfOverlayHeight() {
         // 下滑满上半屏一半才回半屏：1489px 高的手势层要滑 744.5px。
         assertEquals(744.5f, fullscreenSwipeDownThresholdPx(1489), 0.01f)

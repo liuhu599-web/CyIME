@@ -366,6 +366,11 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         editSelecting = false
         editPanelActive = false
         editPanelState.value = EditPanelState()
+        // 进设置前清穿透恢复触摸浏览：半屏工具栏进设置操作不了，多为上次全屏
+        // 穿透残留（断开后 release 无 remote 可清）盖住设置页上半屏。先清活跃实例，
+        // 再绑定清一遍残留，不等窗口隐藏回调（半屏时活跃实例可能已是 null）。
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("open-settings")
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearStale(service, "open-settings")
         runCatching { service.requestHideSelf(0) }
         try {
             service.startActivity(settingsActivityIntent(service, route ?: com.kingzcheung.xime.ui.settings.SettingsRoutes.Main))
@@ -628,6 +633,30 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
         if (editSecret()) return
         announceEditFeedback(spokenChar(lastCodePoint(before)))
+    }
+
+    /** 全屏单指拖光标朗读：解释光标左边的字；开头解释第一个字，结尾带结尾。 */
+    private fun announceCursorExplain(ic: InputConnection, direction: Int) {
+        val before = probeBefore(ic, 2)
+        val after = probeAfter(ic, 2)
+        if (before == null || after == null) return
+        if (before.isEmpty() && after.isEmpty()) {
+            announceEditFeedback(if (direction < 0) "开头" else "结尾")
+            return
+        }
+        if (editSecret()) {
+            if (before.isEmpty()) announceEditFeedback("开头")
+            else if (after.isEmpty()) announceEditFeedback("结尾")
+            return
+        }
+        fun explainOf(ch: String): String =
+            com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
+                .ifEmpty { spokenChar(ch) }
+        when {
+            before.isEmpty() -> announceEditFeedback("开头，${explainOf(firstCodePoint(after))}")
+            after.isEmpty() -> announceEditFeedback("${explainOf(lastCodePoint(before))}，结尾")
+            else -> announceEditFeedback(explainOf(lastCodePoint(before)))
+        }
     }
 
     private data class SelectionProbe(val length: Int?, val text: String?)
@@ -1667,6 +1696,13 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 val direction = if (action.endsWith("left")) -1 else 1
                 editorCursor.move(ic, direction, selecting = false)
                 announceCursorPosition(ic, direction)
+            }
+            // 全屏单指按住拖动移光标：挪到某字调用解释库解释该字（光标左边的字；
+            // 到开头解释第一个字），密码框只念开头/结尾不解释内容。
+            "fullscreen_cursor_left", "fullscreen_cursor_right" -> editAction { ic ->
+                val direction = if (action.endsWith("left")) -1 else 1
+                editorCursor.move(ic, direction, selecting = false)
+                announceCursorExplain(ic, direction)
             }
             "select_arrow_left", "select_arrow_right" -> editAction { ic ->
                 val direction = if (action.endsWith("left")) -1 else 1

@@ -1412,7 +1412,7 @@ fun KeyboardView(
                         } else {
                             // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
                             callbacks.onResetExpandedCandidates?.invoke()
-                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
+                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
                         }
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
@@ -2045,6 +2045,11 @@ fun KeyboardView(
                     onCursorStep = { dir ->
                         callbacks.onToolbarEditingAction?.invoke(
                             if (dir > 0) "arrow_right" else "arrow_left")
+                    },
+                    onSingleCursorStep = { dir ->
+                        // 单指按住拖动移光标：挪到某字调用解释库解释该字。
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (dir > 0) "fullscreen_cursor_right" else "fullscreen_cursor_left")
                     },
                     onSwipeDownExit = {
                         // 回半屏直接清未上屏组合（用户可接受、更稳）：全屏读进的展开

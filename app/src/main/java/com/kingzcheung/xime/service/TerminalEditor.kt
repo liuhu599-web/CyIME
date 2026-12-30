@@ -65,8 +65,8 @@ internal object TerminalEditor {
 
     /** 编辑面板与手势里的光标动作在终端里对应的按键；选择类动作终端没有选区，按普通移动处理。 */
     fun keyForEditingAction(action: String): Int? = when (action) {
-        "arrow_left", "select_arrow_left" -> KeyEvent.KEYCODE_DPAD_LEFT
-        "arrow_right", "select_arrow_right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "arrow_left", "select_arrow_left", "fullscreen_cursor_left" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "arrow_right", "select_arrow_right", "fullscreen_cursor_right" -> KeyEvent.KEYCODE_DPAD_RIGHT
         "arrow_up", "select_arrow_up" -> KeyEvent.KEYCODE_DPAD_UP
         "arrow_down", "select_arrow_down" -> KeyEvent.KEYCODE_DPAD_DOWN
         "home", "line_start", "select_line_start", "select_paragraph_start",
