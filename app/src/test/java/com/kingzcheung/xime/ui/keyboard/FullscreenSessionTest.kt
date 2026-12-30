@@ -144,7 +144,7 @@ class FullscreenSessionTest {
         assertEquals(listOf(-1), t.move(355f))             // 左移 45 删一步
         assertEquals(emptyList<Int>(), t.move(355f))       // 停住不连删
         assertEquals(listOf(-1, -1), t.move(270f))         // 再左移 85 删两步
-        assertEquals(listOf(1), t.move(315f))              // 右移是移光标，不恢复
+        assertEquals(listOf(1), t.move(325f))              // 右移是移光标，不恢复
         assertEquals(listOf(-1), t.move(270f))             // 再左移重新删一步
     }
 

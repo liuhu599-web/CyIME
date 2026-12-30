@@ -123,7 +123,7 @@ enum class TwoFingerGesture { TAP, QUICK_RIGHT_HIDE, QUICK_LEFT_DELETE, SWIPE_UP
  */
 internal fun classifyTwoFinger(durationMs: Long, dxPx: Float, dyPx: Float,
     stepPx: Float, quickThresholdPx: Float, stepsEmitted: Int = 0): TwoFingerGesture = when {
-    fullscreenTwoFingerTap(durationMs, abs(dxPx), stepPx, stepsEmitted) -> TwoFingerGesture.TAP
+    fullscreenTwoFingerTap(durationMs, maxOf(abs(dxPx), abs(dyPx)), stepPx, stepsEmitted) -> TwoFingerGesture.TAP
     dyPx <= -quickThresholdPx && abs(dyPx) > abs(dxPx) * 1.5f ->
         TwoFingerGesture.SWIPE_UP_TOOLBAR
     durationMs <= TWO_FINGER_QUICK_MS && abs(dxPx) >= quickThresholdPx &&
