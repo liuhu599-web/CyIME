@@ -105,6 +105,26 @@ internal fun editorStatisticsAnnouncement(window: EditorTextWindow?, secret: Boo
     return "$totals，已选取${selected}字，选区在$range"
 }
 
+/**
+ * 全屏双指轻点统计（用户口径）：只念共X字，再全文朗读一次，不念行数光标位置。
+ * 空框念共0字；密码框只念字符数不念全文；读不全时字数念至少并说明。
+ */
+internal fun fullscreenStatisticsAnnouncement(window: EditorTextWindow?, secret: Boolean): String {
+    if (window == null) return if (secret) "密码框，读不到编辑框内容" else "读不到编辑框内容"
+    val text = window.text
+    val total = codePointCount(text, 0, text.length)
+    if (secret) {
+        return when {
+            text.isEmpty() && !window.complete -> "密码框，字符数读不全"
+            window.complete -> "密码框，共${total}个字符"
+            else -> "密码框，共至少${total}个字符"
+        }
+    }
+    if (text.isEmpty()) return if (window.complete) "共0字" else "内容读不全"
+    return if (window.complete) "共${total}字。$text"
+    else "共至少${total}字，内容读不全。$text"
+}
+
 private fun codePointCount(text: String, from: Int, to: Int): Int =
     Character.codePointCount(text, from, to)
 

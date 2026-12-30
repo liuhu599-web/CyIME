@@ -1550,7 +1550,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         announceEditFeedback("已复制")
                     }
                 }
-                action == "statistics" || action == "read_aloud" ->
+                action == "statistics" || action == "read_aloud" ||
+                    action == "fullscreen_statistics" ->
                     announceEditFeedback("读不到编辑框内容")
                 action == "undo" -> announceEditFeedback("没有可撤销的内容")
                 action == "redo" -> announceEditFeedback("没有可恢复的内容")
@@ -1572,6 +1573,15 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             // Shift+回车：换行，不管应用把回车设成什么（见 EnterKeyAction.shiftEnter）。
             "newline" -> editAction { service.keyRouter.performIdleEnter(it, shift = true) }
             "statistics" -> editAction { announceStatistics(it) }
+            // 全屏双指轻点：只念共X字再全文朗读，不念行数光标（编辑面板统计不变）。
+            "fullscreen_statistics" -> editAction { ic ->
+                val snapshot = readEditSnapshot(ic)
+                val window = snapshot?.let {
+                    EditorTextWindow(it.text, it.selectionStart, it.selectionEnd,
+                        it.headComplete, it.tailComplete, it.windowStartOffset)
+                }
+                announceEditFeedback(fullscreenStatisticsAnnouncement(window, secret = editSecret()))
+            }
             "read_aloud" -> editAction { announceReadAloud(it) }
             "select_all" -> editAction { ic ->
                 selectAllGuard.selectAll(ic)

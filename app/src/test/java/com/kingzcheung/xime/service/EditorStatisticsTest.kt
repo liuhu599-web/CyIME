@@ -166,4 +166,13 @@ class EditorStatisticsTest {
     @Test fun `读不到维持原播报`() {
         assertEquals("读不到编辑框内容", announce(null))
     }
+
+    @Test fun `全屏双指统计只念字数加全文`() {
+        assertEquals("共5字。你好，世界", fullscreenStatisticsAnnouncement(window("你好，世界", 5), secret = false))
+        assertEquals("共0字", fullscreenStatisticsAnnouncement(window("", 0), secret = false))
+        assertEquals("密码框，共6个字符",
+            fullscreenStatisticsAnnouncement(window("secret", 6), secret = true))
+        assertEquals("共至少3字，内容读不全。abc",
+            fullscreenStatisticsAnnouncement(window("abc", 3, tailComplete = false), secret = false))
+    }
 }

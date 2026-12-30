@@ -1970,8 +1970,8 @@ fun KeyboardView(
                         }
                     },
                     onTwoFingerTap = {
-                        // 复用编辑面板统计：共X字共Y行光标在第N行第M个字。
-                        callbacks.onToolbarEditingAction?.invoke("statistics")
+                        // 双指轻点：只念共X字再全文朗读一次（密码框不念全文）。
+                        callbacks.onToolbarEditingAction?.invoke("fullscreen_statistics")
                     },
                     onHideKeyboard = {
                         // 双指快速右滑收起键盘并退出全屏（手势层销毁清穿透）；
