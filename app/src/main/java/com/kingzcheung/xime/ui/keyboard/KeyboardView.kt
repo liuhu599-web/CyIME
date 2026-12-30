@@ -88,6 +88,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1284,6 +1286,8 @@ fun KeyboardView(
         // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
         var fullscreenMode by remember(state.inputSessionId) { mutableStateOf(inputPreferences.fullscreenDefault) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
+        // 双指左拖连删两段状态：null 未开始，true 正在删拼音段，false 删编辑框段。
+        var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
                 .collect { fullscreenIndex = 0 }
@@ -1385,7 +1389,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         fullscreenMode = !fullscreenMode
                         fullscreenIndex = 0
-                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，双指右滑下一个、左滑上一个，双指点击念统计，单指双击上屏，单指左滑收起键盘，单指下滑回半屏" else "半屏")
+                        quickView.announceForAccessibility(if (fullscreenMode) "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标" else "半屏")
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
@@ -1923,7 +1927,7 @@ fun KeyboardView(
                     enabled = fullscreenMode,
                     title = fsText,
                     subtitle = when {
-                        fsList.isEmpty() -> "打拼音后双指右滑选字"
+                        fsList.isEmpty() -> "打拼音后单指左右滑选字"
                         fsUseExpanded -> "第${fsIndex + 1}个，共${fsList.size}个"
                         fsFromCandidates && cs.hasNextPage ->
                             "第${fsIndex + 1}个，本批共${fsList.size}个，后面还有"
@@ -1957,12 +1961,37 @@ fun KeyboardView(
                         // 复用编辑面板统计：共X字共Y行光标在第N行第M个字。
                         callbacks.onToolbarEditingAction?.invoke("statistics")
                     },
-                    onSwipeLeftHide = {
-                        // 单指左滑收起键盘并退出全屏（手势层销毁清穿透）；
+                    onHideKeyboard = {
+                        // 双指快速右滑收起键盘并退出全屏（手势层销毁清穿透）；
                         // 重开按设置常驻值。回半屏用单指下滑。
                         fullscreenMode = false
                         callbacks.onHideKeyboard?.invoke()
                     },
+                    onDeleteOnce = { callbacks.onKeyPress("delete", false) },
+                    onDeleteTick = {
+                        // 双指左拖连删照删除键两段：开始时有未上屏拼音/候选只删这一段，
+                        // 删空停下朗读已清空，不继续删编辑框；开始时没拼音照旧连删编辑框。
+                        val composing = candidateState.value.let {
+                            it.isComposing || it.inputText.isNotEmpty() ||
+                                it.pendingEnglishText.isNotEmpty() ||
+                                it.associationCandidates.isNotEmpty() ||
+                                (it.candidates.isNotEmpty() && !it.isShowingRecentClipboard)
+                        }
+                        if (fsDeleteComposingStage == null) fsDeleteComposingStage = composing
+                        if (fsDeleteComposingStage == true && !composing) {
+                            fsDeleteComposingStage = null
+                            quickView.announceForAccessibility("已清空")
+                            false
+                        } else {
+                            callbacks.onKeyPress("delete", false)
+                            true
+                        }
+                    },
+                    onDeleteHoldEnd = { fsDeleteComposingStage = null },
+                    onCursorRightStep = {
+                        callbacks.onToolbarEditingAction?.invoke("arrow_right")
+                    },
+                    deleteRepeatMs = inputPreferences.deleteRepeatSpeed.intervalMs,
                     onSwipeDownExit = {
                         fullscreenMode = false
                         quickView.announceForAccessibility("半屏")
@@ -2505,7 +2534,56 @@ fun KeyboardView(
             // Opening a tool must not insert a row and shrink the underlying handwriting canvas.
             // 「整行」拼音是候选栏上面多出来的一行，只给这条主候选栏（键盘已按 preeditStripDp 加高）。
             if (!state.handwritingExpanded || candidatePageExpanded) {
-                CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
+                // 半屏单指上滑进全屏：入口在候选栏/工具栏这一行（工具栏全屏按钮照旧）。
+                // 只观察不消费（Initial pass），候选摸选/横滑不受影响；触摸探索下手指
+                // 摸进候选栏向上滑出（hover Exit 在顶边外）或原始触摸上滑满 36dp 都算。
+                Box(Modifier.pointerInput(fullscreenMode) {
+                    if (fullscreenMode) return@pointerInput
+                    val threshold = 36.dp.toPx()
+                    awaitPointerEventScope {
+                        var startX = 0f; var startY = 0f; var tracking = false; var fired = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: continue
+                            when (event.type) {
+                                PointerEventType.Enter, PointerEventType.Press -> {
+                                    startX = change.position.x; startY = change.position.y
+                                    tracking = true; fired = false
+                                }
+                                PointerEventType.Move -> if (tracking && !fired) {
+                                    val dx = change.position.x - startX
+                                    val dy = change.position.y - startY
+                                    if (dy <= -threshold && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f) {
+                                        fired = true
+                                        fullscreenMode = true
+                                        fullscreenIndex = 0
+                                        quickView.announceForAccessibility(
+                                            "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+                                    }
+                                }
+                                PointerEventType.Exit -> {
+                                    if (tracking && !fired) {
+                                        val dx = change.position.x - startX
+                                        val dy = change.position.y - startY
+                                        if (change.position.y < 0f && dy <= -threshold * 0.6f &&
+                                            kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                                            fired = true
+                                            fullscreenMode = true
+                                            fullscreenIndex = 0
+                                            quickView.announceForAccessibility(
+                                                "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+                                        }
+                                    }
+                                    tracking = false
+                                }
+                                PointerEventType.Release -> tracking = false
+                                else -> Unit
+                            }
+                        }
+                    }
+                }) {
+                    CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
+                }
             }
 
             val renderExpandedCandidates: @Composable () -> Unit = {

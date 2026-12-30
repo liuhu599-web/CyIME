@@ -7115,6 +7115,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             t9SelectedCandidatePinyin = ""
         )
         synchronizeKeyboardInputSession()
+        // 全屏选字会把展开全量候选读进 expandedCandidates 并置 candidateStripExtended；
+        // 收起时若只清 candidates 不清展开列表，重开候选栏仍按展开数据源显示旧候选，
+        // 组合已空删除键清不掉、只有工具栏清除（clear_composition 清展开列表）有用。
+        // 这里与 clear_composition 同口径一并清展开列表与接续状态。
+        keyboardViewModel.setCandidateStripExtended(false)
         if (!lockCompositionSuspended) candidateState.value = candidateState.value.copy(
             candidates = emptyList(),
             candidateComments = emptyList(),
@@ -7124,11 +7129,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             isComposing = false,
             isShowingRecentClipboard = false,
             associationCandidates = emptyList(),
+            associationMeta = emptyList(),
             pendingEnglishText = "",
             hasNextPage = false,
             hasPrevPage = false,
+            hasExpandedExtras = false,
             englishReplaceSupported = true,
-            candidateActions = emptyList()
+            candidateActions = emptyList(),
+            expandedCandidates = emptyList(),
+            expandedCandidatesLoaded = false,
+            candidateFocus = null,
+            deletionRecovery = emptyList()
         )
         if (!lockCompositionSuspended) endComposingInputBox()
     }

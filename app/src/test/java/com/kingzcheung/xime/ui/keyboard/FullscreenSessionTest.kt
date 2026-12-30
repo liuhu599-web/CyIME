@@ -62,12 +62,32 @@ class FullscreenSessionTest {
         assertFalse(fullscreenTwoFingerTap(durationMs = 900, displacementPx = 10f, stepPx = 40f, stepsEmitted = 0))
     }
 
-    @Test fun singleSwipeLeftHidesAndDownExits() {
-        assertEquals(-2, fullscreenSingleSwipe(dxPx = -100f, dyPx = 20f, thresholdPx = 80f))
-        assertEquals(-3, fullscreenSingleSwipe(dxPx = 20f, dyPx = 100f, thresholdPx = 80f))
-        assertEquals(0, fullscreenSingleSwipe(dxPx = -50f, dyPx = 0f, thresholdPx = 80f))
-        assertEquals(0, fullscreenSingleSwipe(dxPx = -100f, dyPx = 90f, thresholdPx = 80f))
-        assertEquals(0, fullscreenSingleSwipe(dxPx = 100f, dyPx = 0f, thresholdPx = 80f))
+    @Test fun singleSwipeDownExitsLeftSelects() {
+        // 单指下滑回半屏；左滑不再收键盘（左右滑都选字，步进判定覆盖）。
+        assertTrue(fullscreenSingleSwipeDown(dxPx = 20f, dyPx = 100f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeDown(dxPx = -100f, dyPx = 20f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeDown(dxPx = 20f, dyPx = 50f, thresholdPx = 80f))
+        assertFalse(fullscreenSingleSwipeDown(dxPx = 90f, dyPx = 100f, thresholdPx = 80f))
+    }
+
+    @Test fun twoFingerQuickVsDragClassification() {
+        // 300ms 内抬起横移满 80dp：快速右滑收键盘、快速左滑删一字。
+        assertEquals(TwoFingerGesture.QUICK_RIGHT_HIDE,
+            classifyTwoFinger(180, 120f, 10f, stepPx = 40f, quickThresholdPx = 80f))
+        assertEquals(TwoFingerGesture.QUICK_LEFT_DELETE,
+            classifyTwoFinger(180, -120f, 10f, stepPx = 40f, quickThresholdPx = 80f))
+        // 按住超过 300ms 即使横移大也是拖动（左连删/右移光标），不误收键盘。
+        assertEquals(TwoFingerGesture.DRAG,
+            classifyTwoFinger(600, 160f, 10f, stepPx = 40f, quickThresholdPx = 80f))
+        assertEquals(TwoFingerGesture.DRAG,
+            classifyTwoFinger(600, -160f, 10f, stepPx = 40f, quickThresholdPx = 80f))
+        // 轻点念统计；横移一步到快速阈值之间抬起走拖动补一步；纵向为主不算快速滑。
+        assertEquals(TwoFingerGesture.TAP,
+            classifyTwoFinger(150, 10f, 5f, stepPx = 40f, quickThresholdPx = 80f))
+        assertEquals(TwoFingerGesture.DRAG,
+            classifyTwoFinger(180, 60f, 5f, stepPx = 40f, quickThresholdPx = 80f))
+        assertEquals(TwoFingerGesture.DRAG,
+            classifyTwoFinger(180, 120f, 100f, stepPx = 40f, quickThresholdPx = 80f))
     }
 
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
