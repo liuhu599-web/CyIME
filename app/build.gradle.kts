@@ -16,7 +16,7 @@ apply(from = "build-logic/tasks-speech.gradle.kts")
 apply(from = "build-logic/tasks-bundled-models.gradle.kts")
 apply(from = "build-logic/tasks-builtin-sync.gradle.kts")
 apply(from = "build-logic/tasks-plugin-dev.gradle.kts")
-apply(from = "build-logic/tasks-japanese.gradle.kts")
+// 读屏版只用中英文：日语 azooKey 词库/引擎下载任务已移除，干净构建不下载 libCyAzooKey。
 apply(from = "build-logic/tasks-chinese.gradle.kts")
 apply(from = "build-logic/tasks-word-association.gradle.kts")
 apply(from = "build-logic/tasks-stroke.gradle.kts")
@@ -96,9 +96,6 @@ android {
     if (providers.gradleProperty("bundleModels").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/bundled-model-assets").get().asFile)
     }
-    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/japanese-azookey-assets").get().asFile)
-    // libCyAzooKey.so per ABI (tasks-japanese.gradle.kts), loaded by the Japanese Rime translator.
-    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/azookey-jniLibs").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/chinese-assets").get().asFile)
     // association/dict-words-v1.gz (tasks-word-association.gradle.kts): what follows a whole word, for the association bar.
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/word-association-assets").get().asFile)
@@ -123,6 +120,7 @@ android {
             it.exclude(
                 "**/FrostedGlassPreferencesTest*", "**/KeyboardInputPreferencesTest*",
                 "**/JapaneseVisualAndReadingsTest*", "**/JapaneseKanjiTest*",
+                "**/JapanesePackCatalogTest*", "**/JapaneseSchemasTest*",
                 "**/SettingsRoundTripTest*", "**/SchemaListBlockTest*",
                 "**/LanguageFeatureMatrixTest*", "**/KanaPrecomputedTemplatesTest*",
                 "**/CyimeInputDefaultsTest*", "**/ChineseSchemeDefaultsMigrationTest*",
@@ -339,16 +337,12 @@ android {
             "kana_default_strokes.json", "kana_default_och.bin", "kana_default_och.json",
             "japanese_kanji_strokes.json", "japanese_kanji_och.bin", "japanese_kanji_och.json",
         ).forEach { androidResources.ignoreAssetsPatterns.add(it) }
-    // 日语词库（assets/azookey，约 18 MB）和转换引擎 libCyAzooKey.so（约 6 MB）：轻量版不带，装「日语」插件时下载
-    // （settings/JapanesePack.kt）；带模型的安装包（完整版、朋友包、离线包）照旧内置。日语方案 rime_japanese 很小，留在包里。
-    if (providers.gradleProperty("bundleModels").orNull != "true") {
-        androidResources.ignoreAssetsPatterns.add("<dir>azookey")
-        packaging.jniLibs.excludes.add("**/libCyAzooKey.so")
-    }
-    // The elder package carries no Japanese dictionaries and no letter-language (Spanish, German…) schemas (elder-pack-spec.md).
+    // 读屏版只用中英文：日语方案、词库与转换引擎一律不进包，构建也不下载（原 tasks-japanese 已删）。
+    listOf("<dir>rime_japanese", "<dir>azookey").forEach { androidResources.ignoreAssetsPatterns.add(it) }
+    packaging.jniLibs.excludes.add("**/libCyAzooKey.so")
+    // The elder package carries no letter-language (Spanish, German…) schemas (elder-pack-spec.md).
     if (providers.gradleProperty("elderEdition").orNull == "true") {
-        listOf("<dir>rime_japanese", "<dir>azookey", "<dir>rime_letters").forEach { androidResources.ignoreAssetsPatterns.add(it) }
-        packaging.jniLibs.excludes.add("**/libCyAzooKey.so")
+        androidResources.ignoreAssetsPatterns.add("<dir>rime_letters")
     }
     ndkVersion = "29.0.14206865"
 
