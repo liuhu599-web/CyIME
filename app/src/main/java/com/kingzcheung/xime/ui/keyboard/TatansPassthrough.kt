@@ -88,7 +88,8 @@ internal class TatansPassthrough(private val context: Context) {
         start(width, height)
     }
 
-    private fun scheduleRetry(delayMs: Long = RETRY_INTERVAL_MS) {
+    private fun scheduleRetry(delayMs: Long =
+        if (attemptCount < 10) 500L else RETRY_INTERVAL_MS) {
         if (released || retryScheduled) return
         retryScheduled = true
         handler.postDelayed(retryRunnable, delayMs)

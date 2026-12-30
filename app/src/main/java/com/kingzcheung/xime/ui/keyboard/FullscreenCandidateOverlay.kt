@@ -192,6 +192,10 @@ fun FullscreenCandidateOverlay(
     val twoFingerSwipeUp by rememberUpdatedState(onTwoFingerSwipeUp)
     val swipeDownExit by rememberUpdatedState(onSwipeDownExit)
     val overlay = remember { FullscreenGestureView(context) }
+    // hover 到达手势层 = 读屏还在触摸探索、穿透没真生效（开机 set 报成功也可能
+    // 被未就绪的读屏服务静默忽略）：立刻重发穿透自愈，不等周期重试。
+    val passthroughRef = remember { arrayOfNulls<TatansPassthrough>(1) }
+    var lastHoverHealAtMs = remember { 0L }
     SideEffect {
         overlay.title = title
         overlay.subtitle = subtitle
@@ -206,6 +210,16 @@ fun FullscreenCandidateOverlay(
         overlay.hasCandidates = hasCandidates
         overlay.onDoubleTapNoCandidate = { doubleTapNoCandidate() }
         overlay.onTwoFingerSwipeUp = { twoFingerSwipeUp() }
+        overlay.onHoverWhileFullscreen = {
+            val now = System.currentTimeMillis()
+            if (now - lastHoverHealAtMs > 1000) {
+                lastHoverHealAtMs = now
+                FileLogger.diagnostic("FullscreenSelect", "event=hover-heal-passthrough")
+                passthroughRef[0]?.start(
+                    overlay.width.takeIf { it > 0 } ?: 1080,
+                    overlay.height.takeIf { it > 0 } ?: 1000)
+            }
+        }
         overlay.onSwipeDownExit = { swipeDownExit() }
         overlay.invalidate()
     }
@@ -224,6 +238,7 @@ fun FullscreenCandidateOverlay(
         var cancelled = false
         var attempts = 0
         val passthrough = TatansPassthrough(context.applicationContext)
+        passthroughRef[0] = passthrough
         val handler = Handler(Looper.getMainLooper())
         fun attempt() {
             if (cancelled) return
@@ -304,6 +319,7 @@ fun FullscreenCandidateOverlay(
             handler.removeCallbacksAndMessages(null)
             root.removeOnAttachStateChangeListener(attachListener)
             passthrough.release()
+            if (passthroughRef[0] === passthrough) passthroughRef[0] = null
             if (added || overlay.parent != null) runCatching { wm.removeView(overlay) }
             FileLogger.diagnostic("FullscreenSelect", "event=disable added=$added shown=$windowShownCount")
         }
@@ -324,6 +340,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     var hasCandidates: Boolean = true
     var onDoubleTapNoCandidate: () -> Unit = {}
     var onTwoFingerSwipeUp: () -> Unit = {}
+    var onHoverWhileFullscreen: () -> Unit = {}
     var onSwipeDownExit: () -> Unit = {}
 
     private val density = resources.displayMetrics.density
@@ -461,6 +478,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 hoverDownY = event.y
                 hoverDragMode = false
                 FileLogger.diagnostic("FullscreenSelect", "event=hover-enter")
+                onHoverWhileFullscreen()
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverMoves++
