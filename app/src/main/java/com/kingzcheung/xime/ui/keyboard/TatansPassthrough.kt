@@ -46,25 +46,40 @@ internal class TatansPassthrough(private val context: Context) {
         override fun onServiceDisconnected(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind disconnected")
             remote = null
+            rebind()
         }
 
         override fun onBindingDied(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind binding-died")
             remote = null
+            rebind()
         }
 
         override fun onNullBinding(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind null-binding")
             remote = null
+            rebind()
         }
     }
 
-    /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用只更新区域。 */
+    /** 绑定断开/死亡后自愈重绑（全屏未退出时）：解旧绑再重新 bind，连上重设穿透。 */
+    private fun rebind() {
+        if (released) return
+        if (bound) runCatching { context.unbindService(connection) }
+        bound = false
+        FileLogger.diagnostic(TAG, "event=tatans-rebind")
+        start(width, height)
+    }
+
+    /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用校验重设穿透。 */
     fun start(width: Int, height: Int) {
         this.width = width
         this.height = height
         if (bound) {
-            if (remote != null) applyPassthrough()
+            if (remote != null) {
+                // 穿透可能被读屏重启/进程结束清掉：每次 start 都重发一遍校验。
+                if (!applyPassthrough()) rebind()
+            }
             return
         }
         val intent = Intent(ACTION).setPackage(PACKAGE)
@@ -77,13 +92,14 @@ internal class TatansPassthrough(private val context: Context) {
         FileLogger.diagnostic(TAG, "event=tatans-bind requested ok=$bound width=$width height=$height")
     }
 
-    private fun applyPassthrough() {
+    private fun applyPassthrough(): Boolean {
         val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(1) }
         val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
             writeInt(0); writeInt(0); writeInt(width); writeInt(height)
         }
         FileLogger.diagnostic(TAG,
             "event=tatans-passthrough set okMode=$okMode okRegion=$okRegion width=$width height=$height")
+        return okMode && okRegion
     }
 
     /** 全屏关闭/键盘收起：清穿透区（left=-1）、通知退出全屏、解绑。未连上则标记待连上后清。 */

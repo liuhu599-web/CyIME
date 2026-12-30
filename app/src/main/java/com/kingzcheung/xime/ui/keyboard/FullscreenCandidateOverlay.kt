@@ -83,10 +83,10 @@ internal const val FULLSCREEN_COMMIT_DEDUPE_MS = 350L
 internal fun fullscreenTwoFingerTap(durationMs: Long, displacementPx: Float, stepPx: Float, stepsEmitted: Int): Boolean =
     durationMs in 0..400 && displacementPx < stepPx && stepsEmitted == 0
 
-/** 单指下滑回半屏距离（dp）：用户真机日志下滑约885ms拖动触发、80dp太灵敏，调到140dp要滑更长才触发。 */
-internal const val FULLSCREEN_SWIPE_DOWN_DP = 140f
+/** 单指下滑回半屏距离：上半屏（手势层）高度的一半，用户定按距离触发、快速下滑距离够照样触发。 */
+internal fun fullscreenSwipeDownThresholdPx(overlayHeightPx: Int): Float = overlayHeightPx / 2f
 
-/** 单指下滑判定：下滑满 [FULLSCREEN_SWIPE_DOWN_DP] 且纵向为主回半屏；左右滑一律选字，不再收键盘。 */
+/** 单指下滑判定：下滑满上半屏一半且纵向为主回半屏；左右快速滑选字、按住拖动移光标。 */
 internal fun fullscreenSingleSwipeDown(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
@@ -100,6 +100,19 @@ internal fun fullscreenSwipeDownAllowed(elapsedMs: Long, jumpYPx: Float, thresho
 
 /** 双指快速滑判定窗：300ms 内抬起且横移满 80dp 横向为主算快速滑；按住超过 300ms 算放屏拖动。 */
 internal const val TWO_FINGER_QUICK_MS = 300L
+
+/** 单指分工判定窗：300ms 内抬起横移满一步算快速滑选候选；按住超过 300ms 算放屏拖动移光标。 */
+internal const val SINGLE_FINGER_QUICK_MS = 300L
+
+enum class SingleFingerGesture { QUICK_SELECT, DRAG_CURSOR, NONE }
+
+/** 单指手势分类（纯逻辑单测）：快速左右滑选字；按住拖动移光标；短按小移不算。 */
+internal fun classifySingleFinger(durationMs: Long, dxPx: Float, dyPx: Float,
+    stepPx: Float): SingleFingerGesture = when {
+    durationMs > SINGLE_FINGER_QUICK_MS -> SingleFingerGesture.DRAG_CURSOR
+    abs(dxPx) >= stepPx && abs(dxPx) > abs(dyPx) * 1.5f -> SingleFingerGesture.QUICK_SELECT
+    else -> SingleFingerGesture.NONE
+}
 
 enum class TwoFingerGesture { TAP, QUICK_RIGHT_HIDE, QUICK_LEFT_DELETE, DRAG }
 
@@ -148,7 +161,8 @@ fun FullscreenCandidateOverlay(
     /** 双指左拖连删每步回调，返回 false 停连删（两段删除删空拼音停下）。 */
     onDeleteTick: () -> Boolean = { false },
     onDeleteHoldEnd: () -> Unit = {},
-    onCursorRightStep: () -> Unit = {},
+    onCursorStep: (Int) -> Unit = {},
+    windowShownCount: Long = 0,
     deleteRepeatMs: Long = 100L,
     onSwipeDownExit: () -> Unit = {},
 ) {
@@ -161,7 +175,7 @@ fun FullscreenCandidateOverlay(
     val deleteOnce by rememberUpdatedState(onDeleteOnce)
     val deleteTick by rememberUpdatedState(onDeleteTick)
     val deleteHoldEnd by rememberUpdatedState(onDeleteHoldEnd)
-    val cursorRightStep by rememberUpdatedState(onCursorRightStep)
+    val cursorStep by rememberUpdatedState(onCursorStep)
     val swipeDownExit by rememberUpdatedState(onSwipeDownExit)
     val overlay = remember { FullscreenGestureView(context) }
     SideEffect {
@@ -174,48 +188,87 @@ fun FullscreenCandidateOverlay(
         overlay.onDeleteOnce = { deleteOnce() }
         overlay.onDeleteTick = { deleteTick() }
         overlay.onDeleteHoldEnd = { deleteHoldEnd() }
-        overlay.onCursorRightStep = { cursorRightStep() }
+        overlay.onCursorStep = { cursorStep(it) }
         overlay.deleteRepeatMs = deleteRepeatMs
         overlay.onSwipeDownExit = { swipeDownExit() }
         overlay.invalidate()
     }
-    DisposableEffect(enabled, root) {
+    // 手势层随键盘窗口每次显示重加：默认全屏时本层在窗口显示前就组合出来，
+    // 旧版 effect 键只有 enabled/root，显示后不重跑，手势层绑在未显示窗口的
+    // token 上触摸进不来（工具栏点全屏是显示后才加所以正常）。键里带
+    // windowShownCount，窗口一显示就销毁重加并重设穿透；token/attach 未就绪
+    // 时重试到就绪为止，不再一次失败整段失效。
+    DisposableEffect(enabled, root, windowShownCount) {
         if (!enabled) return@DisposableEffect onDispose { }
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         wm.defaultDisplay.getMetrics(metrics)
-        val keyboardHeight = root.height.takeIf { it > 0 } ?: (metrics.heightPixels * 2 / 5)
-        val height = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP
-            token = root.windowToken
-        }
         var added = false
         var cancelled = false
+        var attempts = 0
         val passthrough = TatansPassthrough(context.applicationContext)
-        FileLogger.diagnostic("FullscreenSelect",
-            "event=enable height=$height keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels}")
-        root.post {
-            if (cancelled) return@post
-            val ok = root.windowToken != null && overlay.parent == null &&
+        val handler = Handler(Looper.getMainLooper())
+        fun attempt() {
+            if (cancelled) return
+            if (added) {
+                // 已加上也校验重设穿透：绑定断开/穿透被清时自愈。
+                passthrough.start(metrics.widthPixels, overlay.height.takeIf { it > 0 }
+                    ?: (metrics.heightPixels / 2))
+                return
+            }
+            attempts++
+            val keyboardHeight = root.height.takeIf { it > 0 } ?: (metrics.heightPixels * 2 / 5)
+            val height = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
+            val token = root.windowToken
+            if (token == null || !root.isAttachedToWindow) {
+                if (attempts <= 30) {
+                    FileLogger.diagnostic("FullscreenSelect",
+                        "event=window-add-wait attempt=$attempts token=${token != null} attached=${root.isAttachedToWindow}")
+                    handler.postDelayed({ attempt() }, 100)
+                } else {
+                    FileLogger.diagnostic("FullscreenSelect", "event=window-add-giveup attempts=$attempts")
+                }
+                return
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP
+                this.token = token
+            }
+            val ok = overlay.parent == null &&
                 runCatching { wm.addView(overlay, params) }.isSuccess
             added = ok
             FileLogger.diagnostic("FullscreenSelect",
-                "event=window-add ok=$ok token=${root.windowToken != null}")
-            if (ok && !cancelled) passthrough.start(metrics.widthPixels, height)
+                "event=enable height=$height keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels} shown=$windowShownCount")
+            FileLogger.diagnostic("FullscreenSelect",
+                "event=window-add ok=$ok attempt=$attempts token=true")
+            if (ok && !cancelled) {
+                passthrough.start(metrics.widthPixels, height)
+                // 显示后延迟再校验一次穿透，防绑定回调与窗口显示竞态把穿透清掉。
+                handler.postDelayed({ if (!cancelled && added) passthrough.start(metrics.widthPixels, height) }, 600)
+            } else if (!cancelled && attempts <= 30) {
+                handler.postDelayed({ attempt() }, 100)
+            }
         }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { attempt() }
+            override fun onViewDetachedFromWindow(v: View) {}
+        }
+        root.addOnAttachStateChangeListener(attachListener)
+        root.post { attempt() }
         onDispose {
             cancelled = true
+            handler.removeCallbacksAndMessages(null)
+            root.removeOnAttachStateChangeListener(attachListener)
             passthrough.release()
             if (added || overlay.parent != null) runCatching { wm.removeView(overlay) }
-            FileLogger.diagnostic("FullscreenSelect", "event=disable added=$added")
+            FileLogger.diagnostic("FullscreenSelect", "event=disable added=$added shown=$windowShownCount")
         }
     }
 }
@@ -230,7 +283,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     var onDeleteOnce: () -> Unit = {}
     var onDeleteTick: () -> Boolean = { false }
     var onDeleteHoldEnd: () -> Unit = {}
-    var onCursorRightStep: () -> Unit = {}
+    var onCursorStep: (Int) -> Unit = {}
     var deleteRepeatMs: Long = 100L
     var onSwipeDownExit: () -> Unit = {}
 
@@ -274,6 +327,20 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var rawLastY = 0f
     private var hoverMoves = 0
     private var hoverSteps = 0
+    // 单指新分工：300ms 内快速左右滑选候选；按住超过 300ms 进拖动移光标（左右都移）。
+    private var singleDragMode = false
+    private val singleCursorSlide = FullscreenSlideTracker(stepPx)
+    private var hoverDownAtMs = 0L
+    private var hoverDownX = 0f
+    private var hoverDownY = 0f
+    private var hoverDragMode = false
+    private val hoverCursorSlide = FullscreenSlideTracker(stepPx)
+    private val enterSingleDragMode = Runnable {
+        if (singleDragMode || twoFingerActive) return@Runnable
+        singleDragMode = true
+        singleCursorSlide.enter(rawLastX)
+        FileLogger.diagnostic("FullscreenSelect", "event=single-drag-cursor-mode")
+    }
 
     private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -290,7 +357,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标"
+        contentDescription = "全屏选字，单指快速左右滑选字、按住拖动移光标、双击上屏、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -350,20 +417,40 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 hoverSlide.enter(event.x)
                 hoverMoves = 0
                 hoverSteps = 0
+                hoverDownAtMs = event.eventTime
+                hoverDownX = event.x
+                hoverDownY = event.y
+                hoverDragMode = false
                 FileLogger.diagnostic("FullscreenSelect", "event=hover-enter")
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverMoves++
-                val steps = hoverSlide.move(event.x)
-                if (steps.isNotEmpty()) {
-                    if (slideStep(steps.first(), "hover")) hoverSteps++
-                    hoverSlide.enter(event.x)
+                val elapsed = event.eventTime - hoverDownAtMs
+                if (!hoverDragMode && elapsed > SINGLE_FINGER_QUICK_MS) {
+                    hoverDragMode = true
+                    hoverCursorSlide.enter(event.x)
+                    FileLogger.diagnostic("FullscreenSelect", "event=hover-drag-cursor-mode")
+                }
+                if (hoverDragMode) {
+                    for (dir in hoverCursorSlide.move(event.x)) {
+                        FileLogger.diagnostic("FullscreenSelect", "event=hover-cursor dir=$dir")
+                        onCursorStep(dir)
+                    }
                 }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
+                val duration = event.eventTime - hoverDownAtMs
+                // 快速滑抬起（hover exit）选一个候选；按住拖动已移光标，不再选字。
+                if (!hoverDragMode &&
+                    classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
+                    SingleFingerGesture.QUICK_SELECT) {
+                    val dir = if (event.x > hoverDownX) 1 else -1
+                    if (slideStep(dir, "hover-quick")) hoverSteps++
+                }
                 hoverSlide.exit()
+                hoverDragMode = false
                 FileLogger.diagnostic("FullscreenSelect",
-                    "event=hover-exit moves=$hoverMoves steps=$hoverSteps")
+                    "event=hover-exit moves=$hoverMoves steps=$hoverSteps durationMs=$duration")
             }
             else -> return super.onHoverEvent(event)
         }
@@ -387,7 +474,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val cx = width / 2f
         canvas.drawText(title.ifEmpty { "全屏选字" }, cx, height * 0.42f, titlePaint)
         if (subtitle.isNotEmpty()) canvas.drawText(subtitle, cx, height * 0.42f + 44f * density, subPaint)
-        canvas.drawText("单指滑选字·双指点击统计·下滑半屏", cx, height - 28f * density, hintPaint)
+        canvas.drawText("单指快滑选字·按住拖动移光标·双指点击统计·下滑半屏", cx, height - 28f * density, hintPaint)
     }
 
     private fun stopDeleteHold() {
@@ -416,7 +503,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         if (dx > 0) {
             for (dir in cursorSlide.move(centroidX)) if (dir > 0) {
                 FileLogger.diagnostic("FullscreenSelect", "event=two-finger-cursor-right")
-                onCursorRightStep()
+                onCursorStep(1)
             }
         }
     }
@@ -424,6 +511,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         stopDeleteHold()
         handler.removeCallbacks(enterDragMode)
+        handler.removeCallbacks(enterSingleDragMode)
         super.onDetachedFromWindow()
     }
 
@@ -441,12 +529,17 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawDownY = event.y
                     rawStepsEmitted = 0
                     singleSwipeFired = false
+                    singleDragMode = false
+                    handler.removeCallbacks(enterSingleDragMode)
+                    handler.postDelayed(enterSingleDragMode, SINGLE_FINGER_QUICK_MS)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=raw-touch action=pointer-down pointers=${event.pointerCount}")
                 if (event.pointerCount == 2) {
+                    handler.removeCallbacks(enterSingleDragMode)
+                    singleDragMode = false
                     twoFingerActive = true
                     twoFingerDragMode = false
                     twoFingerDownAtMs = event.eventTime
@@ -473,35 +566,34 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     return true
                 }
                 if (event.pointerCount == 1 && touchSlide.active && !singleSwipeFired) {
-                    // 下滑回半屏防合成坐标跳变（轻轻一碰就变半屏）：按下 60ms 内只校准
-                    // 锚点不判定，单次纵跳超阈值 2.5 倍重置锚点，真下滑重新累计仍生效。
+                    val thresholdPx = fullscreenSwipeDownThresholdPx(height)
+                    // 下滑回半屏防合成坐标跳变：按下 60ms 内只校准锚点不判定，
+                    // 单次纵跳超阈值 2.5 倍重置锚点，真下滑重新累计仍生效。
                     val jumpY = abs(event.y - rawLastY)
                     rawLastY = event.y
-                    if (!fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs, jumpY, FULLSCREEN_SWIPE_DOWN_DP * density)) {
+                    val jumpX = abs(event.x - rawLastX)
+                    rawLastX = event.x
+                    if (!fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs, jumpY, thresholdPx)) {
                         rawDownX = event.x
                         rawDownY = event.y
-                        if (jumpY > FULLSCREEN_SWIPE_DOWN_DP * density * 2.5f) FileLogger.diagnostic("FullscreenSelect",
+                        if (jumpY > thresholdPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
-                    } else if (fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, FULLSCREEN_SWIPE_DOWN_DP * density)) {
+                    } else if (fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, thresholdPx)) {
                         singleSwipeFired = true
+                        handler.removeCallbacks(enterSingleDragMode)
                         FileLogger.diagnostic("FullscreenSelect", "event=single-swipe kind=down-exit")
                         onSwipeDownExit()
                         return true
                     }
-                    // 单指左右拖动选字（右下一个左上一个）。防读屏合成点击坐标跳变：
-                    // 按下 60ms 内只校准锚点，单次横跳超 2.5 步重置锚点不步进。
-                    val jump = abs(event.x - rawLastX)
-                    rawLastX = event.x
-                    if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jump, stepPx)) {
-                        val steps = touchSlide.move(event.x)
-                        if (steps.isNotEmpty()) {
-                            if (slideStep(steps.first(), "raw-single")) rawStepsEmitted++
-                            touchSlide.enter(event.x)
+                    // 按住超过 300ms 的单指拖动移光标（左右都移、念左边字）；
+                    // 快速滑选字在抬起时判定，拖动中不选字。防合成坐标跳变同左右滑口径。
+                    if (singleDragMode && rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
+                        for (dir in singleCursorSlide.move(event.x)) {
+                            FileLogger.diagnostic("FullscreenSelect", "event=single-cursor dir=$dir")
+                            onCursorStep(dir)
                         }
-                    } else {
-                        touchSlide.enter(event.x)
-                        if (jump > stepPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
-                            "event=raw-slide-jump-ignored jumpPx=${jump.toInt()}")
+                    } else if (singleDragMode) {
+                        singleCursorSlide.enter(event.x)
                     }
                 }
             }
@@ -537,7 +629,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                                 TwoFingerGesture.DRAG -> {
                                     // 横移在一步与快速阈值之间抬起：按拖动语义补一步，
                                     // 右移光标一字、左删一字，不落空。
-                                    if (dx >= stepPx) onCursorRightStep()
+                                    if (dx >= stepPx) onCursorStep(1)
                                     else if (dx <= -stepPx) onDeleteOnce()
                                 }
                             }
@@ -552,21 +644,26 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     }
                     return true
                 }
-                // 快速单指滑抬起补判定：整个手势只补一步（已步进过不再补），防快速滑跳字；
-                // 合成点击起止同点不会误补，下滑回半屏优先。
+                // 单指快速左右滑抬起选一个候选（300ms 内、横移满一步、横向为主）；
+                // 按住拖动已移光标不再选字；下滑回半屏优先（满上半屏一半）。
+                handler.removeCallbacks(enterSingleDragMode)
                 if (event.actionMasked == MotionEvent.ACTION_UP && !singleSwipeFired) {
+                    val thresholdPx = fullscreenSwipeDownThresholdPx(height)
+                    val duration = event.eventTime - rawDownAtMs
                     when {
-                        fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs,
-                            abs(event.y - rawLastY), FULLSCREEN_SWIPE_DOWN_DP * density) &&
-                            fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, FULLSCREEN_SWIPE_DOWN_DP * density) ->
+                        fullscreenSwipeDownAllowed(duration,
+                            abs(event.y - rawLastY), thresholdPx) &&
+                            fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, thresholdPx) ->
                             onSwipeDownExit()
-                        event.eventTime - rawDownAtMs >= RAW_SLIDE_MIN_MS &&
-                            rawStepsEmitted == 0 && abs(event.x - rawDownX) >= stepPx -> {
+                        !singleDragMode &&
+                            classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
+                            SingleFingerGesture.QUICK_SELECT -> {
                             val dir = if (event.x > rawDownX) 1 else -1
-                            if (slideStep(dir, "raw-single-up")) rawStepsEmitted++
+                            if (slideStep(dir, "raw-single-quick")) rawStepsEmitted++
                         }
                     }
                 }
+                singleDragMode = false
                 touchSlide.exit()
             }
         }

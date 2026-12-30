@@ -1406,7 +1406,7 @@ fun KeyboardView(
                         } else {
                             // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
                             callbacks.onResetExpandedCandidates?.invoke()
-                            quickView.announceForAccessibility("全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
                         }
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
@@ -1944,9 +1944,10 @@ fun KeyboardView(
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
                 FullscreenCandidateOverlay(
                     enabled = fullscreenMode,
+                    windowShownCount = state.windowShownCount,
                     title = fsText,
                     subtitle = when {
-                        fsList.isEmpty() -> "打拼音后单指左右滑选字"
+                        fsList.isEmpty() -> "打拼音后单指快速左右滑选字"
                         fsUseExpanded -> "第${fsIndex + 1}个，共${fsList.size}个"
                         fsFromCandidates && cs.hasNextPage ->
                             "第${fsIndex + 1}个，本批共${fsList.size}个，后面还有"
@@ -2005,27 +2006,26 @@ fun KeyboardView(
                         }
                     },
                     onDeleteTick = {
-                        // 双指左拖连删照删除键两段：开始时有未上屏拼音/候选只删这一段，
-                        // 删空停下朗读已清空，不继续删编辑框；开始时没拼音照旧连删编辑框。
-                        val composing = candidateState.value.let {
-                            it.isComposing || it.inputText.isNotEmpty() ||
-                                it.pendingEnglishText.isNotEmpty() ||
-                                it.associationCandidates.isNotEmpty() ||
-                                (it.candidates.isNotEmpty() && !it.isShowingRecentClipboard)
-                        }
-                        if (fsDeleteComposingStage == null) fsDeleteComposingStage = composing
-                        if (fsDeleteComposingStage == true && !composing) {
-                            fsDeleteComposingStage = null
+                        // 双指按住左拖连删同快速左滑口径：先清候选字（清一次朗读已清空），
+                        // 再继续按住删编辑框文字，直到清空或抬手。
+                        val csNow = candidateState.value
+                        val hasCandidates = csNow.isComposing || csNow.inputText.isNotEmpty() ||
+                            csNow.pendingEnglishText.isNotEmpty() ||
+                            csNow.candidates.isNotEmpty() || csNow.associationCandidates.isNotEmpty()
+                        if (fsDeleteComposingStage == null && hasCandidates) {
+                            fsDeleteComposingStage = true
+                            callbacks.onKeyPress("clear_composition", false)
                             quickView.announceForAccessibility("已清空")
-                            false
                         } else {
+                            if (fsDeleteComposingStage == null) fsDeleteComposingStage = false
                             callbacks.onKeyPress("delete", false)
-                            true
                         }
+                        true
                     },
                     onDeleteHoldEnd = { fsDeleteComposingStage = null },
-                    onCursorRightStep = {
-                        callbacks.onToolbarEditingAction?.invoke("arrow_right")
+                    onCursorStep = { dir ->
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (dir > 0) "arrow_right" else "arrow_left")
                     },
                     deleteRepeatMs = inputPreferences.deleteRepeatSpeed.intervalMs,
                     onSwipeDownExit = {

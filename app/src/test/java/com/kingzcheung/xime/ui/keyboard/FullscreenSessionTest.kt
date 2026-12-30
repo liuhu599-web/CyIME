@@ -103,6 +103,31 @@ class FullscreenSessionTest {
             classifyTwoFinger(180, 120f, 100f, stepPx = 40f, quickThresholdPx = 80f))
     }
 
+    @Test fun singleFingerQuickSelectVsHoldDragCursor() {
+        // 300ms 内横移满一步横向为主：快速滑选候选（左右都选）。
+        assertEquals(SingleFingerGesture.QUICK_SELECT,
+            classifySingleFinger(180, 60f, 5f, stepPx = 40f))
+        assertEquals(SingleFingerGesture.QUICK_SELECT,
+            classifySingleFinger(180, -60f, 5f, stepPx = 40f))
+        // 按住超过 300ms 是拖动移光标，即使横移大也不选字。
+        assertEquals(SingleFingerGesture.DRAG_CURSOR,
+            classifySingleFinger(600, 160f, 5f, stepPx = 40f))
+        // 短按小移、纵向为主都不算快速滑。
+        assertEquals(SingleFingerGesture.NONE,
+            classifySingleFinger(150, 10f, 5f, stepPx = 40f))
+        assertEquals(SingleFingerGesture.NONE,
+            classifySingleFinger(180, 60f, 100f, stepPx = 40f))
+    }
+
+    @Test fun swipeDownThresholdIsHalfOverlayHeight() {
+        // 下滑满上半屏一半才回半屏：1489px 高的手势层要滑 744.5px。
+        assertEquals(744.5f, fullscreenSwipeDownThresholdPx(1489), 0.01f)
+        assertFalse(fullscreenSingleSwipeDown(dxPx = 0f, dyPx = 700f,
+            thresholdPx = fullscreenSwipeDownThresholdPx(1489)))
+        assertTrue(fullscreenSingleSwipeDown(dxPx = 0f, dyPx = 800f,
+            thresholdPx = fullscreenSwipeDownThresholdPx(1489)))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))
