@@ -1287,8 +1287,11 @@ fun KeyboardView(
         // 键盘打开按设置常驻值：窗口每次显示（windowShownCount 变）与设置值变化都恢复设置值；
         // 工具栏切换/下滑回半屏只改本次显示，收起重开恢复。旧版只按 inputSessionId 记，
         // 同一输入框收起重开不恢复，且默认全屏键没进监听表改了不重读，开了还是半屏。
+        // 本应用自己页面（设置页）不进默认全屏：进设置清完穿透后，设置页输入框
+        // 新会话又按常驻值启用全屏盖住上半屏，是半屏进设置无触摸浏览的真根因。
         var fullscreenMode by remember(state.inputSessionId, state.windowShownCount,
-            inputPreferences.fullscreenDefault) { mutableStateOf(inputPreferences.fullscreenDefault) }
+            inputPreferences.fullscreenDefault, state.isOwnAppEditor) {
+            mutableStateOf(inputPreferences.fullscreenDefault && !state.isOwnAppEditor) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
         // 全屏工具栏默认隐藏，双指上滑开/关；回半屏/收键盘恢复隐藏。
         var fullscreenToolbarShown by remember(state.inputSessionId, state.windowShownCount) {

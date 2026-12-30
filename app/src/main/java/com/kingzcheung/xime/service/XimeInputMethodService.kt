@@ -5870,6 +5870,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (editorPresentation.currentSchemaId != uiState.value.currentSchemaId) schemaNameStale = true
         uiState.value = uiState.value.copy(
             inputSessionId = System.nanoTime(),
+            isOwnAppEditor = attribute?.packageName == packageName && !settingsPreviewEditor,
             // 语言键菜单里中文指向进框前的方案：网址、邮箱框和可见密码框（代码编辑器）都先给英文、能切回中文。
             isAddressField = editorInputPolicy.field.allowsNativeInput,
             isAsciiMode = editorPresentation.isAsciiMode,
@@ -7089,7 +7090,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (uiState.value.voiceCollapsed) uiState.value = uiState.value.copy(voiceCollapsed = false)
         voicePillByUser = false
         // 即使 Compose 在隐藏时尚未销毁，旧手写回调也不能再写入宿主。
-        uiState.value = uiState.value.copy(inputSessionId = System.nanoTime())
+        uiState.value = uiState.value.copy(inputSessionId = System.nanoTime(), isOwnAppEditor = false)
         closeToolPanel()
         // 输入会话结束：关闭残留的面板页面（表情/符号等 overlay），
         // 避免下次键盘弹出时在候选栏上方渲染上次的面板背景

@@ -24,6 +24,12 @@ import com.kingzcheung.xime.util.FileLogger
  * 服务端 8.8.0 只查 identity 非空 + 读屏活跃，不查包名签名（已查证）。
  * identity 传本进程任意非空 Binder（照天坦客户端传自有 Binder 的做法）。
  * 未公开接口，天坦改版可能封堵；绑定失败只记日志降级，不崩、不影响打字。
+ *
+ * 调用节奏照天坦原版：进全屏绑定、连上设一次穿透，尺寸变化（工具栏开/关
+ * 手势层缩高）再设一次新区域，退出清一次并解绑。绝不周期重设：日志实锤
+ * 每 500ms 重设 attempt1-11 才 effective，重设本身反复打断读屏触摸接管，
+ * 双指上滑没反应、进设置触摸浏览回不来。只有绑定未就绪（连不上/绑定
+ * 死亡/transact 失败）才重试绑定，连上后仍只设一次。
  */
 internal class TatansPassthrough(private val context: Context, private val clearOnly: Boolean = false) {
     private var remote: IBinder? = null
@@ -31,122 +37,128 @@ internal class TatansPassthrough(private val context: Context, private val clear
     private var released = false
     private var width = 0
     private var height = 0
-    // 身份 Binder 全进程共用一个：清残留的 cleaner 是新实例，若换身份，
-    // 服务端可能按身份认领穿透区、清不掉旧实例设的区域（进设置仍被盖住）。
-    private val identity: IBinder = sharedIdentity
-    // 开机后首次打开键盘：天坦读屏服务可能还没就绪/未活跃，绑定看似成功、
-    // transact 也返回成功，但服务端因读屏未活跃静默不设穿透，手势全失效。
-    // 全屏期间周期重发穿透自愈：读屏一就绪，下一轮就生效，不用用户切换。
-    private val handler = Handler(Looper.getMainLooper())
-    private var attemptCount = 0
-    private var bindRequestedAtMs = 0L
-    private var consecutiveTransactFails = 0
+    // 已成功设过的区域：同尺寸重复 start 直接跳过，不重发 transact。
+    private var appliedWidth = 0
+    private var appliedHeight = 0
+    private var applied = false
     // 是否成功发过 set 穿透：断开后 remote 为 null 时 release 无从清，
     // 靠这个标记改走绑定清残留，防半屏进设置上半屏被残留穿透盖住。
     private var everApplied = false
-    // 原始触摸真到达过手势层 = 穿透真生效：停周期重发，免得每 500ms/1.5 秒
-    // 重设模式把触摸探索反复打断（日志 attempt13-17 一直 applied ok 却只有 hover）。
+    // 身份 Binder 全进程共用一个：清残留的 cleaner 是新实例，若换身份，
+    // 服务端可能按身份认领穿透区、清不掉旧实例设的区域（进设置仍被盖住）。
+    private val identity: IBinder = sharedIdentity
+    private val handler = Handler(Looper.getMainLooper())
+    private var bindAttempts = 0
+    // 原始触摸真到达过手势层 = 穿透真生效，只记日志确认，不再触发任何重设。
     @Volatile private var effective = false
 
-    /** 手势层收到原始触摸时调用：穿透真生效，停自愈重发。 */
+    /** 手势层收到原始触摸时调用：穿透真生效，记一次日志。 */
     fun markEffective() {
         if (effective) return
         effective = true
-        handler.removeCallbacks(retryRunnable)
-        retryScheduled = false
         FileLogger.diagnostic(TAG, "event=tatans-passthrough effective")
     }
-    private var retryScheduled = false
-    private val retryRunnable = Runnable {
-        retryScheduled = false
-        retryOnce()
+
+    // 绑定看门狗：只管绑定未就绪时重试绑定，绝不重设穿透。
+    private val bindWatchdog = Runnable {
+        if (released || remote != null) return@Runnable
+        if (clearOnly) {
+            // 清残留连不上就解绑放弃，不常驻绑定；下次启动/进设置再清。
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            FileLogger.diagnostic(TAG, "event=tatans-clear-stale-timeout")
+            return@Runnable
+        }
+        FileLogger.diagnostic(TAG,
+            "event=tatans-bind-timeout attempt=$bindAttempts bound=$bound")
+        rebind()
     }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             remote = service
+            handler.removeCallbacks(bindWatchdog)
             FileLogger.diagnostic(TAG, "event=tatans-bind connected=${service != null}")
-            if (released || clearOnly) {
+            if (clearOnly && active != null) {
+                // 清残留连上时已有新全屏实例在设穿透：旧残留已被新区域覆盖，
+                // 再清会把新穿透清掉（手势失效），跳过只解绑。
+                FileLogger.diagnostic(TAG, "event=tatans-clear-stale-skipped-active")
+                remote = null
+                if (bound) runCatching { context.unbindService(connection) }
+                bound = false
+            } else if (released || clearOnly) {
                 // 全屏已退出/启动清残留才连上：立刻清穿透并解绑，不留残留区。
                 clearAndUnbind()
             } else if (service != null) {
-                consecutiveTransactFails = 0
-                applyPassthrough()
-                scheduleRetry()
+                bindAttempts = 0
+                applyPassthroughOnce()
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind disconnected")
-            remote = null
-            rebind()
+            onBindingLost()
         }
 
         override fun onBindingDied(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind binding-died")
-            remote = null
-            rebind()
+            onBindingLost()
         }
 
         override fun onNullBinding(name: ComponentName?) {
             FileLogger.diagnostic(TAG, "event=tatans-bind null-binding")
-            remote = null
-            rebind()
+            onBindingLost()
         }
     }
 
-    /** 绑定断开/死亡后自愈重绑（全屏未退出时）：解旧绑再重新 bind，连上重设穿透。 */
-    private fun rebind() {
+    /** 绑定断开/死亡：区域可能已被服务端清掉，标记未设并重试绑定，连上只设一次。 */
+    private fun onBindingLost() {
+        remote = null
+        applied = false
         if (released) return
+        if (clearOnly) {
+            if (bound) runCatching { context.unbindService(connection) }
+            bound = false
+            return
+        }
+        rebind()
+    }
+
+    private fun rebind() {
+        if (released || clearOnly) return
+        handler.removeCallbacks(bindWatchdog)
         if (bound) runCatching { context.unbindService(connection) }
         bound = false
         remote = null
-        FileLogger.diagnostic(TAG, "event=tatans-rebind attempt=$attemptCount")
-        start(width, height)
+        applied = false
+        if (++bindAttempts > MAX_BIND_ATTEMPTS) {
+            FileLogger.diagnostic(TAG, "event=tatans-bind giveup attempts=$bindAttempts")
+            return
+        }
+        FileLogger.diagnostic(TAG, "event=tatans-rebind attempt=$bindAttempts")
+        bind()
     }
 
-    private fun scheduleRetry(delayMs: Long =
-        if (attemptCount < 10) 500L else RETRY_INTERVAL_MS) {
-        if (released || retryScheduled) return
-        retryScheduled = true
-        handler.postDelayed(retryRunnable, delayMs)
+    private fun bind() {
+        val intent = Intent(ACTION).setPackage(PACKAGE)
+        bound = runCatching {
+            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrElse {
+            FileLogger.diagnostic(TAG, "event=tatans-bind failed error=${it.javaClass.simpleName}")
+            false
+        }
+        FileLogger.diagnostic(TAG,
+            "event=tatans-bind requested ok=$bound attempt=$bindAttempts width=$width height=$height")
+        handler.removeCallbacks(bindWatchdog)
+        if (bound) handler.postDelayed(bindWatchdog, BIND_TIMEOUT_MS)
+        else if (!clearOnly && !released) handler.postDelayed(bindWatchdog, BIND_TIMEOUT_MS)
     }
 
     /**
-     * 周期自愈一轮：没连上且绑定等待超时就重绑；连上了就重发穿透
-     * （开机读屏未活跃时服务端静默忽略，活跃后重发才真生效）；
-     * transact 连败两次判定绑定已死，重绑。每轮结果都记日志。
+     * 全屏开启/尺寸变化：绑定并（连上后）设穿透区 [0,0,width,height] 一次。
+     * 同尺寸重复调用直接跳过（校验循环/hover 都不许再重设打断接管）；
+     * 尺寸真变了（工具栏开/关）才设一次新区域。
      */
-    private fun retryOnce() {
-        if (released || effective) return
-        attemptCount++
-        val now = System.currentTimeMillis()
-        when {
-            remote == null && bound && now - bindRequestedAtMs > BIND_TIMEOUT_MS -> {
-                FileLogger.diagnostic(TAG,
-                    "event=tatans-retry attempt=$attemptCount state=bind-timeout waitedMs=${now - bindRequestedAtMs}")
-                rebind()
-            }
-            remote == null -> {
-                FileLogger.diagnostic(TAG,
-                    "event=tatans-retry attempt=$attemptCount state=waiting bound=$bound")
-                if (!bound) start(width, height)
-            }
-            else -> {
-                val ok = applyPassthrough()
-                FileLogger.diagnostic(TAG,
-                    "event=tatans-retry attempt=$attemptCount state=applied ok=$ok")
-                if (ok) consecutiveTransactFails = 0
-                else if (++consecutiveTransactFails >= 2) {
-                    consecutiveTransactFails = 0
-                    rebind()
-                }
-            }
-        }
-        scheduleRetry()
-    }
-
-    /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用校验重设穿透。 */
     fun start(width: Int, height: Int) {
         if (clearOnly) return
         // 释放后同一实例绝不复活：日志实锤键盘隐藏清穿透后，校验循环调 start
@@ -157,70 +169,55 @@ internal class TatansPassthrough(private val context: Context, private val clear
             return
         }
         active = this
+        if (width == this.width && height == this.height && (applied || bound)) return
         this.width = width
         this.height = height
-        if (!effective) scheduleRetry()
-        if (bound) {
-            if (remote != null && !effective) {
-                // 穿透可能被读屏重启/进程结束清掉：每次 start 都重发一遍校验。
-                if (!applyPassthrough()) rebind()
-            }
-            // bound 但 remote 还没来（开机绑定卡住）：retryOnce 超时重绑，不再干等。
-            return
+        if (remote != null) {
+            applyPassthroughOnce()
+        } else if (!bound) {
+            bindAttempts = 0
+            bind()
         }
-        val intent = Intent(ACTION).setPackage(PACKAGE)
-        bindRequestedAtMs = System.currentTimeMillis()
-        bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.getOrElse {
-            FileLogger.diagnostic(TAG, "event=tatans-bind failed error=${it.javaClass.simpleName}")
-            false
-        }
-        FileLogger.diagnostic(TAG,
-            "event=tatans-bind requested ok=$bound attempt=$attemptCount width=$width height=$height")
+        // bound 但 remote 还没来：看门狗超时重试绑定，连上后 onServiceConnected 设一次。
     }
 
     private fun bindForClear() {
-        bindRequestedAtMs = System.currentTimeMillis()
-        val intent = Intent(ACTION).setPackage(PACKAGE)
-        bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.getOrElse { false }
-        FileLogger.diagnostic(TAG, "event=tatans-clear-stale-bind ok=$bound")
-        // 连不上/超时就解绑放弃，不常驻绑定；下次启动再清。
-        handler.postDelayed({
-            if (remote == null && bound) {
-                runCatching { context.unbindService(connection) }
-                bound = false
-                FileLogger.diagnostic(TAG, "event=tatans-clear-stale-timeout")
-            }
-        }, BIND_TIMEOUT_MS)
+        bind()
     }
 
-    private fun applyPassthrough(): Boolean {
+    /** 设穿透一次：同区域已设过跳过；transact 失败判定绑定已死，重绑后连上再设。 */
+    private fun applyPassthroughOnce() {
+        if (released || clearOnly || remote == null) return
+        if (applied && appliedWidth == width && appliedHeight == height) return
         val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(1) }
         val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
             writeInt(0); writeInt(0); writeInt(width); writeInt(height)
         }
         FileLogger.diagnostic(TAG,
             "event=tatans-passthrough set okMode=$okMode okRegion=$okRegion width=$width height=$height")
-        if (okMode && okRegion) everApplied = true
-        return okMode && okRegion
+        if (okMode && okRegion) {
+            applied = true
+            appliedWidth = width
+            appliedHeight = height
+            everApplied = true
+        } else {
+            applied = false
+            rebind()
+        }
     }
 
-    /** 全屏关闭/键盘收起：清穿透区（left=-1）、通知退出全屏、解绑。未连上则标记待连上后清。 */
+    /** 全屏关闭/键盘收起/进设置：清穿透一次恢复触摸浏览并解绑。重复调用无操作。 */
     fun release() {
         if (active === this) active = null
+        if (released) return
         released = true
-        handler.removeCallbacks(retryRunnable)
-        retryScheduled = false
+        handler.removeCallbacks(bindWatchdog)
         if (!bound) {
             if (everApplied) clearStale(context, "release-unbound-applied")
             return
         }
         if (remote == null) {
-            // 还在绑定途中：onServiceConnected 里会 clearAndUnbind；同时先解绑防迟到回调漏清，
-            // 但解绑后回调可能不再来，穿透区此时尚未设置（未连上没发过 set），无残留。
+            // 还在绑定途中：先解绑防迟到回调；穿透区此时尚未设置（未连上没发过 set），无残留。
             runCatching { context.unbindService(connection) }
             bound = false
             FileLogger.diagnostic(TAG, "event=tatans-passthrough release-before-connect")
@@ -232,6 +229,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
     }
 
     private fun clearAndUnbind() {
+        handler.removeCallbacks(bindWatchdog)
         // 退出顺序照天坦：先 onInputModeChanged(false) 恢复触摸浏览，再清穿透区域。
         val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(0) }
         val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
@@ -239,6 +237,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
         }
         FileLogger.diagnostic(TAG,
             "event=tatans-passthrough clear okRegion=$okRegion okMode=$okMode")
+        applied = false
         remote = null
         if (bound) {
             runCatching { context.unbindService(connection) }
@@ -274,8 +273,8 @@ internal class TatansPassthrough(private val context: Context, private val clear
 
         /**
          * 所有退出路径统一清穿透恢复触摸浏览：退出全屏、收起键盘、离开输入框、
-         * 窗口隐藏、服务销毁。Compose dispose 可能不及时（退到桌面键盘窗口只是
-         * 隐藏不销毁），服务层回调直接清当前活跃实例，不等界面销毁。
+         * 窗口隐藏、服务销毁、进设置。Compose dispose 可能不及时（退到桌面键盘
+         * 窗口只是隐藏不销毁），服务层回调直接清当前活跃实例，不等界面销毁。
          */
         internal fun clearActive(reason: String) {
             val current = active
@@ -284,8 +283,8 @@ internal class TatansPassthrough(private val context: Context, private val clear
         }
 
         /**
-         * 进程被杀残留：下次服务启动先绑定清一遍（模式关+清区域），
-         * 恢复桌面触摸浏览，不等用户关开触摸浏览/重启读屏。
+         * 进程被杀残留/进设置兜底：绑定清一遍（模式关+清区域），
+         * 恢复触摸浏览，不等用户关开触摸浏览/重启读屏。只清一次就解绑。
          */
         internal fun clearStale(context: Context, reason: String) {
             FileLogger.diagnostic(TAG, "event=tatans-clear-stale reason=$reason")
@@ -298,8 +297,8 @@ internal class TatansPassthrough(private val context: Context, private val clear
         // 事务码照天坦输入法 8.2.8 客户端 Proxy 实测常量。
         private const val TRANSACTION_ON_INPUT_MODE_CHANGED = 2
         private const val TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH = 3
-        // 自愈重发间隔与绑定等待超时：开机读屏就绪慢，1.5 秒一轮重发到真生效。
-        private const val RETRY_INTERVAL_MS = 1500L
+        // 绑定等待超时：只重试绑定，不重设穿透。连续重绑上限防服务端拒绝时死循环。
         private const val BIND_TIMEOUT_MS = 3000L
+        private const val MAX_BIND_ATTEMPTS = 5
     }
 }

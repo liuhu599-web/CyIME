@@ -201,10 +201,16 @@ fun FullscreenCandidateOverlay(
     val twoFingerSwipeUp by rememberUpdatedState(onTwoFingerSwipeUp)
     val swipeDownExit by rememberUpdatedState(onSwipeDownExit)
     val overlay = remember { FullscreenGestureView(context) }
-    // hover 到达手势层 = 读屏还在触摸探索、穿透没真生效（开机 set 报成功也可能
-    // 被未就绪的读屏服务静默忽略）：立刻重发穿透自愈，不等周期重试。
+    // hover 到达手势层 = 读屏还在触摸探索、穿透还没真生效：只记日志，
+    // 绝不重设穿透（重设打断接管，日志 attempt1-11 才 effective 的教训）。
+    // 穿透只设一次等生效，hover 单指路在此期间照旧可用。
     val passthroughRef = remember { arrayOfNulls<TatansPassthrough>(1) }
     var lastHoverHealAtMs = remember { 0L }
+    // 工具栏开/关只改手势层高度并设一次新穿透区域，不销毁重建穿透实例
+    // （旧版 DisposableEffect 带 toolbarShown 键，每次开关都清一次再设一次，
+    // 清/设反复打断读屏接管，工具栏上半屏摸索不了）。
+    val lastToolbarShown = remember { arrayOfNulls<Boolean>(1) }
+    val toolbarShownState = rememberUpdatedState(toolbarShown)
     SideEffect {
         overlay.title = title
         overlay.subtitle = subtitle
@@ -225,13 +231,31 @@ fun FullscreenCandidateOverlay(
             val now = System.currentTimeMillis()
             if (now - lastHoverHealAtMs > 1000) {
                 lastHoverHealAtMs = now
-                FileLogger.diagnostic("FullscreenSelect", "event=hover-heal-passthrough")
-                passthroughRef[0]?.start(
-                    overlay.width.takeIf { it > 0 } ?: 1080,
-                    overlay.height.takeIf { it > 0 } ?: 1000)
+                FileLogger.diagnostic("FullscreenSelect", "event=hover-passthrough-not-effective")
             }
         }
         overlay.onSwipeDownExit = { swipeDownExit() }
+        if (enabled && overlay.parent != null && lastToolbarShown[0] != null &&
+            lastToolbarShown[0] != toolbarShown) {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getMetrics(metrics)
+            val keyboardHeight = root.height.takeIf { it > 0 } ?: (metrics.heightPixels * 2 / 5)
+            val fullHeight = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
+            val height = if (toolbarShown)
+                minOf(fullHeight, (160 * overlay.resources.displayMetrics.density).toInt())
+                else fullHeight
+            val lp = overlay.layoutParams as? WindowManager.LayoutParams
+            if (lp != null && lp.height != height) {
+                lp.height = height
+                runCatching { wm.updateViewLayout(overlay, lp) }
+                FileLogger.diagnostic("FullscreenSelect",
+                    "event=toolbar-resize toolbarShown=$toolbarShown height=$height")
+                passthroughRef[0]?.start(metrics.widthPixels, height)
+            }
+        }
+        if (enabled) lastToolbarShown[0] = toolbarShown
         overlay.invalidate()
     }
     // 手势层随键盘窗口每次显示重加：默认全屏时本层在窗口显示前就组合出来，
@@ -239,7 +263,7 @@ fun FullscreenCandidateOverlay(
     // token 上触摸进不来（工具栏点全屏是显示后才加所以正常）。键里带
     // windowShownCount，窗口一显示就销毁重加并重设穿透；token/attach 未就绪
     // 时重试到就绪为止，不再一次失败整段失效。
-    DisposableEffect(enabled, root, windowShownCount, toolbarShown) {
+    DisposableEffect(enabled, root, windowShownCount) {
         if (!enabled) return@DisposableEffect onDispose { }
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
@@ -253,19 +277,14 @@ fun FullscreenCandidateOverlay(
         val handler = Handler(Looper.getMainLooper())
         fun attempt() {
             if (cancelled) return
-            if (added) {
-                // 已加上也校验重设穿透：绑定断开/穿透被清时自愈。
-                passthrough.start(metrics.widthPixels, overlay.height.takeIf { it > 0 }
-                    ?: (metrics.heightPixels / 2))
-                return
-            }
+            if (added) return // 已加上不再重设穿透（重设打断接管）；绑定自愈在穿透内部。
             attempts++
             val keyboardHeight = root.height.takeIf { it > 0 } ?: (metrics.heightPixels * 2 / 5)
             val fullHeight = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
             // 工具栏打开：手势层与穿透区只占顶部 160dp 一条（双指上滑关闭在此条内做），
             // 上半屏其余区域触摸浏览恢复，手指从上半屏摸索能落到键盘区顶部工具栏行；
             // 旧版整层盖满上半屏+穿透同高，从上半屏摸索永远进不了工具栏。
-            val height = if (toolbarShown) minOf(fullHeight, (160 * overlay.resources.displayMetrics.density).toInt())
+            val height = if (toolbarShownState.value) minOf(fullHeight, (160 * overlay.resources.displayMetrics.density).toInt())
                 else fullHeight
             val token = root.windowToken
             if (token == null || !root.isAttachedToWindow) {
@@ -292,13 +311,13 @@ fun FullscreenCandidateOverlay(
                 runCatching { wm.addView(overlay, params) }.isSuccess
             added = ok
             FileLogger.diagnostic("FullscreenSelect",
-                "event=enable height=$height toolbarShown=$toolbarShown keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels} shown=$windowShownCount")
+                "event=enable height=$height toolbarShown=${toolbarShownState.value} keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels} shown=$windowShownCount")
             FileLogger.diagnostic("FullscreenSelect",
                 "event=window-add ok=$ok attempt=$attempts token=true")
             if (ok && !cancelled) {
                 passthrough.start(metrics.widthPixels, height)
-                // 开机首次打开：键盘窗口高度/token 可能后到，周期校验手势层高度并
-                // 重设穿透（穿透内部另有 1.5 秒重发自愈），到尺寸稳定为止。
+                // 开机首次打开：键盘窗口高度可能后到，校验手势层高度；
+                // 高度真变了才改布局并设一次新穿透区域，同尺寸绝不重设。
                 var verifyCount = 0
                 fun verify() {
                     if (cancelled || !added) return
@@ -306,7 +325,7 @@ fun FullscreenCandidateOverlay(
                     val kbH = root.height.takeIf { it > 0 }
                     val wantHeight = kbH?.let {
                         val full = (metrics.heightPixels - it).coerceAtLeast(200)
-                        if (toolbarShown) minOf(full, (160 * overlay.resources.displayMetrics.density).toInt()) else full
+                        if (toolbarShownState.value) minOf(full, (160 * overlay.resources.displayMetrics.density).toInt()) else full
                     }
                     if (wantHeight != null && overlay.height > 0 &&
                         kotlin.math.abs(wantHeight - overlay.height) > 8) {
@@ -316,13 +335,12 @@ fun FullscreenCandidateOverlay(
                             runCatching { wm.updateViewLayout(overlay, lp) }
                             FileLogger.diagnostic("FullscreenSelect",
                                 "event=window-resize verify=$verifyCount height=$wantHeight keyboardHeight=$kbH")
+                            // 尺寸真变才设一次新区域；窗口隐藏时不设（退出已清，
+                            // 桌面/设置页触摸浏览不能再被抢，看 windowVisibility）。
+                            if (root.isShown && root.windowVisibility == View.VISIBLE)
+                                passthrough.start(metrics.widthPixels, wantHeight)
                         }
                     }
-                    // 窗口隐藏时不重设穿透（退出路径已清，桌面/设置页触摸浏览不能再被抢；
-                    // isShown 在键盘隐藏后仍可能为真，必须看 windowVisibility）。
-                    if (root.isShown && root.windowVisibility == View.VISIBLE)
-                        passthrough.start(metrics.widthPixels,
-                        wantHeight ?: overlay.height.takeIf { it > 0 } ?: height)
                     if (verifyCount < 20) handler.postDelayed({ verify() }, 1000)
                 }
                 handler.postDelayed({ verify() }, 600)
