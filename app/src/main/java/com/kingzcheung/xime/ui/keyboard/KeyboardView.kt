@@ -1295,7 +1295,9 @@ fun KeyboardView(
         // 半屏单指上滑进全屏：旧版挂候选栏 Box 的 pointerInput，读屏触摸探索下
         // 子节点（候选/工具栏）先拿到 hover、Box 判定不触发，且滑出顶边 exit 坐标
         // 停在 0 附近不满足 <0。改在键盘根容器 dispatchHover/Touch 只观察不消费：
-        // 候选栏区（顶部 120dp 内）起手上滑满 36dp，或从顶边滑出，即进全屏；
+        // 候选栏区（顶部 120dp 内）起手上滑满 12dp，或从顶边滑出，即进全屏；
+        // 真机日志上滑 dy 多为 -32/-52/-99px（读屏收坐标），36dp 门槛几乎够不到，
+        // 故降门槛并以轨迹最小 Y 判定（exit 坐标回落也不丢）。
         // 候选横滑摸选与工具栏零停稳照常分发不受影响。
         val enterFullscreenBySwipe = rememberUpdatedState {
             if (!fullscreenMode) {
@@ -1320,8 +1322,9 @@ fun KeyboardView(
             }
             val density = quickContext.resources.displayMetrics.density
             val regionPx = 120f * density
-            val thresholdPx = 36f * density
-            var startX = 0f; var startY = 0f; var tracking = false; var fired = false
+            val thresholdPx = 12f * density
+            var startX = 0f; var startY = 0f; var minY = 0f; var dxAtMinY = 0f
+            var tracking = false; var fired = false
             container?.gestureObserver = { event, isHover ->
                 val action = event.actionMasked
                 val isStart = action == android.view.MotionEvent.ACTION_HOVER_ENTER ||
@@ -1334,27 +1337,31 @@ fun KeyboardView(
                 when {
                     isStart -> {
                         if (event.y <= regionPx) {
-                            startX = event.x; startY = event.y; tracking = true; fired = false
+                            startX = event.x; startY = event.y; minY = event.y; dxAtMinY = 0f
+                            tracking = true; fired = false
                             com.kingzcheung.xime.util.FileLogger.diagnostic(
                                 "FullscreenSelect",
                                 "event=half-swipe-up start hover=$isHover y=${event.y.toInt()}")
                         } else tracking = false
                     }
-                    isMove -> if (tracking && !fired &&
-                        fullscreenSwipeUp(event.x - startX, event.y - startY, thresholdPx)) {
-                        fired = true; tracking = false
-                        enterFullscreenBySwipe.value()
+                    isMove -> if (tracking && !fired) {
+                        if (event.y < minY) { minY = event.y; dxAtMinY = event.x - startX }
+                        if (fullscreenSwipeUp(dxAtMinY, minY - startY, thresholdPx)) {
+                            fired = true; tracking = false
+                            enterFullscreenBySwipe.value()
+                        }
                     }
                     isExit -> {
+                        if (event.y < minY) { minY = event.y; dxAtMinY = event.x - startX }
                         if (tracking && !fired && fullscreenSwipeUp(
-                                event.x - startX, event.y - startY, thresholdPx,
-                                exitYPx = event.y, topEdgePx = 8f * density)) {
+                                dxAtMinY, minY - startY, thresholdPx,
+                                exitYPx = minY, topEdgePx = 8f * density)) {
                             fired = true
                             enterFullscreenBySwipe.value()
                         }
                         if (tracking) com.kingzcheung.xime.util.FileLogger.diagnostic(
                             "FullscreenSelect",
-                            "event=half-swipe-up exit dy=${(event.y - startY).toInt()} fired=$fired")
+                            "event=half-swipe-up exit dy=${(minY - startY).toInt()} fired=$fired")
                         tracking = false
                     }
                     isEnd -> tracking = false

@@ -172,7 +172,7 @@ class EditorStatisticsTest {
         assertEquals("零个字符", fullscreenStatisticsAnnouncement(window("", 0), secret = false))
         assertEquals("密码框，六个字符",
             fullscreenStatisticsAnnouncement(window("secret", 6), secret = true))
-        assertEquals("abc。至少三个字符，内容读不全。",
+        assertEquals("abc。至少三个字符。",
             fullscreenStatisticsAnnouncement(window("abc", 3, tailComplete = false), secret = false))
     }
 }

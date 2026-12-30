@@ -117,6 +117,12 @@ internal fun classifyTwoFinger(durationMs: Long, dxPx: Float, dyPx: Float,
     else -> TwoFingerGesture.DRAG
 }
 
+/** 选字步进最小间隔：快速滑多步合并会逐个打断朗读听着像跳字，节流到朗读跟得上。 */
+internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 280L
+
+internal fun fullscreenStepAllowed(nowMs: Long, lastStepAtMs: Long): Boolean =
+    nowMs - lastStepAtMs >= FULLSCREEN_STEP_MIN_INTERVAL_MS
+
 internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommitAtMs: Long): Boolean =
     nowMs - lastSlideAtMs > FULLSCREEN_SLIDE_CLICK_GUARD_MS &&
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
@@ -262,6 +268,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var twoFingerStepsEmitted = 0
     private var lastTwoFingerEndAt = 0L
     private var lastSlideAtMs = 0L
+    private var lastStepAtMs = 0L
     private var lastCommitAtMs = 0L
     private var rawDownAtMs = 0L
     private var rawLastX = 0f
@@ -319,10 +326,18 @@ private class FullscreenGestureView(context: Context) : View(context) {
         return true
     }
 
-    private fun slideStep(dir: Int, source: String) {
-        lastSlideAtMs = System.currentTimeMillis()
+    /** 步进节流：280ms 内只走一个候选，多余步数丢弃并由调用方重锚，逐个不跳、朗读不被打断。 */
+    private fun slideStep(dir: Int, source: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (!fullscreenStepAllowed(now, lastStepAtMs)) {
+            FileLogger.diagnostic("FullscreenSelect", "event=slide-throttled source=$source dir=$dir")
+            return false
+        }
+        lastStepAtMs = now
+        lastSlideAtMs = now
         FileLogger.diagnostic("FullscreenSelect", "event=slide source=$source dir=$dir")
         onMove(dir)
+        return true
     }
 
     /**
@@ -340,8 +355,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
             MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverMoves++
                 val steps = hoverSlide.move(event.x)
-                for (dir in steps) {
-                    hoverSteps++; slideStep(dir, "hover")
+                if (steps.isNotEmpty()) {
+                    if (slideStep(steps.first(), "hover")) hoverSteps++
+                    hoverSlide.enter(event.x)
                 }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
@@ -467,8 +483,10 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     val jump = abs(event.x - rawLastX)
                     rawLastX = event.x
                     if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jump, stepPx)) {
-                        for (dir in touchSlide.move(event.x)) {
-                            rawStepsEmitted++; slideStep(dir, "raw-single")
+                        val steps = touchSlide.move(event.x)
+                        if (steps.isNotEmpty()) {
+                            if (slideStep(steps.first(), "raw-single")) rawStepsEmitted++
+                            touchSlide.enter(event.x)
                         }
                     } else {
                         touchSlide.enter(event.x)
@@ -524,16 +542,17 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     }
                     return true
                 }
-                // 快速单指滑抬起补判定：左右都补，起止横移满一步补齐步数；
+                // 快速单指滑抬起补判定：整个手势只补一步（已步进过不再补），防快速滑跳字；
                 // 合成点击起止同点不会误补，下滑回半屏优先。
                 if (event.actionMasked == MotionEvent.ACTION_UP && !singleSwipeFired) {
                     when {
                         fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, 80f * density) ->
                             onSwipeDownExit()
-                        event.eventTime - rawDownAtMs >= RAW_SLIDE_MIN_MS ->
-                            for (dir in touchSlide.finish(event.x)) {
-                                rawStepsEmitted++; slideStep(dir, "raw-single-up")
-                            }
+                        event.eventTime - rawDownAtMs >= RAW_SLIDE_MIN_MS &&
+                            rawStepsEmitted == 0 && abs(event.x - rawDownX) >= stepPx -> {
+                            val dir = if (event.x > rawDownX) 1 else -1
+                            if (slideStep(dir, "raw-single-up")) rawStepsEmitted++
+                        }
                     }
                 }
                 touchSlide.exit()

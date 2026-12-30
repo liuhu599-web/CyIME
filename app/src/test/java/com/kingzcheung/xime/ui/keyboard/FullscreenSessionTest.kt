@@ -79,6 +79,16 @@ class FullscreenSessionTest {
         assertTrue(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
         assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -10f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
         assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 60f, topEdgePx = 8f))
+        // 真机日志 dy=-32/-52px：12dp 门槛（约32px）小距离上滑即触发，横滑不误触。
+        assertTrue(fullscreenSwipeUp(dxPx = 5f, dyPx = -32f, thresholdPx = 32f))
+        assertFalse(fullscreenSwipeUp(dxPx = -80f, dyPx = -32f, thresholdPx = 32f))
+        assertFalse(fullscreenSwipeUp(dxPx = 2f, dyPx = -8f, thresholdPx = 32f))
+    }
+
+    @Test fun stepThrottleOneCandidatePerInterval() {
+        assertTrue(fullscreenStepAllowed(nowMs = 1000, lastStepAtMs = 0))
+        assertFalse(fullscreenStepAllowed(nowMs = 1100, lastStepAtMs = 1000))
+        assertTrue(fullscreenStepAllowed(nowMs = 1280, lastStepAtMs = 1000))
     }
 
     @Test fun twoFingerQuickVsDragClassification() {

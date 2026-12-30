@@ -107,7 +107,7 @@ internal fun editorStatisticsAnnouncement(window: EditorTextWindow?, secret: Boo
 
 /**
  * 全屏双指轻点统计（用户口径）：先全文朗读一次，再念字数，如「你好。两个字符。」。
- * 不念行数光标位置；空框念零个字符；密码框只念字符数不念全文；读不全时说明。
+ * 不念行数光标位置；空框念零个字符；密码框只念字符数不念全文；不完整只念至少，不加读不全提示。
  */
 internal fun fullscreenStatisticsAnnouncement(window: EditorTextWindow?, secret: Boolean): String {
     if (window == null) return if (secret) "密码框，读不到编辑框内容" else "读不到编辑框内容"
@@ -115,14 +115,14 @@ internal fun fullscreenStatisticsAnnouncement(window: EditorTextWindow?, secret:
     val total = codePointCount(text, 0, text.length)
     if (secret) {
         return when {
-            text.isEmpty() && !window.complete -> "密码框，字符数读不全"
+            text.isEmpty() -> "密码框，零个字符"
             window.complete -> "密码框，${chineseCount(total)}个字符"
             else -> "密码框，至少${chineseCount(total)}个字符"
         }
     }
-    if (text.isEmpty()) return if (window.complete) "零个字符" else "内容读不全"
+    if (text.isEmpty()) return "零个字符"
     val tail = if (window.complete) "${chineseCount(total)}个字符"
-        else "至少${chineseCount(total)}个字符，内容读不全"
+        else "至少${chineseCount(total)}个字符"
     return "$text。$tail。"
 }
 
