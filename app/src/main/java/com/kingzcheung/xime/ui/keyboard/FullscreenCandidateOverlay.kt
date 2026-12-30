@@ -183,6 +183,8 @@ fun FullscreenCandidateOverlay(
     onTwoFingerSwipeUp: () -> Unit = {},
     windowShownCount: Long = 0,
     onSwipeDownExit: () -> Unit = {},
+    /** 工具栏打开时手势层缩到顶部一条、穿透区同高，上半屏其余区域恢复触摸浏览摸选工具栏。 */
+    toolbarShown: Boolean = false,
 ) {
     val context = LocalContext.current
     val root = LocalView.current
@@ -237,7 +239,7 @@ fun FullscreenCandidateOverlay(
     // token 上触摸进不来（工具栏点全屏是显示后才加所以正常）。键里带
     // windowShownCount，窗口一显示就销毁重加并重设穿透；token/attach 未就绪
     // 时重试到就绪为止，不再一次失败整段失效。
-    DisposableEffect(enabled, root, windowShownCount) {
+    DisposableEffect(enabled, root, windowShownCount, toolbarShown) {
         if (!enabled) return@DisposableEffect onDispose { }
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
@@ -259,7 +261,12 @@ fun FullscreenCandidateOverlay(
             }
             attempts++
             val keyboardHeight = root.height.takeIf { it > 0 } ?: (metrics.heightPixels * 2 / 5)
-            val height = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
+            val fullHeight = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
+            // 工具栏打开：手势层与穿透区只占顶部 160dp 一条（双指上滑关闭在此条内做），
+            // 上半屏其余区域触摸浏览恢复，手指从上半屏摸索能落到键盘区顶部工具栏行；
+            // 旧版整层盖满上半屏+穿透同高，从上半屏摸索永远进不了工具栏。
+            val height = if (toolbarShown) minOf(fullHeight, (160 * overlay.resources.displayMetrics.density).toInt())
+                else fullHeight
             val token = root.windowToken
             if (token == null || !root.isAttachedToWindow) {
                 if (attempts <= 150) {
@@ -285,7 +292,7 @@ fun FullscreenCandidateOverlay(
                 runCatching { wm.addView(overlay, params) }.isSuccess
             added = ok
             FileLogger.diagnostic("FullscreenSelect",
-                "event=enable height=$height keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels} shown=$windowShownCount")
+                "event=enable height=$height toolbarShown=$toolbarShown keyboardHeight=$keyboardHeight screenH=${metrics.heightPixels} shown=$windowShownCount")
             FileLogger.diagnostic("FullscreenSelect",
                 "event=window-add ok=$ok attempt=$attempts token=true")
             if (ok && !cancelled) {
@@ -297,7 +304,10 @@ fun FullscreenCandidateOverlay(
                     if (cancelled || !added) return
                     verifyCount++
                     val kbH = root.height.takeIf { it > 0 }
-                    val wantHeight = kbH?.let { (metrics.heightPixels - it).coerceAtLeast(200) }
+                    val wantHeight = kbH?.let {
+                        val full = (metrics.heightPixels - it).coerceAtLeast(200)
+                        if (toolbarShown) minOf(full, (160 * overlay.resources.displayMetrics.density).toInt()) else full
+                    }
                     if (wantHeight != null && overlay.height > 0 &&
                         kotlin.math.abs(wantHeight - overlay.height) > 8) {
                         val lp = overlay.layoutParams as? WindowManager.LayoutParams

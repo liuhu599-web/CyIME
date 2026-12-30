@@ -1385,6 +1385,7 @@ fun KeyboardView(
                                 "switch-off" -> {
                                     quickView.announceForAccessibility(
                                         "验证码自动获取开关没开，正在打开设置，请在剪贴板里打开它")
+                                    fullscreenMode = false; fullscreenToolbarShown = false
                                     callbacks.onSettings?.invoke(); viewModel.closeOverlay()
                                 }
                                 "never-received" -> quickView.announceForAccessibility(
@@ -1415,7 +1416,14 @@ fun KeyboardView(
                             quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
                         }
                     })
-                    ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
+                    ToolbarButton.SETTINGS -> ({
+                        // 进设置先退全屏关工具栏：手势层窗口随之销毁、穿透同步清掉，
+                        // 设置页触摸浏览立刻恢复；旧版只启动设置页，全屏层还盖着上半屏，
+                        // 手势没切换回来、设置操作不了。回键盘按设置常驻值重新进全屏。
+                        fullscreenMode = false
+                        fullscreenToolbarShown = false
+                        callbacks.onSettings?.invoke(); viewModel.closeOverlay()
+                    })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
                     ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))
                         ({ viewModel.closeOverlay(); com.kingzcheung.xime.ui.caption.CaptionActivity.open(quickContext) }) else return null
@@ -1950,6 +1958,7 @@ fun KeyboardView(
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
                 FullscreenCandidateOverlay(
                     enabled = fullscreenMode,
+                    toolbarShown = fullscreenToolbarShown,
                     windowShownCount = state.windowShownCount,
                     title = fsText,
                     subtitle = when {
@@ -2040,7 +2049,7 @@ fun KeyboardView(
                     onTwoFingerSwipeUp = {
                         fullscreenToolbarShown = !fullscreenToolbarShown
                         quickView.announceForAccessibility(
-                            if (fullscreenToolbarShown) "工具栏已打开" else "工具栏已关闭")
+                            if (fullscreenToolbarShown) "工具栏已打开，上半屏可摸索，屏幕顶部双指上滑关闭" else "工具栏已关闭")
                     },
                     onCursorStep = { dir ->
                         callbacks.onToolbarEditingAction?.invoke(

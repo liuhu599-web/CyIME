@@ -31,7 +31,9 @@ internal class TatansPassthrough(private val context: Context, private val clear
     private var released = false
     private var width = 0
     private var height = 0
-    private val identity: IBinder = Binder()
+    // 身份 Binder 全进程共用一个：清残留的 cleaner 是新实例，若换身份，
+    // 服务端可能按身份认领穿透区、清不掉旧实例设的区域（进设置仍被盖住）。
+    private val identity: IBinder = sharedIdentity
     // 开机后首次打开键盘：天坦读屏服务可能还没就绪/未活跃，绑定看似成功、
     // transact 也返回成功，但服务端因读屏未活跃静默不设穿透，手势全失效。
     // 全屏期间周期重发穿透自愈：读屏一就绪，下一轮就生效，不用用户切换。
@@ -267,6 +269,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
 
     companion object {
         private const val TAG = "FullscreenSelect"
+        private val sharedIdentity: IBinder = Binder()
         @Volatile private var active: TatansPassthrough? = null
 
         /**
