@@ -463,6 +463,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // Connection changes must also recompose the full screen keyboard when compact stays false.
     private var hardwareKeyboardDisplay by mutableStateOf(HardwareKeyboardDisplayState())
     private var settingsPreviewEditor by mutableStateOf(false)
+    /** 进设置标记：本次设置会话不进默认全屏。工具栏点设置时置位，本应用编辑框
+     *  （含设置页试打/预览）保持，别的（外应用）编辑框一开始就清掉、不受影响。
+     *  只靠包名判定不够：onFinishInput 先把 isOwnAppEditor 清成 false，设置页
+     *  onStartInput 又可能走 resumeCompositionAfterRestart 提前返回、来不及更新
+     *  标记，fullscreenMode 就按默认全屏重新 enable 盖住设置页（01:00:28 日志）。 */
+    private var suppressFullscreenForSettings = false
+
+    /** 工具栏进设置前调用：立刻置标记并让 UI 状态生效，手势层随之退出。 */
+    internal fun markOpeningSettings() {
+        suppressFullscreenForSettings = true
+        if (!uiState.value.isOwnAppEditor)
+            uiState.value = uiState.value.copy(isOwnAppEditor = true)
+        FileLogger.diagnostic("FullscreenSelect", "event=settings-suppress-fullscreen mark")
+    }
     private var settingsPreviewPanel by mutableStateOf<KeyboardPanelLaunch.Panel?>(null)
     private var settingsExample by mutableStateOf(KeyboardPanelLaunch.Example.Keyboard)
     private val previewCandidates = CandidateState(inputText = "shili", preeditText = "shi li",
@@ -5732,6 +5746,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if ((preview || settingsPreviewEditor) && requestedTool != KeyboardPanelLaunch.Panel.ARRANGE &&
             (keyboardViewModel.page.value as? KeyboardPage.Overlay)?.route == OverlayRoute.ToolbarCustomize) keyboardViewModel.closeOverlay()
         settingsPreviewEditor = preview
+        // 全屏抑制判定必须在任何提前返回（resumeCompositionAfterRestart 等）之前
+        // 落到 UI 状态：本应用编辑框（含预览/试打）或进设置标记在身都不进默认
+        // 全屏；外应用编辑框清标记、照常默认全屏。包名判定本身没错（日志
+        // app=com.cyletix.cyime.sr.test 与 packageName 一致），失效在时序。
+        val ownApp = attribute?.packageName == packageName
+        if (!ownApp && !attribute?.packageName.isNullOrEmpty())
+            suppressFullscreenForSettings = false
+        val suppressFullscreen = ownApp || suppressFullscreenForSettings
+        if (uiState.value.isOwnAppEditor != suppressFullscreen)
+            uiState.value = uiState.value.copy(isOwnAppEditor = suppressFullscreen)
+        FileLogger.diagnostic("FullscreenSelect",
+            "event=start-input ownApp=$ownApp preview=$preview suppress=$suppressFullscreen")
         settingsPreviewPanel = requestedTool
         settingsExample = KeyboardPanelLaunch.Example.entries.firstOrNull { preview && it.option == attribute?.privateImeOptions }
             ?: KeyboardPanelLaunch.Example.Keyboard
@@ -5871,7 +5897,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (editorPresentation.currentSchemaId != uiState.value.currentSchemaId) schemaNameStale = true
         uiState.value = uiState.value.copy(
             inputSessionId = System.nanoTime(),
-            isOwnAppEditor = attribute?.packageName == packageName && !settingsPreviewEditor,
+            isOwnAppEditor = suppressFullscreen,
             // 语言键菜单里中文指向进框前的方案：网址、邮箱框和可见密码框（代码编辑器）都先给英文、能切回中文。
             isAddressField = editorInputPolicy.field.allowsNativeInput,
             isAsciiMode = editorPresentation.isAsciiMode,
@@ -7091,7 +7117,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (uiState.value.voiceCollapsed) uiState.value = uiState.value.copy(voiceCollapsed = false)
         voicePillByUser = false
         // 即使 Compose 在隐藏时尚未销毁，旧手写回调也不能再写入宿主。
-        uiState.value = uiState.value.copy(inputSessionId = System.nanoTime(), isOwnAppEditor = false)
+        // isOwnAppEditor 不在此清：清成 false 会让 fullscreenMode 在转场期按默认
+        // 全屏重新 enable（进设置盖上半屏的时序根源）。下一个编辑框开始时由
+        // onStartInput 按包名/进设置标记重新判定，外应用框不受影响。
+        uiState.value = uiState.value.copy(inputSessionId = System.nanoTime())
         closeToolPanel()
         // 输入会话结束：关闭残留的面板页面（表情/符号等 overlay），
         // 避免下次键盘弹出时在候选栏上方渲染上次的面板背景

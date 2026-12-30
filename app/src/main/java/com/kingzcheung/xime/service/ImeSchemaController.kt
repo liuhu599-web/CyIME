@@ -369,6 +369,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         // 进设置前清穿透恢复触摸浏览：半屏工具栏进设置操作不了，多为上次全屏
         // 穿透残留（断开后 release 无 remote 可清）盖住设置页上半屏。先清活跃实例，
         // 再绑定清一遍残留，不等窗口隐藏回调（半屏时活跃实例可能已是 null）。
+        // 先记进设置标记：本次设置会话不进默认全屏（别的编辑框开始时自动清）。
+        service.markOpeningSettings()
         com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("open-settings")
         com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearStale(service, "open-settings")
         runCatching { service.requestHideSelf(0) }

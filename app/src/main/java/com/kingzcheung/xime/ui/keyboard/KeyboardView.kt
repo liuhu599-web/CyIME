@@ -1960,7 +1960,8 @@ fun KeyboardView(
                 val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
                 FullscreenCandidateOverlay(
-                    enabled = fullscreenMode,
+                    // 本应用页面/进设置会话硬拦：fullscreenMode 转场期残留为真也不盖设置页。
+                    enabled = fullscreenMode && !state.isOwnAppEditor,
                     toolbarShown = fullscreenToolbarShown,
                     windowShownCount = state.windowShownCount,
                     title = fsText,
