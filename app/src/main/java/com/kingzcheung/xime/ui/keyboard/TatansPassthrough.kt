@@ -42,6 +42,18 @@ internal class TatansPassthrough(private val context: Context, private val clear
     // 是否成功发过 set 穿透：断开后 remote 为 null 时 release 无从清，
     // 靠这个标记改走绑定清残留，防半屏进设置上半屏被残留穿透盖住。
     private var everApplied = false
+    // 原始触摸真到达过手势层 = 穿透真生效：停周期重发，免得每 500ms/1.5 秒
+    // 重设模式把触摸探索反复打断（日志 attempt13-17 一直 applied ok 却只有 hover）。
+    @Volatile private var effective = false
+
+    /** 手势层收到原始触摸时调用：穿透真生效，停自愈重发。 */
+    fun markEffective() {
+        if (effective) return
+        effective = true
+        handler.removeCallbacks(retryRunnable)
+        retryScheduled = false
+        FileLogger.diagnostic(TAG, "event=tatans-passthrough effective")
+    }
     private var retryScheduled = false
     private val retryRunnable = Runnable {
         retryScheduled = false
@@ -104,7 +116,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
      * transact 连败两次判定绑定已死，重绑。每轮结果都记日志。
      */
     private fun retryOnce() {
-        if (released) return
+        if (released || effective) return
         attemptCount++
         val now = System.currentTimeMillis()
         when {
@@ -135,14 +147,19 @@ internal class TatansPassthrough(private val context: Context, private val clear
     /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用校验重设穿透。 */
     fun start(width: Int, height: Int) {
         if (clearOnly) return
-        // 退出路径清过后若全屏层还在（换输入框），校验/hover 自愈可重新启用。
-        released = false
+        // 释放后同一实例绝不复活：日志实锤键盘隐藏清穿透后，校验循环调 start
+        // 又重新绑定设穿透盖住设置页/桌面（半屏进设置操作不了）。换输入框/
+        // 重新全屏时界面层会新建实例，不靠旧实例复活。
+        if (released) {
+            FileLogger.diagnostic(TAG, "event=tatans-start-after-release-ignored")
+            return
+        }
         active = this
         this.width = width
         this.height = height
-        scheduleRetry()
+        if (!effective) scheduleRetry()
         if (bound) {
-            if (remote != null) {
+            if (remote != null && !effective) {
                 // 穿透可能被读屏重启/进程结束清掉：每次 start 都重发一遍校验。
                 if (!applyPassthrough()) rebind()
             }

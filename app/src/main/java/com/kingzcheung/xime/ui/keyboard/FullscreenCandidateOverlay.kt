@@ -218,6 +218,7 @@ fun FullscreenCandidateOverlay(
         overlay.hasCandidates = hasCandidates
         overlay.onDoubleTapNoCandidate = { doubleTapNoCandidate() }
         overlay.onTwoFingerSwipeUp = { twoFingerSwipeUp() }
+        overlay.onRawTouchWhileFullscreen = { passthroughRef[0]?.markEffective() }
         overlay.onHoverWhileFullscreen = {
             val now = System.currentTimeMillis()
             if (now - lastHoverHealAtMs > 1000) {
@@ -353,6 +354,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     var onDoubleTapNoCandidate: () -> Unit = {}
     var onTwoFingerSwipeUp: () -> Unit = {}
     var onHoverWhileFullscreen: () -> Unit = {}
+    var onRawTouchWhileFullscreen: () -> Unit = {}
     var onSwipeDownExit: () -> Unit = {}
 
     private val density = resources.displayMetrics.density
@@ -596,6 +598,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onRawTouchWhileFullscreen()
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=raw-touch action=down pointers=${event.pointerCount}")
                 if (event.pointerCount == 1) {
