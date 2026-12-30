@@ -153,6 +153,8 @@ class SettingsEffectGateTest {
             "reverse_delete_swipe" to "删除键单独反向已删，旧值不读",
             "clear_swipe_percent" to "滑动清空距离已删，强制 100%",
             "glide_preview" to "滑行已封死，预览开关旧值不读",
+            "pen_auto_handwriting" to "拔笔自动手写已删（开关审计），服务层对齐强制关，旧值不读",
+            "stylus_field_handwriting" to "输入框用笔写已删（开关审计），服务层对齐强制关，旧值不读",
             "cursor_step_dp" to "键盘滑动移光标已删，灵敏度固定默认",
             "cursor_swipe_lines" to "键盘滑动移光标已删，行数固定默认",
             "bottom_lift_cursor" to "底部留白滑动移光标已删，强制关",
