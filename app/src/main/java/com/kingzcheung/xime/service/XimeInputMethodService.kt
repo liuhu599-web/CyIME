@@ -1936,6 +1936,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onCreate() {
         super.onCreate()
         ImeServiceLiveness.alive = true
+        // 全屏穿透残留（进程被杀没清成）：启动先清，恢复触摸浏览。
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearStale(this, "service-create")
         // 允许 IME 窗口绘制到摄像头挖孔/刘海区域（横屏时背景覆盖全屏）
         window.window?.attributes?.layoutInDisplayCutoutMode =
             android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -6712,6 +6714,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         else EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("finish-input")
         if (directBootLocked) {
             super.onFinishInput()
             return
@@ -6778,6 +6781,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("finish-input-view")
         if (directBootLocked) {
             super.onFinishInputView(finishingInput)
             return
@@ -6835,6 +6839,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowHidden() {
+        // 退到桌面/收起键盘：立刻清穿透恢复触摸浏览，不等 Compose dispose。
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("window-hidden")
         if (directBootLocked) {
             super.onWindowHidden()
             imeWindowShown = false
@@ -7644,6 +7650,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("service-destroy")
         ImeServiceLiveness.alive = false
         cancelDirectBootUnlock?.invoke()
         cancelDirectBootUnlock = null

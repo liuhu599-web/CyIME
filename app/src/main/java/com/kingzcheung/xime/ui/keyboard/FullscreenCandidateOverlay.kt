@@ -299,7 +299,8 @@ fun FullscreenCandidateOverlay(
                                 "event=window-resize verify=$verifyCount height=$wantHeight keyboardHeight=$kbH")
                         }
                     }
-                    passthrough.start(metrics.widthPixels,
+                    // 窗口隐藏时不重设穿透（退出路径已清，桌面触摸浏览不能再被抢）。
+                    if (root.isShown) passthrough.start(metrics.widthPixels,
                         wantHeight ?: overlay.height.takeIf { it > 0 } ?: height)
                     if (verifyCount < 20) handler.postDelayed({ verify() }, 1000)
                 }

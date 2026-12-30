@@ -25,7 +25,7 @@ import com.kingzcheung.xime.util.FileLogger
  * identity 传本进程任意非空 Binder（照天坦客户端传自有 Binder 的做法）。
  * 未公开接口，天坦改版可能封堵；绑定失败只记日志降级，不崩、不影响打字。
  */
-internal class TatansPassthrough(private val context: Context) {
+internal class TatansPassthrough(private val context: Context, private val clearOnly: Boolean = false) {
     private var remote: IBinder? = null
     private var bound = false
     private var released = false
@@ -49,8 +49,8 @@ internal class TatansPassthrough(private val context: Context) {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             remote = service
             FileLogger.diagnostic(TAG, "event=tatans-bind connected=${service != null}")
-            if (released) {
-                // 全屏已退出才连上：立刻清穿透并解绑，不留残留区。
+            if (released || clearOnly) {
+                // 全屏已退出/启动清残留才连上：立刻清穿透并解绑，不留残留区。
                 clearAndUnbind()
             } else if (service != null) {
                 consecutiveTransactFails = 0
@@ -131,7 +131,10 @@ internal class TatansPassthrough(private val context: Context) {
 
     /** 全屏开启：绑定并（连上后）设穿透区 [0,0,width,height]。重复调用校验重设穿透。 */
     fun start(width: Int, height: Int) {
-        if (released) return
+        if (clearOnly) return
+        // 退出路径清过后若全屏层还在（换输入框），校验/hover 自愈可重新启用。
+        released = false
+        active = this
         this.width = width
         this.height = height
         scheduleRetry()
@@ -155,6 +158,23 @@ internal class TatansPassthrough(private val context: Context) {
             "event=tatans-bind requested ok=$bound attempt=$attemptCount width=$width height=$height")
     }
 
+    private fun bindForClear() {
+        bindRequestedAtMs = System.currentTimeMillis()
+        val intent = Intent(ACTION).setPackage(PACKAGE)
+        bound = runCatching {
+            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrElse { false }
+        FileLogger.diagnostic(TAG, "event=tatans-clear-stale-bind ok=$bound")
+        // 连不上/超时就解绑放弃，不常驻绑定；下次启动再清。
+        handler.postDelayed({
+            if (remote == null && bound) {
+                runCatching { context.unbindService(connection) }
+                bound = false
+                FileLogger.diagnostic(TAG, "event=tatans-clear-stale-timeout")
+            }
+        }, BIND_TIMEOUT_MS)
+    }
+
     private fun applyPassthrough(): Boolean {
         val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(1) }
         val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
@@ -167,6 +187,7 @@ internal class TatansPassthrough(private val context: Context) {
 
     /** 全屏关闭/键盘收起：清穿透区（left=-1）、通知退出全屏、解绑。未连上则标记待连上后清。 */
     fun release() {
+        if (active === this) active = null
         released = true
         handler.removeCallbacks(retryRunnable)
         retryScheduled = false
@@ -183,10 +204,11 @@ internal class TatansPassthrough(private val context: Context) {
     }
 
     private fun clearAndUnbind() {
+        // 退出顺序照天坦：先 onInputModeChanged(false) 恢复触摸浏览，再清穿透区域。
+        val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(0) }
         val okRegion = transact(TRANSACTION_SET_TOUCH_EXPLORE_PASS_THROUGH) {
             writeInt(-1); writeInt(0); writeInt(0); writeInt(0)
         }
-        val okMode = transact(TRANSACTION_ON_INPUT_MODE_CHANGED) { writeInt(0) }
         FileLogger.diagnostic(TAG,
             "event=tatans-passthrough clear okRegion=$okRegion okMode=$okMode")
         remote = null
@@ -219,6 +241,28 @@ internal class TatansPassthrough(private val context: Context) {
 
     companion object {
         private const val TAG = "FullscreenSelect"
+        @Volatile private var active: TatansPassthrough? = null
+
+        /**
+         * 所有退出路径统一清穿透恢复触摸浏览：退出全屏、收起键盘、离开输入框、
+         * 窗口隐藏、服务销毁。Compose dispose 可能不及时（退到桌面键盘窗口只是
+         * 隐藏不销毁），服务层回调直接清当前活跃实例，不等界面销毁。
+         */
+        internal fun clearActive(reason: String) {
+            val current = active
+            FileLogger.diagnostic(TAG, "event=tatans-clear-active reason=$reason had=${current != null}")
+            current?.release()
+        }
+
+        /**
+         * 进程被杀残留：下次服务启动先绑定清一遍（模式关+清区域），
+         * 恢复桌面触摸浏览，不等用户关开触摸浏览/重启读屏。
+         */
+        internal fun clearStale(context: Context, reason: String) {
+            FileLogger.diagnostic(TAG, "event=tatans-clear-stale reason=$reason")
+            val cleaner = TatansPassthrough(context.applicationContext, clearOnly = true)
+            cleaner.bindForClear()
+        }
         private const val PACKAGE = "com.android.tback"
         private const val ACTION = "tatans.intent.action.IME_SERVICE"
         private const val DESCRIPTOR = "net.tatans.soundback.ITatansImeService"
