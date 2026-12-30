@@ -9,6 +9,10 @@ import java.io.File
  * 次数存本机文件，含单字，随自学习词库导出导入。语音上屏不计（防污染）。
  */
 internal object CandidateLearning {
+    /** 完整拼音音节表（复用双拼方案的音节清单）：打满音节后不再认前缀常选。 */
+    private val COMPLETE_SYLLABLES: Set<String> by lazy {
+        com.kingzcheung.xime.settings.DoublePinyinScheme.SYLLABLES.toSet()
+    }
     const val FILE = "voice/candidate_counts.txt"
     private const val MAX_ENTRIES = 2000
     @Volatile private var cache: Pair<String, Map<Pair<String, String>, Int>>? = null
@@ -195,6 +199,9 @@ internal object CandidateLearning {
         val c = code.lowercase().filter { it in 'a'..'z' }
         if (c.isEmpty()) return false
         if (keyCode == c) return true
+        // 已打完整拼音音节时精确候选优先：ha 是完整音节，hang 的「行」只是前缀匹配，
+        // 不许靠常选顶到 ha 的「哈」前面。没打完（ti 之于 tian）才认前缀。
+        if (c in COMPLETE_SYLLABLES) return false
         return word.length == 1 && c.length >= 2 && keyCode.length > c.length &&
             keyCode.startsWith(c) && c.any { it in "aeiou" }
     }
@@ -205,7 +212,10 @@ internal object CandidateLearning {
         if (c.isEmpty()) return null
         val matching = counts.entries
             .filter { (key, n) -> n >= 2 && key.second !in exclude &&
-                codeMatches(key.first, key.second, c) }
+                codeMatches(key.first, key.second, c) &&
+                // 完整单音节只许单字精确常选置顶：在 zi 下选过的「自己」是前缀选词，
+                // 不许顶到 zi 的精确候选「字」前面（ha 的「行」同理）。
+                !(c in COMPLETE_SYLLABLES && key.second.length > 1) }
         // 简拼门槛：同编码第二名次数作参照，够格（3 次或领先 2 次）才注入第一。
         return matching
             .filter { (key, n) ->
@@ -288,6 +298,8 @@ internal object CandidateLearning {
         if (scores.all { it == 0 }) return words.indices.toList()
         // 简拼门槛（第33版）：简拼 2 次且没领先第二名 2 次的只提前、不强制第一。
         fun eligible(index: Int): Boolean {
+            if (code.lowercase().filter { it in 'a'..'z' } in COMPLETE_SYLLABLES &&
+                words[index].length > 1) return false
             val second = words.indices.filter { it != index }.maxOfOrNull { scores[it] } ?: 0
             return canForceTop(scores[index], code.lowercase().filter { it in 'a'..'z' }, words[index], second)
         }

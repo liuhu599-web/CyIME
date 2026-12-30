@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     
     <queries>
+        <!-- 全屏选字测试版借天坦读屏通道设触摸穿透区（用户拍板）；不装天坦时绑定失败降级。 -->
+        <package android:name="com.android.tback" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />
@@ -89,7 +91,7 @@
         <service
             android:name="com.kingzcheung.xime.clipboard.VerificationCodeNotificationListenerService"
             android:exported="true"
-            android:label="离线输入法验证码通知读取"
+            android:label="离线输入法测试验证码通知读取"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -445,7 +447,7 @@
             android:name="com.kingzcheung.xime.service.XimeInputMethodService"
             android:directBootAware="true"
             android:exported="true"
-            android:label="离线输入法"
+            android:label="离线输入法测试"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

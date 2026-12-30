@@ -88,6 +88,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1281,6 +1283,27 @@ fun KeyboardView(
         val quickContext = LocalContext.current
         val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
+        // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
+        // 键盘打开按设置常驻值：窗口每次显示（windowShownCount 变）与设置值变化都恢复设置值；
+        // 工具栏切换/下滑回半屏只改本次显示，收起重开恢复。旧版只按 inputSessionId 记，
+        // 同一输入框收起重开不恢复，且默认全屏键没进监听表改了不重读，开了还是半屏。
+        // 本应用自己页面（设置页）不进默认全屏：进设置清完穿透后，设置页输入框
+        // 新会话又按常驻值启用全屏盖住上半屏，是半屏进设置无触摸浏览的真根因。
+        var fullscreenMode by remember(state.inputSessionId, state.windowShownCount,
+            inputPreferences.fullscreenDefault, state.isOwnAppEditor) {
+            mutableStateOf(inputPreferences.fullscreenDefault && !state.isOwnAppEditor) }
+        var fullscreenIndex by remember { mutableIntStateOf(0) }
+        // 全屏工具栏默认隐藏，双指上滑开/关；回半屏/收键盘恢复隐藏。
+        var fullscreenToolbarShown by remember(state.inputSessionId, state.windowShownCount) {
+            mutableStateOf(false) }
+        // 无候选双击跳光标：开头/结尾交替，第一次跳开头。
+        var fsNextBoundaryToEnd by remember { mutableStateOf(false) }
+        // 双指左移移动删状态：null 未开始，true 已清候选，false 删编辑框段。
+        var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(Unit) {
+            snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
+                .collect { fullscreenIndex = 0 }
+        }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
         // 中文全拼、双拼 26 键：菜单里的「滑行输入」开关的是「中文滑行输入」（其他中文键盘不滑行，不出现）。
@@ -1365,6 +1388,7 @@ fun KeyboardView(
                                 "switch-off" -> {
                                     quickView.announceForAccessibility(
                                         "验证码自动获取开关没开，正在打开设置，请在剪贴板里打开它")
+                                    fullscreenMode = false; fullscreenToolbarShown = false
                                     callbacks.onSettings?.invoke(); viewModel.closeOverlay()
                                 }
                                 "never-received" -> quickView.announceForAccessibility(
@@ -1375,7 +1399,34 @@ fun KeyboardView(
                             }
                         }
                     })
-                    ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
+                    ToolbarButton.FULLSCREEN -> ({
+                        val turningOff = fullscreenMode
+                        fullscreenMode = !fullscreenMode
+                        fullscreenToolbarShown = false
+                        fullscreenIndex = 0
+                        if (turningOff) {
+                            // 与单指下滑回半屏同口径：清未上屏组合并朗读，不留残留候选。
+                            val hadComposition = candidateState.value.let {
+                                it.isComposing || it.inputText.isNotEmpty() ||
+                                    it.candidates.isNotEmpty()
+                            }
+                            if (hadComposition) callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility(
+                                if (hadComposition) "已清空" else "半屏")
+                        } else {
+                            // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
+                            callbacks.onResetExpandedCandidates?.invoke()
+                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
+                        }
+                    })
+                    ToolbarButton.SETTINGS -> ({
+                        // 进设置先退全屏关工具栏：手势层窗口随之销毁、穿透同步清掉，
+                        // 设置页触摸浏览立刻恢复；旧版只启动设置页，全屏层还盖着上半屏，
+                        // 手势没切换回来、设置操作不了。回键盘按设置常驻值重新进全屏。
+                        fullscreenMode = false
+                        fullscreenToolbarShown = false
+                        callbacks.onSettings?.invoke(); viewModel.closeOverlay()
+                    })
                     // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
                     ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))
                         ({ viewModel.closeOverlay(); com.kingzcheung.xime.ui.caption.CaptionActivity.open(quickContext) }) else return null
@@ -1485,6 +1536,7 @@ fun KeyboardView(
                 in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences, chineseGlideMenu, nineGlideMenu)
                 ToolbarButton.FULL_SHAPE -> widthSwitch?.let { it.states.getOrNull(it.currentIndex) == "全角" } == true
                 ToolbarButton.TRADITIONAL -> inputPreferences.traditionalOutput
+                ToolbarButton.FULLSCREEN -> fullscreenMode
                 else -> false
             }) {
                 toolbarFeedback()
@@ -1878,9 +1930,159 @@ fun KeyboardView(
             val renderCandidateBar: @Composable (KeyboardPage) -> Unit = { barPage ->
             // 收起的候选栏滑到后面接上展开列表时，数据源同展开态（不打开展开页）。
             val expandedDataMode = (candidatePageExpanded || candidateStripExtended) &&
-                candidateState.value.expandedCandidatesLoaded
+                candidateState.value.expandedCandidatesLoaded &&
+                candidateState.value.candidates.isNotEmpty()
 
             val cs = candidateState.value
+            // 全屏手势层：候选优先，没有候选时选联想；选中朗读组词解释，双击上屏。
+            // 默认选中第一个（fullscreenIndex=0，打拼音听到的第一个）；右滑下一个、
+            // 左滑上一个。候选走展开全量列表（跨批，服务层最多读 500 个），
+            // 本批滑完自动接着下一批，左滑跨批回上一批；全量没读完前先用第一批。
+            if (fullscreenMode && cs.candidates.isNotEmpty() && !cs.expandedCandidatesLoaded) {
+                androidx.compose.runtime.LaunchedEffect(cs.engineRevision, cs.inputText) {
+                    callbacks.onExtendCandidateStrip?.invoke()
+                }
+            }
+            run {
+                val fsFromCandidates = cs.candidates.isNotEmpty()
+                val fsExpanded = if (fsFromCandidates && cs.expandedCandidatesLoaded)
+                    cs.expandedCandidates.withIndex().filter { !it.value.expandedOnly }
+                        .map { Triple(it.index, it.value.text, it.value.comment as String?) }
+                else emptyList()
+                val fsUseExpanded = fsExpanded.isNotEmpty()
+                val fsEntries: List<Triple<Int, String, String?>> = when {
+                    fsUseExpanded -> fsExpanded
+                    fsFromCandidates -> cs.candidates.mapIndexed { i, t ->
+                        Triple(i, t, cs.candidateComments.getOrNull(i)) }
+                    else -> cs.associationCandidates.mapIndexed { i, t -> Triple(i, t, null) }
+                }
+                val fsList = fsEntries.map { it.second }
+                val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                val fsText = fsList.getOrNull(fsIndex) ?: ""
+                FullscreenCandidateOverlay(
+                    // 本应用页面/进设置会话硬拦：fullscreenMode 转场期残留为真也不盖设置页。
+                    enabled = fullscreenMode && !state.isOwnAppEditor,
+                    toolbarShown = fullscreenToolbarShown,
+                    windowShownCount = state.windowShownCount,
+                    title = fsText,
+                    subtitle = when {
+                        fsList.isEmpty() -> "打拼音后单指快速左右滑选字"
+                        fsUseExpanded -> "第${fsIndex + 1}个，共${fsList.size}个"
+                        fsFromCandidates && cs.hasNextPage ->
+                            "第${fsIndex + 1}个，本批共${fsList.size}个，后面还有"
+                        else -> "第${fsIndex + 1}个，共${fsList.size}个"
+                    },
+                    onMove = { delta ->
+                        if (fsList.isNotEmpty()) {
+                            val next = (fsIndex + delta).coerceIn(0, fsList.size - 1)
+                            fullscreenIndex = next
+                            val text = fsList[next]
+                            val explain = CharExplain.explain(quickContext, text,
+                                reading = fsEntries[next].third, input = cs.inputText)
+                            quickView.announceForAccessibility(
+                                if (next == fsIndex && delta != 0)
+                                    (if (delta > 0) "已经是最后一个，" else "已经是第一个，") + explain
+                                else explain)
+                        }
+                    },
+                    onCommit = {
+                        if (fsText.isNotEmpty()) {
+                            when {
+                                fsUseExpanded -> callbacks.onGlobalCandidateSelect
+                                    ?.invoke(fsEntries[fsIndex].first)
+                                fsFromCandidates -> callbacks.onCandidateSelect(fsIndex)
+                                else -> callbacks.onAssociationSelect?.invoke(fsIndex)
+                            }
+                            fullscreenIndex = 0
+                            // 不要在这里同步清展开列表：选词是异步入队的，清掉 expandedCandidates
+                            // 会让异步校验 stillOffers 扑空、候选上不了屏（联想用完再打字母时
+                            // 展开列表刚拉全量、双击必走全局选词，正撞上）。上屏后组合刷新
+                            // （applyComposition）自会清展开列表，联想正常显示不算残留。
+                        }
+                    },
+                    onTwoFingerTap = {
+                        // 双指轻点：只念共X字再全文朗读一次（密码框不念全文）。
+                        callbacks.onToolbarEditingAction?.invoke("fullscreen_statistics")
+                    },
+                    onHideKeyboard = {
+                        // 双指快速右滑收起键盘并退出全屏（手势层销毁清穿透）；
+                        // 重开按设置常驻值。回半屏用单指下滑。
+                        fullscreenMode = false
+                        fullscreenToolbarShown = false
+                        callbacks.onHideKeyboard?.invoke()
+                    },
+                    onDeleteOnce = {
+                        // 双指快速左滑同删除键逻辑：有候选/未上屏拼音先清空候选，
+                        // 再左滑才删编辑框文字。
+                        val csNow = candidateState.value
+                        val hasCandidates = csNow.isComposing || csNow.inputText.isNotEmpty() ||
+                            csNow.pendingEnglishText.isNotEmpty() ||
+                            csNow.candidates.isNotEmpty() || csNow.associationCandidates.isNotEmpty()
+                        if (hasCandidates) {
+                            callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility("已清空")
+                        } else {
+                            callbacks.onKeyPress("delete", false)
+                        }
+                    },
+                    onDeleteStep = {
+                        // 双指左移移动删每步（40dp）一次：先清候选字（清一次朗读已清空），
+                        // 继续左移逐步删编辑框文字；停下不删、右移不恢复。
+                        val csNow = candidateState.value
+                        val hasCandidates = csNow.isComposing || csNow.inputText.isNotEmpty() ||
+                            csNow.pendingEnglishText.isNotEmpty() ||
+                            csNow.candidates.isNotEmpty() || csNow.associationCandidates.isNotEmpty()
+                        if (fsDeleteComposingStage == null && hasCandidates) {
+                            fsDeleteComposingStage = true
+                            callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility("已清空")
+                        } else {
+                            if (fsDeleteComposingStage == null) fsDeleteComposingStage = false
+                            callbacks.onKeyPress("delete", false)
+                        }
+                    },
+                    onDeleteDragEnd = { fsDeleteComposingStage = null },
+                    hasCandidates = fsList.isNotEmpty(),
+                    onDoubleTapNoCandidate = {
+                        // 没有候选双击跳光标开头/结尾交替，朗读由编辑动作播报。
+                        val toEnd = fsNextBoundaryToEnd
+                        fsNextBoundaryToEnd = !toEnd
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (toEnd) "doc_end" else "doc_start")
+                    },
+                    onTwoFingerSwipeUp = {
+                        fullscreenToolbarShown = !fullscreenToolbarShown
+                        quickView.announceForAccessibility(
+                            if (fullscreenToolbarShown) "工具栏已打开，上半屏可摸索，屏幕顶部双指上滑关闭" else "工具栏已关闭")
+                    },
+                    onCursorStep = { dir ->
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (dir > 0) "arrow_right" else "arrow_left")
+                    },
+                    onSingleCursorStep = { dir ->
+                        // 单指按住拖动移光标：挪到某字调用解释库解释该字。
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (dir > 0) "fullscreen_cursor_right" else "fullscreen_cursor_left")
+                    },
+                    onSwipeDownExit = {
+                        // 回半屏直接清未上屏组合（用户可接受、更稳）：全屏读进的展开
+                        // 候选与 candidateStripExtended 若留着，回半屏候选栏显示旧候选
+                        // 且删除键清不掉。clear_composition 与工具栏清除同一口径，
+                        // 清了要朗读反馈，不静默丢。
+                        // 只认未上屏拼音/候选；已上屏后的联想不算残留，不清更不碰编辑框文字。
+                        val hadComposition = cs.isComposing || cs.inputText.isNotEmpty() ||
+                            cs.candidates.isNotEmpty()
+                        fullscreenMode = false
+                        fullscreenToolbarShown = false
+                        if (hadComposition) {
+                            callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility("已清空")
+                        } else {
+                            quickView.announceForAccessibility("半屏")
+                        }
+                    },
+                )
+            }
             val strokeActive = expandedStrokeFilterShown(
                 isAsciiMode = state.isAsciiMode,
                 showHandwritingCandidates = showHandwritingCandidates,
@@ -2175,7 +2377,10 @@ fun KeyboardView(
                 voicePluginName = state.voicePluginName,
                 voicePreviewText = if (state.voiceSticky) state.voiceRecognizedText else "",
                 voiceAssociationAnnounceAfterMs = state.voiceAssociationAnnounceAfterMs,
-                toolbarActions = toolbarQuickActions,
+                // 全屏默认不显示工具栏，双指上滑打开（再上滑关闭）；半屏照常。
+                // 工具栏行在键盘区顶部，手势层只盖键盘上方，打开后可直接摸选。
+                toolbarActions = if (fullscreenMode && !fullscreenToolbarShown) emptyList()
+                    else toolbarQuickActions,
                 visuals = CandidateBarVisuals(
                     backgroundColor = Color.Transparent,
                     textColor = candidateTextColor,
@@ -2416,7 +2621,9 @@ fun KeyboardView(
             // Opening a tool must not insert a row and shrink the underlying handwriting canvas.
             // 「整行」拼音是候选栏上面多出来的一行，只给这条主候选栏（键盘已按 preeditStripDp 加高）。
             if (!state.handwritingExpanded || candidatePageExpanded) {
-                CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
+                Box {
+                    CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
+                }
             }
 
             val renderExpandedCandidates: @Composable () -> Unit = {

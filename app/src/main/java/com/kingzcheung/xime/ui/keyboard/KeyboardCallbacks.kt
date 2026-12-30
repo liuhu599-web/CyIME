@@ -197,6 +197,7 @@ data class KeyboardCallbacks(
     val onReselectSentenceRange: ((String, Int, Int) -> Unit)? get() = candidateMenu.onReselectSentenceRange
     val onRequestExpandedCandidates: (() -> Unit)? get() = candidateMenu.onRequestExpandedCandidates
     val onExtendCandidateStrip: (() -> Unit)? get() = candidateMenu.onExtendCandidateStrip
+    val onResetExpandedCandidates: (() -> Unit)? get() = candidateMenu.onResetExpandedCandidates
     val onSingleCharFilterOn: (() -> Unit)? get() = candidateMenu.onSingleCharFilterOn
     // ClipboardCallbacks
     val onClipboard: (() -> Unit)? get() = clipboard.onClipboard
@@ -408,6 +409,8 @@ data class CandidateMenuCallbacks(
     val onRequestExpandedCandidates: (() -> Unit)? = null,
     /** 收起的候选栏滑到最后几个：服务层把展开列表接到候选栏后面。 */
     val onExtendCandidateStrip: (() -> Unit)? = null,
+    /** 清掉旧组合的展开候选列表与接续状态（全屏进出/上屏后防残留）。 */
+    val onResetExpandedCandidates: (() -> Unit)? = null,
     /** 展开页已开「单字」且列表将尽时，服务层从当前引擎偏移继续读。 */
     val onSingleCharFilterOn: (() -> Unit)? = null,
 )

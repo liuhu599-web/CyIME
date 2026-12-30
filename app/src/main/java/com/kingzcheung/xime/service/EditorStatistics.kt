@@ -105,6 +105,49 @@ internal fun editorStatisticsAnnouncement(window: EditorTextWindow?, secret: Boo
     return "$totals，已选取${selected}字，选区在$range"
 }
 
+/**
+ * 全屏双指轻点统计（用户口径）：先全文朗读一次，再念字数，如「你好。两个字符。」。
+ * 不念行数光标位置；空框念零个字符；密码框只念字符数不念全文；不完整只念至少，不加读不全提示。
+ */
+internal fun fullscreenStatisticsAnnouncement(window: EditorTextWindow?, secret: Boolean): String {
+    if (window == null) return if (secret) "密码框，读不到编辑框内容" else "读不到编辑框内容"
+    val text = window.text
+    val total = codePointCount(text, 0, text.length)
+    if (secret) {
+        return when {
+            text.isEmpty() -> "密码框，零个字符"
+            window.complete -> "密码框，${chineseCount(total)}个字符"
+            else -> "密码框，至少${chineseCount(total)}个字符"
+        }
+    }
+    if (text.isEmpty()) return "零个字符"
+    val tail = if (window.complete) "${chineseCount(total)}个字符"
+        else "至少${chineseCount(total)}个字符"
+    return "$text。$tail。"
+}
+
+/** 字数中文读法（两千以内口语顺；大数退回阿拉伯数字由 TTS 念）。 */
+internal fun chineseCount(n: Int): String {
+    if (n == 2) return "两"
+    if (n !in 0..9999) return n.toString()
+    val digits = arrayOf("零", "一", "二", "三", "四", "五", "六", "七", "八", "九")
+    if (n < 10) return digits[n]
+    val units = arrayOf("", "十", "百", "千")
+    val str = n.toString()
+    val sb = StringBuilder()
+    var zeroPending = false
+    for (i in str.indices) {
+        val d = str[i] - '0'
+        val unit = units[str.length - 1 - i]
+        if (d == 0) { zeroPending = true; continue }
+        if (zeroPending && sb.isNotEmpty()) sb.append("零")
+        zeroPending = false
+        if (!(d == 1 && unit == "十" && sb.isEmpty())) sb.append(digits[d])
+        sb.append(unit)
+    }
+    return sb.toString()
+}
+
 private fun codePointCount(text: String, from: Int, to: Int): Int =
     Character.codePointCount(text, from, to)
 

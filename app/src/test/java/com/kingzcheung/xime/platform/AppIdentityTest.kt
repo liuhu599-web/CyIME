@@ -48,10 +48,10 @@ class AppIdentityTest {
     @Test fun manifestLabelsAreLiteralsMatchingTheName() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         // 输入法服务与通知读取 label 写字面量（更新途中读不到资源也不退回类名），与常量一字不差。
-        assertTrue(manifest.contains("android:label=\"离线输入法\""))
-        assertTrue(manifest.contains("android:label=\"离线输入法验证码通知读取\""))
+        assertTrue(manifest.contains("android:label=\"离线输入法测试\""))
+        assertTrue(manifest.contains("android:label=\"离线输入法测试验证码通知读取\""))
         val strings = File("src/main/res/values/strings.xml").readText()
-        assertTrue(strings.contains("<string name=\"app_name\" translatable=\"false\">离线输入法</string>"))
+        assertTrue(strings.contains("<string name=\"app_name\" translatable=\"false\">离线输入法测试</string>"))
         assertTrue(strings.contains("<string name=\"settings_title\">离线输入法设置</string>"))
         assertTrue(strings.contains("<string name=\"item_about_title\">关于离线输入法</string>"))
     }

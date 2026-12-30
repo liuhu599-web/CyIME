@@ -32,9 +32,10 @@ class CandidateLearningTest {
         assertEquals("是不是", CandidateLearning.topLearned(counts, "sbs", emptySet()))
         assertEquals("是", CandidateLearning.topLearned(counts, "s", emptySet()))
         assertEquals(0, CandidateLearning.score(counts, "sb", "是"))
-        // 打 shi 仍参考 shi 的次数；打 ti 参考 tian 全拼前缀。
+        // ti 本身是完整音节（体/提），精确候选优先，tian 的「天」不顶第一（同 ha 的「行」）。
         val tian = mapOf(("tian" to "天") to 5, ("t" to "天") to 5)
-        assertEquals("天", CandidateLearning.topLearned(tian, "ti", emptySet()))
+        assertEquals(null, CandidateLearning.topLearned(tian, "ti", emptySet()))
+        assertEquals("天", CandidateLearning.topLearned(tian, "t", emptySet()))
     }
     @Test fun associationCountsAndReorder() {
         assertEquals("tiantan", CandidateLearning.pinyinCode(listOf("tian1", "tan3")))
@@ -57,5 +58,39 @@ class CandidateLearningTest {
         val parsed = CandidateLearning.parseImport("候选:t\t天\t3\n候选:l\t刘\t2\n")
         assertEquals(2, parsed.size)
         assertEquals(Triple("t", "天", 3), parsed[0])
+    }
+
+    @Test fun completeSyllableExactCandidateBeatsPrefixLearned() {
+        // 用户报：打 ha 第一候选是「行」应是「哈」。hang 的常选「行」只是前缀匹配，
+        // ha 已是完整音节，不许注入/重排顶到精确候选前面。
+        val counts = mapOf(("hang" to "行") to 9, ("h" to "行") to 9)
+        assertEquals(null, CandidateLearning.topLearned(counts, "ha", setOf("哈", "蛤")))
+        assertEquals(0, CandidateLearning.score(counts, "ha", "行"))
+        assertEquals(listOf(0, 1, 2),
+            CandidateLearning.reorderIndices(counts, "ha", listOf("哈", "蛤", "行")))
+    }
+    @Test fun initialOnlyLearnedCanStillTop() {
+        // 只打声母/简拼 h：常选常用可排第一。
+        val counts = mapOf(("hang" to "行") to 9, ("h" to "行") to 9)
+        assertEquals("行", CandidateLearning.topLearned(counts, "h", setOf("哈")))
+        assertEquals(listOf(1, 0),
+            CandidateLearning.reorderIndices(counts, "h", listOf("哈", "行")))
+    }
+    @Test fun exactLearnedStillTopsCompleteSyllable() {
+        // 常选本身精确匹配完整音节时仍第一。
+        val counts = mapOf(("ha" to "哈") to 5, ("hang" to "行") to 9)
+        assertEquals("哈", CandidateLearning.topLearned(counts, "ha", setOf("蛤")))
+        assertEquals(listOf(1, 0),
+            CandidateLearning.reorderIndices(counts, "ha", listOf("蛤", "哈")))
+    }
+
+    @Test fun completeSyllableZiExactBeatsLearnedMultiChar() {
+        // 用户例子：打 zi 第一应是「字」，在 zi 下常选的「自己」不许顶第一。
+        val counts = mapOf(("zi" to "自己") to 9, ("zj" to "自己") to 9, ("ziji" to "自己") to 9)
+        assertEquals(null, CandidateLearning.topLearned(counts, "zi", setOf("字", "自")))
+        assertEquals(listOf(0, 1, 2),
+            CandidateLearning.reorderIndices(counts, "zi", listOf("字", "自", "自己")))
+        // 简拼 zj 下「自己」仍可第一。
+        assertEquals("自己", CandidateLearning.topLearned(counts, "zj", setOf("字")))
     }
 }

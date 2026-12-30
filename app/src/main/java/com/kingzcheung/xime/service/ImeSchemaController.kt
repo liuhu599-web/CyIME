@@ -366,6 +366,13 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         editSelecting = false
         editPanelActive = false
         editPanelState.value = EditPanelState()
+        // 进设置前清穿透恢复触摸浏览：半屏工具栏进设置操作不了，多为上次全屏
+        // 穿透残留（断开后 release 无 remote 可清）盖住设置页上半屏。先清活跃实例，
+        // 再绑定清一遍残留，不等窗口隐藏回调（半屏时活跃实例可能已是 null）。
+        // 先记进设置标记：本次设置会话不进默认全屏（别的编辑框开始时自动清）。
+        service.markOpeningSettings()
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("open-settings")
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearStale(service, "open-settings")
         runCatching { service.requestHideSelf(0) }
         try {
             service.startActivity(settingsActivityIntent(service, route ?: com.kingzcheung.xime.ui.settings.SettingsRoutes.Main))
@@ -628,6 +635,30 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
         if (editSecret()) return
         announceEditFeedback(spokenChar(lastCodePoint(before)))
+    }
+
+    /** 全屏单指拖光标朗读：解释光标左边的字；开头解释第一个字，结尾带结尾。 */
+    private fun announceCursorExplain(ic: InputConnection, direction: Int) {
+        val before = probeBefore(ic, 2)
+        val after = probeAfter(ic, 2)
+        if (before == null || after == null) return
+        if (before.isEmpty() && after.isEmpty()) {
+            announceEditFeedback(if (direction < 0) "开头" else "结尾")
+            return
+        }
+        if (editSecret()) {
+            if (before.isEmpty()) announceEditFeedback("开头")
+            else if (after.isEmpty()) announceEditFeedback("结尾")
+            return
+        }
+        fun explainOf(ch: String): String =
+            com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
+                .ifEmpty { spokenChar(ch) }
+        when {
+            before.isEmpty() -> announceEditFeedback("开头，${explainOf(firstCodePoint(after))}")
+            after.isEmpty() -> announceEditFeedback("${explainOf(lastCodePoint(before))}，结尾")
+            else -> announceEditFeedback(explainOf(lastCodePoint(before)))
+        }
     }
 
     private data class SelectionProbe(val length: Int?, val text: String?)
@@ -1550,7 +1581,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         announceEditFeedback("已复制")
                     }
                 }
-                action == "statistics" || action == "read_aloud" ->
+                action == "statistics" || action == "read_aloud" ||
+                    action == "fullscreen_statistics" ->
                     announceEditFeedback("读不到编辑框内容")
                 action == "undo" -> announceEditFeedback("没有可撤销的内容")
                 action == "redo" -> announceEditFeedback("没有可恢复的内容")
@@ -1572,6 +1604,15 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             // Shift+回车：换行，不管应用把回车设成什么（见 EnterKeyAction.shiftEnter）。
             "newline" -> editAction { service.keyRouter.performIdleEnter(it, shift = true) }
             "statistics" -> editAction { announceStatistics(it) }
+            // 全屏双指轻点：只念共X字再全文朗读，不念行数光标（编辑面板统计不变）。
+            "fullscreen_statistics" -> editAction { ic ->
+                val snapshot = readEditSnapshot(ic)
+                val window = snapshot?.let {
+                    EditorTextWindow(it.text, it.selectionStart, it.selectionEnd,
+                        it.headComplete, it.tailComplete, it.windowStartOffset)
+                }
+                announceEditFeedback(fullscreenStatisticsAnnouncement(window, secret = editSecret()))
+            }
             "read_aloud" -> editAction { announceReadAloud(it) }
             "select_all" -> editAction { ic ->
                 selectAllGuard.selectAll(ic)
@@ -1657,6 +1698,13 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 val direction = if (action.endsWith("left")) -1 else 1
                 editorCursor.move(ic, direction, selecting = false)
                 announceCursorPosition(ic, direction)
+            }
+            // 全屏单指按住拖动移光标：挪到某字调用解释库解释该字（光标左边的字；
+            // 到开头解释第一个字），密码框只念开头/结尾不解释内容。
+            "fullscreen_cursor_left", "fullscreen_cursor_right" -> editAction { ic ->
+                val direction = if (action.endsWith("left")) -1 else 1
+                editorCursor.move(ic, direction, selecting = false)
+                announceCursorExplain(ic, direction)
             }
             "select_arrow_left", "select_arrow_right" -> editAction { ic ->
                 val direction = if (action.endsWith("left")) -1 else 1

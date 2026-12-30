@@ -6,17 +6,17 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * 自学习语音纠错（第八版用户定，第三十版四字门槛）：语音上屏后记下这段文字；用户随后在同一
+ * 自学习语音纠错（第八版用户定，第三十版三字门槛）：语音上屏后记下这段文字；用户随后在同一
  * 输入框、同一编辑位置、60 秒内删掉错字并选上正确词，才学。纠错对错词正词都至少
  * [MIN_CHARS] 字、学到的热词至少 [MIN_CHARS] 字，删选不等长也学（删 3 选 4、删 6 选 7/8：
- * 能成对学对，选上的四至六字词本身学热词）；不够靠删字处左右上下文扩张到四字以上
+ * 能成对学对，选上的三至六字词本身学热词）；不够靠删字处左右上下文扩张到三字以上
  * （优先向右、再向左补，如删「日志打给你」的「打」选「发」学「日志打给你→日志发给你」），
  * 扩不到不学，单字错词禁止无上下文全局替换。第三十二版碎片守卫：扩张的差异段与相邻
  * 上下文重复（如删「离职」选「模型」、右边正是「模型」，扩成「模型模型」）时对齐含糊，
  * 整轮不学对；热词只学用户整段选上的完整词，扩张拼出的整段（里的上下、坦输入法、
- * 剪贴板里这类截断碎片）只作纠错对的正边、不作热词。存量不足四字的对与词隔离：不应用、不作热词、
+ * 剪贴板里这类截断碎片）只作纠错对的正边、不作热词。存量不足三字的对与词隔离：不应用、不作热词、
  * 不导出，词库编辑页提示数量并可一键删除。只在本机文件，不上传；无痕模式不学。
- * 打字候选学习（CandidateLearning 计数）不受四字门槛影响，不走这里。
+ * 打字候选学习（CandidateLearning 计数）不受三字门槛影响，不走这里。
  */
 internal object VoiceSelfLearn {
     const val CORRECTIONS_FILE = "voice/corrections.txt"
@@ -26,8 +26,8 @@ internal object VoiceSelfLearn {
     /** 第三十版触发窗口：语音上屏→开始删字、删字→选词各 60 秒内（旧 10 分钟太宽，
      *  语音后随手打字举例都可能误学）。连续删字每下刷新窗口。 */
     const val WINDOW_MS = 60_000L
-    /** 四字门槛（第三十版用户拍板）：纠错对两边、学到的热词都至少这么多字。 */
-    const val MIN_CHARS = 4
+    /** 三字门槛（第三十版用户拍板）：纠错对两边、学到的热词都至少这么多字。 */
+    const val MIN_CHARS = 3
     /** 纠错对单边上限：扩张只补到四五字，整段删选最多八个字，太长不猜。 */
     const val MAX_PAIR_CHARS = 8
     /** 删字时左右各保存的上下文汉字数（扩张锚点）。 */
@@ -46,12 +46,12 @@ internal object VoiceSelfLearn {
     private fun isHan(c: Char) = c in '㐀'..'鿿'
     private fun hanzi(text: String) = text.filter(::isHan)
 
-    /** 学到的热词资格：四字门槛 + 热词表上限（VoiceWords 只收 2~6 字，这里收紧下限）。 */
+    /** 学到的热词资格：三字门槛 + 热词表上限（VoiceWords 只收 2~6 字，这里收紧下限）。 */
     fun learnedEligible(word: String): Boolean =
         word.length in MIN_CHARS..VoiceWords.MAX_CHARS && word.all(::isHan)
 
     /**
-     * 一对纠错能不能用：两边都四字以上、全汉字、不同、错词不是纯功能字碎片。
+     * 一对纠错能不能用：两边都三字以上、全汉字、不同、错词不是纯功能字碎片。
      * 存量短对（问题→问天、的打→的发等）一律不过，隔离不应用。
      */
     internal fun safePair(pair: Pair<String, String>): Boolean =
@@ -96,7 +96,7 @@ internal object VoiceSelfLearn {
         return words.filter { it !in orphaned }
     }
 
-    /** 存量隔离项：不足四字（或不合规）的对与词，不应用、不作热词、不导出。 */
+    /** 存量隔离项：不足三字（或不合规）的对与词，不应用、不作热词、不导出。 */
     internal fun isolatedPairsOf(pairs: List<Pair<String, String>>): List<Pair<String, String>> =
         pairs.filter { !safePair(it) }
     internal fun isolatedWordsOf(words: List<String>): List<String> =
@@ -218,9 +218,9 @@ internal object VoiceSelfLearn {
         else rawCursor - compositionCaret
 
     /**
-     * 推断错词→正词对（不扩张）：删掉的汉字与选上的正词都四字以上（不等长也行，
+     * 推断错词→正词对（不扩张）：删掉的汉字与选上的正词都三字以上（不等长也行，
      * 如删 6 选 7）、不同、且删掉的确实在语音原文里，才成对。
-     * 方向永远是删掉的错词→选上的正词。有一边不足四字走 [expandedPairFor]
+     * 方向永远是删掉的错词→选上的正词。有一边不足三字走 [expandedPairFor]
      * 靠上下文扩张，这里直接不学。
      */
     fun pairFor(deleted: String, correct: String, voiceText: String): Pair<String, String>? {
@@ -231,16 +231,16 @@ internal object VoiceSelfLearn {
     }
 
     /**
-     * 不足四字的纠错靠左右上下文扩张（纯函数）：优先向右取上下文、再向左补，
-     * 两边都扩到四字以上才学，扩不到返回 null。例：删「日志打给你」的「打」选「发」，
+     * 不足三字的纠错靠左右上下文扩张（纯函数）：优先向右取上下文、再向左补，
+     * 两边都扩到三字以上才学，扩不到返回 null。例：删「日志打给你」的「打」选「发」，
      * 左「日志」右「给你」→「日志打给你→日志发给你」；删 3 选 4 不等长同样靠锚点
-     * 扩成四字以上的对。锚点上下文不能全是功能字（的/了/是…），至少含一个实义字；
+     * 扩成三字以上的对。锚点上下文不能全是功能字（的/了/是…），至少含一个实义字；
      * 扩张后的错词必须能在语音原文里找到（上下文对不上原文就不猜）。
      * 碎片守卫（第三十二版，保守）：差异段（删掉的/选上的，两字以上）与紧挨着的
      * 上下文重复时，扩张上下文与差异段对不齐——如删「离职」选「模型」、右上下文正是
      * 「模型」，扩出来是相邻重复的「模型模型」，哪一段是纠正的说不清，整轮不学对
      * （换锚点拼出的也多半是碎片，不逐档凑）。扩张正边恰好是两字以上单元的相邻
-     * 重复（模型模型）同样不学。用户整段删选四字以上走 [pairFor] 不受此限。
+     * 重复（模型模型）同样不学。用户整段删选三字以上走 [pairFor] 不受此限。
      */
     fun expandedPairFor(deleted: String, correct: String, leftContext: String,
         rightContext: String, voiceText: String): Pair<String, String>? {
@@ -287,7 +287,7 @@ internal object VoiceSelfLearn {
 
     /**
      * 这一轮学哪些热词（第三十二版）：只学用户整段选上的完整词 [accumulated]
-     * （分段选攒成的整段也算），四至六字才入。扩张拼出的纠错对正边
+     * （分段选攒成的整段也算），三至六字才入。扩张拼出的纠错对正边
      * （[pair] 的第二边，如里的上下、坦输入法、上品分句、剪贴板里）是截断碎片，
      * 只作替换对的正边、绝不作热词——热词会拿碎片去加分识别，越学越偏。
      * 用户整段选上天坦输入法、长按触发这类完整词照常学。
@@ -295,7 +295,7 @@ internal object VoiceSelfLearn {
     internal fun hotwordsFor(accumulated: String, pair: Pair<String, String>?): List<String> =
         listOf(accumulated).filter { learnedEligible(it) }
 
-    /** 纯判断：这次选的词算不算语音纠错热词。四字门槛、必须先删过字、60 秒窗内。 */
+    /** 纯判断：这次选的词算不算语音纠错热词。三字门槛、必须先删过字、60 秒窗内。 */
     fun shouldLearn(word: String, voiceText: String, voiceAtMs: Long, nowMs: Long,
         deletedAfterVoice: Boolean = false): Boolean =
         learnedEligible(word) && voiceText.isNotEmpty() && deletedAfterVoice &&
@@ -307,7 +307,7 @@ internal object VoiceSelfLearn {
      * 拿上屏后的位置比对会把四字选词误判成光标跳走）。
      * 绑定校验不过（换框/光标跳走/超时）待学习失效不学。攒的分段还没到删字
      * 长度就等下一段；攒满或超过（删 3 选 4、删 6 选 7/8 不等长）这一轮完成：
-     * 能成对学对，选上的四至六字词本身学热词。学到返回正词，没学返回 null。
+     * 能成对学对，选上的三至六字词本身学热词。学到返回正词，没学返回 null。
      */
     fun learnFromCandidate(context: Context, word: String, editorKey: String = "",
         cursorBefore: Int = -1, nowMs: Long = System.currentTimeMillis()): String? {
@@ -328,7 +328,7 @@ internal object VoiceSelfLearn {
         pendingCorrect += word; pendingCorrectAtMs = nowMs
         val accumulated = pendingCorrect
         if (accumulated.length < deletedHanzi.length) {
-            // 还没攒满等下一段；分段本身不足四字不先作热词学（四字门槛）。
+            // 还没攒满等下一段；分段本身不足三字不先作热词学（三字门槛）。
             com.kingzcheung.xime.util.FileLogger.i("VoiceSelfLearn",
                 "accumulating correct=${accumulated.length}/${deletedHanzi.length}")
             return word
@@ -404,14 +404,14 @@ internal object VoiceSelfLearn {
         }
     }
 
-    /** 有效纠错对（四字以上）：应用、导出、编辑页列表都只认这批。 */
+    /** 有效纠错对（三字以上）：应用、导出、编辑页列表都只认这批。 */
     fun pairs(context: Context): List<Pair<String, String>> = safePairs(rawPairs(context))
 
-    /** 有效学到的词（四字以上热词）。 */
+    /** 有效学到的词（三字以上热词）。 */
     fun corrections(context: Context): List<String> =
         rawWords(context).filter { learnedEligible(it) }.distinct()
 
-    /** 隔离项数量（不符合四字以上规则的存量对+词，去重后条数）：不应用不导出，
+    /** 隔离项数量（不符合三字以上规则的存量对+词，去重后条数）：不应用不导出，
      *  编辑页置顶提示；与 [deleteIsolated] 返回的删除条数同口径，朗读不打架。 */
     fun isolatedCount(context: Context): Int =
         isolatedPairsOf(rawPairs(context)).distinct().size +
@@ -419,7 +419,7 @@ internal object VoiceSelfLearn {
 
     /**
      * 一键删除隔离项，返回删掉的条数（与 [isolatedCount] 同口径）。
-     * 只删隔离项本身：四字以上热词哪怕曾是某条隔离对的正词，也是独立保留的词，
+     * 只删隔离项本身：三字以上热词哪怕曾是某条隔离对的正词，也是独立保留的词，
      * 不联动删除（用户没说要删它，删隔离不许顺手带走）。不自动翻转任何对。
      */
     fun deleteIsolated(context: Context): Int {
@@ -438,7 +438,7 @@ internal object VoiceSelfLearn {
     @Volatile private var pairsCache: Pair<String, VoiceCorrections>? = null
 
     /** 已学的错词→正词替换器（按文件大小+修改时间缓存，学了新词立刻失效）。
-     *  只含四字以上有效对，存量短对隔离不应用。 */
+     *  只含三字以上有效对，存量短对隔离不应用。 */
     fun learnedCorrections(context: Context): VoiceCorrections {
         val file = File(context.filesDir, PAIRS_FILE)
         val key = "${file.length()}:${file.lastModified()}"
@@ -448,7 +448,7 @@ internal object VoiceSelfLearn {
 
     /**
      * 导出文本：一行一个词，错词→正词对一行「错词→正词」，# 开头是说明。
-     * 只导出有效四字以上对和词，隔离短项不导出（导给别人也不会被应用，免得误导）。
+     * 只导出有效三字以上对和词，隔离短项不导出（导给别人也不会被应用，免得误导）。
      */
     fun exportText(words: List<String>, pairs: List<Pair<String, String>> = emptyList()): String {
         val validWords = words.filter { learnedEligible(it) }.distinct()
@@ -459,19 +459,19 @@ internal object VoiceSelfLearn {
                 "${it.first}→${it.second}" }
     }
 
-    /** 导入文本解析：跳过空行和 # 说明行，只收四字以上汉字的词；错正词对收正词（同样四字以上）。 */
+    /** 导入文本解析：跳过空行和 # 说明行，只收三字以上汉字的词；错正词对收正词（同样三字以上）。 */
     fun parseImport(text: String): List<String> =
         text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
             .map { VoiceCorrections.parseLine(it)?.second ?: it }
             .filter { learnedEligible(it) }.distinct().take(MAX_CORRECTIONS).toList()
 
-    /** 导入文本里的错词→正词对：不足四字一律过滤不导入；互逆对留先出现的一条。 */
+    /** 导入文本里的错词→正词对：不足三字一律过滤不导入；互逆对留先出现的一条。 */
     fun parseImportPairs(text: String): List<Pair<String, String>> =
         text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
             .mapNotNull { VoiceCorrections.parseLine(it) }.toList()
             .let { safePairs(it) }.take(MAX_CORRECTIONS)
 
-    /** 导入合并：新词在前（只收四字以上），写回词库。返回实际导入词数。 */
+    /** 导入合并：新词在前（只收三字以上），写回词库。返回实际导入词数。 */
     fun importWords(context: Context, words: List<String>): Int {
         val valid = words.filter { learnedEligible(it) }.distinct()
         if (valid.isEmpty()) return 0

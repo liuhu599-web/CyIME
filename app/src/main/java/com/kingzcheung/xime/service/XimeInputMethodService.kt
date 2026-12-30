@@ -463,6 +463,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     // Connection changes must also recompose the full screen keyboard when compact stays false.
     private var hardwareKeyboardDisplay by mutableStateOf(HardwareKeyboardDisplayState())
     private var settingsPreviewEditor by mutableStateOf(false)
+    /** 进设置标记：本次设置会话不进默认全屏。工具栏点设置时置位，本应用编辑框
+     *  （含设置页试打/预览）保持，别的（外应用）编辑框一开始就清掉、不受影响。
+     *  只靠包名判定不够：onFinishInput 先把 isOwnAppEditor 清成 false，设置页
+     *  onStartInput 又可能走 resumeCompositionAfterRestart 提前返回、来不及更新
+     *  标记，fullscreenMode 就按默认全屏重新 enable 盖住设置页（01:00:28 日志）。 */
+    private var suppressFullscreenForSettings = false
+
+    /** 工具栏进设置前调用：立刻置标记并让 UI 状态生效，手势层随之退出。 */
+    internal fun markOpeningSettings() {
+        suppressFullscreenForSettings = true
+        if (!uiState.value.isOwnAppEditor)
+            uiState.value = uiState.value.copy(isOwnAppEditor = true)
+        FileLogger.diagnostic("FullscreenSelect", "event=settings-suppress-fullscreen mark")
+    }
     private var settingsPreviewPanel by mutableStateOf<KeyboardPanelLaunch.Panel?>(null)
     private var settingsExample by mutableStateOf(KeyboardPanelLaunch.Example.Keyboard)
     private val previewCandidates = CandidateState(inputText = "shili", preeditText = "shi li",
@@ -1439,8 +1453,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 用笔（12-13）：拔出 S Pen、用笔点输入框进手写板，插回、用手指点回原来的键盘（StylusInput.kt）。 */
     private val penAutoHandwriting = PenAutoHandwriting(object : PenAutoHandwriting.Host {
-        override val enabled: Boolean get() = SettingsPreferences.getPrefsPublic(this@XimeInputMethodService)
-            .getBoolean(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.PEN_AUTO_HANDWRITING_KEY, true)
+        // 读屏版精简：拔笔自动手写已删，开关审计对齐强制关（旧存值不再读取）。
+        override val enabled: Boolean get() = false
         override fun keyboardShown() = penInputViewActive
         override fun fieldAcceptsHandwriting() = penTextField(currentInputEditorInfo)
         override fun inHandwriting() = schemaController.handwritingShowing()
@@ -1453,8 +1467,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val stylusFieldInk: StylusFieldInk? by lazy {
         if (!com.kingzcheung.xime.platform.AndroidPlatform.stylusHandwriting) null
         else StylusFieldInk(this, serviceScope, object : StylusFieldInk.Host {
-            override val enabled: Boolean get() = SettingsPreferences.getPrefsPublic(this@XimeInputMethodService)
-                .getBoolean(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.STYLUS_FIELD_HANDWRITING_KEY, true)
+            // 读屏版精简：输入框用笔写已删，开关审计对齐强制关（旧存值不再读取）。
+            override val enabled: Boolean get() = false
             override fun fieldAllowsInk() = penTextField(currentInputEditorInfo)
             override fun inputTypeAllowsInk(inputType: Int) = penInputTypeAllowsInk(inputType) && !editorInputPolicy.locksNativeInput
             override fun activeLanguage(): com.kingzcheung.xime.settings.InputLanguage =
@@ -1936,6 +1950,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onCreate() {
         super.onCreate()
         ImeServiceLiveness.alive = true
+        // 全屏穿透残留（进程被杀没清成）：启动先清，恢复触摸浏览。
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearStale(this, "service-create")
         // 允许 IME 窗口绘制到摄像头挖孔/刘海区域（横屏时背景覆盖全屏）
         window.window?.attributes?.layoutInDisplayCutoutMode =
             android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -4052,6 +4068,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     toolbarPluginButtons = state.toolbarPluginButtons,
                                     isCalculatorMode = calculatorEngine.isActive(),
                                     inputSessionId = state.inputSessionId,
+                                    windowShownCount = state.windowShownCount,
+                                    isOwnAppEditor = state.isOwnAppEditor,
                                     isAddressField = state.isAddressField,
                                     isFloatingMode = state.isFloatingMode && !handwritingExpanded,
                                     isHandwritingMode = isHandwritingMode,
@@ -5728,6 +5746,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if ((preview || settingsPreviewEditor) && requestedTool != KeyboardPanelLaunch.Panel.ARRANGE &&
             (keyboardViewModel.page.value as? KeyboardPage.Overlay)?.route == OverlayRoute.ToolbarCustomize) keyboardViewModel.closeOverlay()
         settingsPreviewEditor = preview
+        // 全屏抑制判定必须在任何提前返回（resumeCompositionAfterRestart 等）之前
+        // 落到 UI 状态：本应用编辑框（含预览/试打）或进设置标记在身都不进默认
+        // 全屏；外应用编辑框清标记、照常默认全屏。包名判定本身没错（日志
+        // app=com.cyletix.cyime.sr.test 与 packageName 一致），失效在时序。
+        val ownApp = attribute?.packageName == packageName
+        if (!ownApp && !attribute?.packageName.isNullOrEmpty())
+            suppressFullscreenForSettings = false
+        val suppressFullscreen = ownApp || suppressFullscreenForSettings
+        if (uiState.value.isOwnAppEditor != suppressFullscreen)
+            uiState.value = uiState.value.copy(isOwnAppEditor = suppressFullscreen)
+        FileLogger.diagnostic("FullscreenSelect",
+            "event=start-input ownApp=$ownApp preview=$preview suppress=$suppressFullscreen")
         settingsPreviewPanel = requestedTool
         settingsExample = KeyboardPanelLaunch.Example.entries.firstOrNull { preview && it.option == attribute?.privateImeOptions }
             ?: KeyboardPanelLaunch.Example.Keyboard
@@ -5867,6 +5897,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (editorPresentation.currentSchemaId != uiState.value.currentSchemaId) schemaNameStale = true
         uiState.value = uiState.value.copy(
             inputSessionId = System.nanoTime(),
+            isOwnAppEditor = suppressFullscreen,
             // 语言键菜单里中文指向进框前的方案：网址、邮箱框和可见密码框（代码编辑器）都先给英文、能切回中文。
             isAddressField = editorInputPolicy.field.allowsNativeInput,
             isAsciiMode = editorPresentation.isAsciiMode,
@@ -6711,6 +6742,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         else EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("finish-input")
         if (directBootLocked) {
             super.onFinishInput()
             return
@@ -6777,6 +6809,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("finish-input-view")
         if (directBootLocked) {
             super.onFinishInputView(finishingInput)
             return
@@ -6834,6 +6867,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowHidden() {
+        // 退到桌面/收起键盘：立刻清穿透恢复触摸浏览，不等 Compose dispose。
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("window-hidden")
         if (directBootLocked) {
             super.onWindowHidden()
             imeWindowShown = false
@@ -6940,6 +6975,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowShown() {
+        uiState.value = uiState.value.copy(windowShownCount = uiState.value.windowShownCount + 1)
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onWindowShown", prepareBeforeShow = true)) {
             super.onWindowShown()
             imeWindowShown = true
@@ -7081,6 +7117,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (uiState.value.voiceCollapsed) uiState.value = uiState.value.copy(voiceCollapsed = false)
         voicePillByUser = false
         // 即使 Compose 在隐藏时尚未销毁，旧手写回调也不能再写入宿主。
+        // isOwnAppEditor 不在此清：清成 false 会让 fullscreenMode 在转场期按默认
+        // 全屏重新 enable（进设置盖上半屏的时序根源）。下一个编辑框开始时由
+        // onStartInput 按包名/进设置标记重新判定，外应用框不受影响。
         uiState.value = uiState.value.copy(inputSessionId = System.nanoTime())
         closeToolPanel()
         // 输入会话结束：关闭残留的面板页面（表情/符号等 overlay），
@@ -7115,6 +7154,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             t9SelectedCandidatePinyin = ""
         )
         synchronizeKeyboardInputSession()
+        // 全屏选字会把展开全量候选读进 expandedCandidates 并置 candidateStripExtended；
+        // 收起时若只清 candidates 不清展开列表，重开候选栏仍按展开数据源显示旧候选，
+        // 组合已空删除键清不掉、只有工具栏清除（clear_composition 清展开列表）有用。
+        // 这里与 clear_composition 同口径一并清展开列表与接续状态。
+        keyboardViewModel.setCandidateStripExtended(false)
         if (!lockCompositionSuspended) candidateState.value = candidateState.value.copy(
             candidates = emptyList(),
             candidateComments = emptyList(),
@@ -7124,11 +7168,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             isComposing = false,
             isShowingRecentClipboard = false,
             associationCandidates = emptyList(),
+            associationMeta = emptyList(),
             pendingEnglishText = "",
             hasNextPage = false,
             hasPrevPage = false,
+            hasExpandedExtras = false,
             englishReplaceSupported = true,
-            candidateActions = emptyList()
+            candidateActions = emptyList(),
+            expandedCandidates = emptyList(),
+            expandedCandidatesLoaded = false,
+            candidateFocus = null,
+            deletionRecovery = emptyList()
         )
         if (!lockCompositionSuspended) endComposingInputBox()
     }
@@ -7631,6 +7681,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        com.kingzcheung.xime.ui.keyboard.TatansPassthrough.clearActive("service-destroy")
         ImeServiceLiveness.alive = false
         cancelDirectBootUnlock?.invoke()
         cancelDirectBootUnlock = null

@@ -168,6 +168,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         // 输入 › 按键与手势（读屏打字、空格长按语音时长、删除连删、编辑连发；第37版工具栏停留已删，
         // 选词记忆与自学习词库搬到智能 › 词库 › 语音自学习，条目在下面词库组）
         SettingsSearchEntry("读屏打字模式", gestures, gesturePage, "读屏 天坦 TalkBack 摸键朗读 抬手生效 候选组词解释"),
+        SettingsSearchEntry("默认全屏选字", gestures, gesturePage, "全屏 半屏 双指 单指 滑选字 双击上屏"),
         SettingsSearchEntry("删除键连删速度", gestures, gesturePage, "删除 连删 速度 速率 太快"),
         SettingsSearchEntry("编辑上下连发速度", gestures, gesturePage, "编辑 上下 方向键 连发 速度 光标 移动 整行 太快 太慢 500 700 900"),
         SettingsSearchEntry("编辑左右连发速度", gestures, gesturePage, "编辑 左右 方向键 连发 速度 光标 移动 逐字 太快 太慢 300 400 500"),
@@ -194,7 +195,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabPhrases), "自定义短语 短语 快捷短语 常用语 编码", anchor = null),
         SettingsSearchEntry("语音自学习", "$dictionary › 语音自学习",
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
-            "语音自学习 自学习 自学习词库 热词 纠错对 错词正词 四字 隔离", anchor = "自学习词库导出导入"),
+            "语音自学习 自学习 自学习词库 热词 纠错对 错词正词 三字 隔离", anchor = "自学习词库导出导入"),
         SettingsSearchEntry("自学习词库", "$dictionary › 语音自学习",
             SettingsRoutes.dictionary(SettingsRoutes.DictionaryTabSelfLearn),
             "自学习词库 导出自学习词库 导入自学习词库 导出词库 导入词库 语音学习 错词正词 候选次数 单字", anchor = "自学习词库导出导入"),

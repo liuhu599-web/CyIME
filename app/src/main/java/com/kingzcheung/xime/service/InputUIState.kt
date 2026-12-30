@@ -66,6 +66,11 @@ data class InputUIState(
     val engineUnavailable: Boolean = false,
     val isAddressField: Boolean = false,
     val inputSessionId: Long = 0,
+    /** 当前输入框在本应用自己页面（设置页等，非键盘预览）：默认全屏不得在此启用，
+     *  否则全屏手势层盖住设置页上半屏、触摸浏览回不来（日志实锤进设置后 enable）。 */
+    val isOwnAppEditor: Boolean = false,
+    /** 键盘窗口显示次数（onWindowShown 递增）：同一输入框收起重开也算新一次打开。 */
+    val windowShownCount: Long = 0,
     val t9ResetSignal: Long = 0,
     val swipeCancelEpoch: Long = 0,
     val t9RightCandidateSelectedCount: Long = 0,

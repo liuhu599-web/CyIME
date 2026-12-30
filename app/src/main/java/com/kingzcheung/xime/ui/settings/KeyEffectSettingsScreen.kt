@@ -142,7 +142,7 @@ fun KeyEffectSettingsContent(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        // 提示音套装（第十版挪到按键效果页）：原版默认 + 天坦三套，选中试听。
+                        // 提示音套装（第十版挪到按键效果页）：原版默认 + 音效一二三，选中试听。
                         SrSoundSchemeSetting()
                     }
                 })
@@ -418,7 +418,7 @@ private fun SrVibrationLevelSetting() {
     }
 }
 
-/** 提示音套装：原版默认 + 天坦三套，选中即试听三个音（第十版从按键与手势挪到按键效果页）。 */
+/** 提示音套装：原版默认 + 音效一二三，选中即试听三个音（第十版从按键与手势挪到按键效果页）。 */
 @Composable
 private fun SrSoundSchemeSetting() {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -432,7 +432,7 @@ private fun SrSoundSchemeSetting() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.height(8.dp))
-        listOf(0 to "原版默认音效", 1 to "天坦音效一", 2 to "天坦音效二", 3 to "天坦音效三")
+        listOf(0 to "原版默认音效", 1 to "音效一", 2 to "音效二", 3 to "音效三")
             .forEach { (value, label) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .toggleable(value = scheme == value, role = Role.RadioButton) {

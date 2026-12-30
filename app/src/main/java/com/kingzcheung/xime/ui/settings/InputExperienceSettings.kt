@@ -130,18 +130,7 @@ internal fun InputExperienceSettings(
                         settings = settings.copy(handwritingRecognizeWhileWriting = it); settings.save(context)
                     })
             }
-            // 用笔（12-13 他：「S Pen 拔出来没有自动切换手写，也没有能直接在输入框写字」）：三项默认都开，关掉就是以前的样子。
-            PenSwitchRow("拔出笔自动手写",
-                "拔出 S Pen、或用笔点输入框时打开手写板；插回笔、或用手指点输入框时回到原来的键盘（小鹤、九键、14 键、自建布局照原样）。" +
-                    "号码、密码框不切",
-                settings.penAutoHandwriting, "pen-auto-handwriting") {
-                settings = settings.copy(penAutoHandwriting = it); settings.save(context)
-            }
-            PenSwitchRow("输入框上直接用笔写",
-                "不弹键盘，用笔在输入框上写字，停笔后直接上屏；支持横划或涂抹删字、竖线分词合词、∨ 插入空格或补字、⌒ 合词、圈选。" + stylusFieldStatus(context),
-                settings.stylusFieldHandwriting, "stylus-field-handwriting") {
-                settings = settings.copy(stylusFieldHandwriting = it); settings.save(context)
-            }
+            // 读屏版精简：拔笔自动手写/输入框用笔写已删（开关审计：读值强制关、服务层旁路已对齐关），只留键盘上用笔写字。
             PenSwitchRow("键盘上用笔写字",
                 "任何中文键盘上，笔划过就是写字，笔点键照常打字；手指照常打字和滑动，笔不会滑行。笔在屏幕上时手掌碰到键不算",
                 settings.penKeyboardInk, "pen-keyboard-ink") {
@@ -243,6 +232,19 @@ internal fun InputExperienceSettings(
                     modifier = Modifier.weight(1f))
                 Switch(checked = settings.screenReaderTyping, onCheckedChange = null)
             }
+            Row(Modifier.settingsSearchAnchor("默认全屏选字", bleed = 16.dp, bleedVertical = 6.dp)
+                .fillMaxWidth()
+                .toggleable(value = settings.fullscreenDefault, role = Role.Switch) {
+                    settings = settings.copy(fullscreenDefault = it)
+                    settings.save(context)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("默认全屏选字", style = MaterialTheme.typography.titleSmall)
+                    Text("键盘打开即全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、下滑回半屏，双指点击念统计", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.fullscreenDefault, onCheckedChange = null)
+            }
             SrTierButtons("空格长按语音时长", "",
                 listOf(Triple(500, "快速", "0.5 秒"), Triple(1000, "中速", "1 秒"), Triple(1500, "慢速", "1.5 秒")),
                 settings.spaceVoiceHoldMs) {
@@ -323,18 +325,3 @@ private fun PenSwitchRow(title: String, summary: String, checked: Boolean, tag: 
         Switch(checked = checked, colors = settingsSwitchColors(), modifier = Modifier.testTag(tag), onCheckedChange = onChange)
     }
 }
-
-/**
- * 「输入框上直接用笔写」能不能用：系统要 Android 14 起，且系统设置里「在文本框中书写」开着（stylus_handwriting_enabled，
- * 系统设置项，输入法只能读）。读不到这项按开算（系统默认开）。
- */
-private fun stylusFieldStatus(context: android.content.Context): String {
-    if (!com.kingzcheung.xime.platform.AndroidPlatform.editorToolType) return "（需要 Android 14 及以上，这台手机用不了）"
-    val on = runCatching {
-        android.provider.Settings.Secure.getInt(context.contentResolver, "stylus_handwriting_enabled", 1)
-    }.getOrDefault(1) != 0
-    return if (on) "" else "（系统设置里「在文本框中书写」现在是关的，要在系统里打开）"
-}
-
-
-
