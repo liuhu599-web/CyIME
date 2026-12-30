@@ -1993,8 +1993,19 @@ fun KeyboardView(
                     },
                     deleteRepeatMs = inputPreferences.deleteRepeatSpeed.intervalMs,
                     onSwipeDownExit = {
+                        // 回半屏直接清未上屏组合（用户可接受、更稳）：全屏读进的展开
+                        // 候选与 candidateStripExtended 若留着，回半屏候选栏显示旧候选
+                        // 且删除键清不掉。clear_composition 与工具栏清除同一口径，
+                        // 清了要朗读反馈，不静默丢。
+                        val hadComposition = cs.isComposing || cs.inputText.isNotEmpty() ||
+                            cs.candidates.isNotEmpty() || cs.associationCandidates.isNotEmpty()
                         fullscreenMode = false
-                        quickView.announceForAccessibility("半屏")
+                        if (hadComposition) {
+                            callbacks.onKeyPress("clear_composition", false)
+                            quickView.announceForAccessibility("半屏，未上屏候选已清空")
+                        } else {
+                            quickView.announceForAccessibility("半屏")
+                        }
                     },
                 )
             }
