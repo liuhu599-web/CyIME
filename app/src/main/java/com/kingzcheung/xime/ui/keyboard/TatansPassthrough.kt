@@ -60,7 +60,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
     }
 
     // 绑定看门狗：只管绑定未就绪时重试绑定，绝不重设穿透。
-    private val bindWatchdog = Runnable {
+    private val bindWatchdog: Runnable = Runnable {
         if (released || remote != null) return@Runnable
         if (clearOnly) {
             // 清残留连不上就解绑放弃，不常驻绑定；下次启动/进设置再清。
@@ -74,7 +74,7 @@ internal class TatansPassthrough(private val context: Context, private val clear
         rebind()
     }
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             remote = service
             handler.removeCallbacks(bindWatchdog)

@@ -98,6 +98,8 @@ data class KeyboardUiState(
     val isCalculatorMode: Boolean = false,
     val inputSessionId: Long = 0L,
     val windowShownCount: Long = 0L,
+    /** 输入框在本应用自己页面（设置页）：默认全屏不启用，防手势层盖住设置页。 */
+    val isOwnAppEditor: Boolean = false,
     val isAddressField: Boolean = false,
     val isFloatingMode: Boolean = false,
     val isHandwritingMode: Boolean = false,
