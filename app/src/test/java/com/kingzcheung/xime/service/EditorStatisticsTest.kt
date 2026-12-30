@@ -168,11 +168,11 @@ class EditorStatisticsTest {
     }
 
     @Test fun `全屏双指统计只念字数加全文`() {
-        assertEquals("共5字。你好，世界", fullscreenStatisticsAnnouncement(window("你好，世界", 5), secret = false))
-        assertEquals("共0字", fullscreenStatisticsAnnouncement(window("", 0), secret = false))
-        assertEquals("密码框，共6个字符",
+        assertEquals("你好。两个字符。", fullscreenStatisticsAnnouncement(window("你好", 2), secret = false))
+        assertEquals("零个字符", fullscreenStatisticsAnnouncement(window("", 0), secret = false))
+        assertEquals("密码框，六个字符",
             fullscreenStatisticsAnnouncement(window("secret", 6), secret = true))
-        assertEquals("共至少3字，内容读不全。abc",
+        assertEquals("abc。至少三个字符，内容读不全。",
             fullscreenStatisticsAnnouncement(window("abc", 3, tailComplete = false), secret = false))
     }
 }
