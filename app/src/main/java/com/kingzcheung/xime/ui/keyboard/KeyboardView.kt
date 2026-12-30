@@ -1290,7 +1290,12 @@ fun KeyboardView(
         var fullscreenMode by remember(state.inputSessionId, state.windowShownCount,
             inputPreferences.fullscreenDefault) { mutableStateOf(inputPreferences.fullscreenDefault) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
-        // 双指左拖连删两段状态：null 未开始，true 正在删拼音段，false 删编辑框段。
+        // 全屏工具栏默认隐藏，双指上滑开/关；回半屏/收键盘恢复隐藏。
+        var fullscreenToolbarShown by remember(state.inputSessionId, state.windowShownCount) {
+            mutableStateOf(false) }
+        // 无候选双击跳光标：开头/结尾交替，第一次跳开头。
+        var fsNextBoundaryToEnd by remember { mutableStateOf(false) }
+        // 双指左移移动删状态：null 未开始，true 已清候选，false 删编辑框段。
         var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
@@ -1393,6 +1398,7 @@ fun KeyboardView(
                     ToolbarButton.FULLSCREEN -> ({
                         val turningOff = fullscreenMode
                         fullscreenMode = !fullscreenMode
+                        fullscreenToolbarShown = false
                         fullscreenIndex = 0
                         if (turningOff) {
                             // 与单指下滑回半屏同口径：清未上屏组合并朗读，不留残留候选。
@@ -1406,7 +1412,7 @@ fun KeyboardView(
                         } else {
                             // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
                             callbacks.onResetExpandedCandidates?.invoke()
-                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
+                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
                         }
                     })
                     ToolbarButton.SETTINGS -> ({ callbacks.onSettings?.invoke(); viewModel.closeOverlay() })
@@ -1989,6 +1995,7 @@ fun KeyboardView(
                         // 双指快速右滑收起键盘并退出全屏（手势层销毁清穿透）；
                         // 重开按设置常驻值。回半屏用单指下滑。
                         fullscreenMode = false
+                        fullscreenToolbarShown = false
                         callbacks.onHideKeyboard?.invoke()
                     },
                     onDeleteOnce = {
@@ -2005,9 +2012,9 @@ fun KeyboardView(
                             callbacks.onKeyPress("delete", false)
                         }
                     },
-                    onDeleteTick = {
-                        // 双指按住左拖连删同快速左滑口径：先清候选字（清一次朗读已清空），
-                        // 再继续按住删编辑框文字，直到清空或抬手。
+                    onDeleteStep = {
+                        // 双指左移移动删每步（40dp）一次：先清候选字（清一次朗读已清空），
+                        // 继续左移逐步删编辑框文字；停下不删、右移不恢复。
                         val csNow = candidateState.value
                         val hasCandidates = csNow.isComposing || csNow.inputText.isNotEmpty() ||
                             csNow.pendingEnglishText.isNotEmpty() ||
@@ -2020,14 +2027,25 @@ fun KeyboardView(
                             if (fsDeleteComposingStage == null) fsDeleteComposingStage = false
                             callbacks.onKeyPress("delete", false)
                         }
-                        true
                     },
-                    onDeleteHoldEnd = { fsDeleteComposingStage = null },
+                    onDeleteDragEnd = { fsDeleteComposingStage = null },
+                    hasCandidates = fsList.isNotEmpty(),
+                    onDoubleTapNoCandidate = {
+                        // 没有候选双击跳光标开头/结尾交替，朗读由编辑动作播报。
+                        val toEnd = fsNextBoundaryToEnd
+                        fsNextBoundaryToEnd = !toEnd
+                        callbacks.onToolbarEditingAction?.invoke(
+                            if (toEnd) "doc_end" else "doc_start")
+                    },
+                    onTwoFingerSwipeUp = {
+                        fullscreenToolbarShown = !fullscreenToolbarShown
+                        quickView.announceForAccessibility(
+                            if (fullscreenToolbarShown) "工具栏已打开" else "工具栏已关闭")
+                    },
                     onCursorStep = { dir ->
                         callbacks.onToolbarEditingAction?.invoke(
                             if (dir > 0) "arrow_right" else "arrow_left")
                     },
-                    deleteRepeatMs = inputPreferences.deleteRepeatSpeed.intervalMs,
                     onSwipeDownExit = {
                         // 回半屏直接清未上屏组合（用户可接受、更稳）：全屏读进的展开
                         // 候选与 candidateStripExtended 若留着，回半屏候选栏显示旧候选
@@ -2037,6 +2055,7 @@ fun KeyboardView(
                         val hadComposition = cs.isComposing || cs.inputText.isNotEmpty() ||
                             cs.candidates.isNotEmpty()
                         fullscreenMode = false
+                        fullscreenToolbarShown = false
                         if (hadComposition) {
                             callbacks.onKeyPress("clear_composition", false)
                             quickView.announceForAccessibility("已清空")
@@ -2340,8 +2359,10 @@ fun KeyboardView(
                 voicePluginName = state.voicePluginName,
                 voicePreviewText = if (state.voiceSticky) state.voiceRecognizedText else "",
                 voiceAssociationAnnounceAfterMs = state.voiceAssociationAnnounceAfterMs,
-                // 全屏选字时不显示工具栏，半屏照常。
-                toolbarActions = if (fullscreenMode) emptyList() else toolbarQuickActions,
+                // 全屏默认不显示工具栏，双指上滑打开（再上滑关闭）；半屏照常。
+                // 工具栏行在键盘区顶部，手势层只盖键盘上方，打开后可直接摸选。
+                toolbarActions = if (fullscreenMode && !fullscreenToolbarShown) emptyList()
+                    else toolbarQuickActions,
                 visuals = CandidateBarVisuals(
                     backgroundColor = Color.Transparent,
                     textColor = candidateTextColor,

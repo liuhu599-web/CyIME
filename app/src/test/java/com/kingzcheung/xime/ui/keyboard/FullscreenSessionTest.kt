@@ -94,6 +94,14 @@ class FullscreenSessionTest {
             classifyTwoFinger(600, 160f, 10f, stepPx = 40f, quickThresholdPx = 80f))
         assertEquals(TwoFingerGesture.DRAG,
             classifyTwoFinger(600, -160f, 10f, stepPx = 40f, quickThresholdPx = 80f))
+        // 双指上滑开工具栏：快速上滑与按住上拖都算，纵向为主。
+        assertEquals(TwoFingerGesture.SWIPE_UP_TOOLBAR,
+            classifyTwoFinger(180, 10f, -120f, stepPx = 40f, quickThresholdPx = 80f))
+        assertEquals(TwoFingerGesture.SWIPE_UP_TOOLBAR,
+            classifyTwoFinger(600, 10f, -120f, stepPx = 40f, quickThresholdPx = 80f))
+        assertTrue(fullscreenTwoFingerSwipeUp(dxPx = 10f, dyPx = -90f, thresholdPx = 80f))
+        assertFalse(fullscreenTwoFingerSwipeUp(dxPx = 100f, dyPx = -90f, thresholdPx = 80f))
+        assertFalse(fullscreenTwoFingerSwipeUp(dxPx = 10f, dyPx = -50f, thresholdPx = 80f))
         // 轻点念统计；横移一步到快速阈值之间抬起走拖动补一步；纵向为主不算快速滑。
         assertEquals(TwoFingerGesture.TAP,
             classifyTwoFinger(150, 10f, 5f, stepPx = 40f, quickThresholdPx = 80f))
@@ -126,6 +134,18 @@ class FullscreenSessionTest {
             thresholdPx = fullscreenSwipeDownThresholdPx(1489)))
         assertTrue(fullscreenSingleSwipeDown(dxPx = 0f, dyPx = 800f,
             thresholdPx = fullscreenSwipeDownThresholdPx(1489)))
+    }
+
+    @Test fun twoFingerLeftMoveDeletesByDistanceOnly() {
+        // 移动删：左移每满 40dp 一步，停下（不移动）不删，右移步进不恢复删除。
+        val t = FullscreenSlideTracker(stepPx = 40f)
+        t.enter(400f)
+        assertEquals(emptyList<Int>(), t.move(400f))       // 停下不删
+        assertEquals(listOf(-1), t.move(355f))             // 左移 45 删一步
+        assertEquals(emptyList<Int>(), t.move(355f))       // 停住不连删
+        assertEquals(listOf(-1, -1), t.move(270f))         // 再左移 85 删两步
+        assertEquals(listOf(1), t.move(315f))              // 右移是移光标，不恢复
+        assertEquals(listOf(-1), t.move(270f))             // 再左移重新删一步
     }
 
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
