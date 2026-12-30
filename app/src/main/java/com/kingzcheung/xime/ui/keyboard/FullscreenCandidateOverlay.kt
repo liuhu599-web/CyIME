@@ -238,7 +238,7 @@ fun FullscreenCandidateOverlay(
             val height = (metrics.heightPixels - keyboardHeight).coerceAtLeast(200)
             val token = root.windowToken
             if (token == null || !root.isAttachedToWindow) {
-                if (attempts <= 30) {
+                if (attempts <= 150) {
                     FileLogger.diagnostic("FullscreenSelect",
                         "event=window-add-wait attempt=$attempts token=${token != null} attached=${root.isAttachedToWindow}")
                     handler.postDelayed({ attempt() }, 100)
@@ -266,9 +266,30 @@ fun FullscreenCandidateOverlay(
                 "event=window-add ok=$ok attempt=$attempts token=true")
             if (ok && !cancelled) {
                 passthrough.start(metrics.widthPixels, height)
-                // 显示后延迟再校验一次穿透，防绑定回调与窗口显示竞态把穿透清掉。
-                handler.postDelayed({ if (!cancelled && added) passthrough.start(metrics.widthPixels, height) }, 600)
-            } else if (!cancelled && attempts <= 30) {
+                // 开机首次打开：键盘窗口高度/token 可能后到，周期校验手势层高度并
+                // 重设穿透（穿透内部另有 1.5 秒重发自愈），到尺寸稳定为止。
+                var verifyCount = 0
+                fun verify() {
+                    if (cancelled || !added) return
+                    verifyCount++
+                    val kbH = root.height.takeIf { it > 0 }
+                    val wantHeight = kbH?.let { (metrics.heightPixels - it).coerceAtLeast(200) }
+                    if (wantHeight != null && overlay.height > 0 &&
+                        kotlin.math.abs(wantHeight - overlay.height) > 8) {
+                        val lp = overlay.layoutParams as? WindowManager.LayoutParams
+                        if (lp != null) {
+                            lp.height = wantHeight
+                            runCatching { wm.updateViewLayout(overlay, lp) }
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=window-resize verify=$verifyCount height=$wantHeight keyboardHeight=$kbH")
+                        }
+                    }
+                    passthrough.start(metrics.widthPixels,
+                        wantHeight ?: overlay.height.takeIf { it > 0 } ?: height)
+                    if (verifyCount < 20) handler.postDelayed({ verify() }, 1000)
+                }
+                handler.postDelayed({ verify() }, 600)
+            } else if (!cancelled && attempts <= 150) {
                 handler.postDelayed({ attempt() }, 100)
             }
         }
