@@ -70,19 +70,11 @@ class FullscreenSessionTest {
         assertFalse(fullscreenSingleSwipeDown(dxPx = 90f, dyPx = 100f, thresholdPx = 80f))
     }
 
-    @Test fun halfSwipeUpEntersFullscreenTopEdgeExitCounts() {
-        // 候选栏区上滑满 36dp 纵向为主进全屏；横滑摸选不误触。
-        assertTrue(fullscreenSwipeUp(dxPx = 10f, dyPx = -40f, thresholdPx = 36f))
-        assertFalse(fullscreenSwipeUp(dxPx = -60f, dyPx = -40f, thresholdPx = 36f))
-        assertFalse(fullscreenSwipeUp(dxPx = 10f, dyPx = -20f, thresholdPx = 36f))
-        // 滑出窗口顶边：exit 坐标停在顶边 0 附近（旧版要求 <0 永不触发），上移过半阈值即算。
-        assertTrue(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
-        assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -10f, thresholdPx = 36f, exitYPx = 0f, topEdgePx = 8f))
-        assertFalse(fullscreenSwipeUp(dxPx = 5f, dyPx = -20f, thresholdPx = 36f, exitYPx = 60f, topEdgePx = 8f))
-        // 真机日志 dy=-32/-52px：12dp 门槛（约32px）小距离上滑即触发，横滑不误触。
-        assertTrue(fullscreenSwipeUp(dxPx = 5f, dyPx = -32f, thresholdPx = 32f))
-        assertFalse(fullscreenSwipeUp(dxPx = -80f, dyPx = -32f, thresholdPx = 32f))
-        assertFalse(fullscreenSwipeUp(dxPx = 2f, dyPx = -8f, thresholdPx = 32f))
+    @Test fun swipeDownGuardIgnoresSyntheticJump() {
+        // 按下 60ms 内合成坐标跳变不判定；单次纵跳超阈值 2.5 倍不判定；真下滑放行。
+        assertFalse(fullscreenSwipeDownAllowed(elapsedMs = 30, jumpYPx = 300f, thresholdPx = 220f))
+        assertFalse(fullscreenSwipeDownAllowed(elapsedMs = 200, jumpYPx = 600f, thresholdPx = 220f))
+        assertTrue(fullscreenSwipeDownAllowed(elapsedMs = 200, jumpYPx = 100f, thresholdPx = 220f))
     }
 
     @Test fun stepThrottleOneCandidatePerInterval() {

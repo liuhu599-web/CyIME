@@ -1284,90 +1284,17 @@ fun KeyboardView(
         val quickView = LocalView.current
         val quickToggles = rememberQuickToggleStates()
         // 全屏选字测试版：半屏=现状态；全屏=键盘上方手势层双指滑选字、单指双击上屏。
-        var fullscreenMode by remember(state.inputSessionId) { mutableStateOf(inputPreferences.fullscreenDefault) }
+        // 键盘打开按设置常驻值：窗口每次显示（windowShownCount 变）与设置值变化都恢复设置值；
+        // 工具栏切换/下滑回半屏只改本次显示，收起重开恢复。旧版只按 inputSessionId 记，
+        // 同一输入框收起重开不恢复，且默认全屏键没进监听表改了不重读，开了还是半屏。
+        var fullscreenMode by remember(state.inputSessionId, state.windowShownCount,
+            inputPreferences.fullscreenDefault) { mutableStateOf(inputPreferences.fullscreenDefault) }
         var fullscreenIndex by remember { mutableIntStateOf(0) }
         // 双指左拖连删两段状态：null 未开始，true 正在删拼音段，false 删编辑框段。
         var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
                 .collect { fullscreenIndex = 0 }
-        }
-        // 半屏单指上滑进全屏：旧版挂候选栏 Box 的 pointerInput，读屏触摸探索下
-        // 子节点（候选/工具栏）先拿到 hover、Box 判定不触发，且滑出顶边 exit 坐标
-        // 停在 0 附近不满足 <0。改在键盘根容器 dispatchHover/Touch 只观察不消费：
-        // 候选栏区（顶部 120dp 内）起手上滑满 12dp，或从顶边滑出，即进全屏；
-        // 真机日志上滑 dy 多为 -32/-52/-99px（读屏收坐标），36dp 门槛几乎够不到，
-        // 故降门槛并以轨迹最小 Y 判定（exit 坐标回落也不丢）。
-        // 候选横滑摸选与工具栏零停稳照常分发不受影响。
-        val enterFullscreenBySwipe = rememberUpdatedState {
-            if (!fullscreenMode) {
-                fullscreenMode = true
-                fullscreenIndex = 0
-                callbacks.onResetExpandedCandidates?.invoke()
-                com.kingzcheung.xime.util.FileLogger.diagnostic(
-                    "FullscreenSelect", "event=half-swipe-up fire")
-                quickView.announceForAccessibility(
-                    "全屏，单指左右滑选字双击上屏下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，左拖连删右拖移光标")
-            }
-        }
-        DisposableEffect(fullscreenMode, quickView) {
-            if (fullscreenMode) return@DisposableEffect onDispose { }
-            var container: com.kingzcheung.xime.service.VoiceKeyboardContainer? = null
-            var node: android.view.ViewParent? = quickView.parent
-            while (node != null) {
-                if (node is com.kingzcheung.xime.service.VoiceKeyboardContainer) {
-                    container = node; break
-                }
-                node = node.parent
-            }
-            val density = quickContext.resources.displayMetrics.density
-            val regionPx = 120f * density
-            val thresholdPx = 12f * density
-            var startX = 0f; var startY = 0f; var minY = 0f; var dxAtMinY = 0f
-            var tracking = false; var fired = false
-            container?.gestureObserver = { event, isHover ->
-                val action = event.actionMasked
-                val isStart = action == android.view.MotionEvent.ACTION_HOVER_ENTER ||
-                    action == android.view.MotionEvent.ACTION_DOWN
-                val isMove = action == android.view.MotionEvent.ACTION_HOVER_MOVE ||
-                    action == android.view.MotionEvent.ACTION_MOVE
-                val isExit = action == android.view.MotionEvent.ACTION_HOVER_EXIT
-                val isEnd = action == android.view.MotionEvent.ACTION_UP ||
-                    action == android.view.MotionEvent.ACTION_CANCEL
-                when {
-                    isStart -> {
-                        if (event.y <= regionPx) {
-                            startX = event.x; startY = event.y; minY = event.y; dxAtMinY = 0f
-                            tracking = true; fired = false
-                            com.kingzcheung.xime.util.FileLogger.diagnostic(
-                                "FullscreenSelect",
-                                "event=half-swipe-up start hover=$isHover y=${event.y.toInt()}")
-                        } else tracking = false
-                    }
-                    isMove -> if (tracking && !fired) {
-                        if (event.y < minY) { minY = event.y; dxAtMinY = event.x - startX }
-                        if (fullscreenSwipeUp(dxAtMinY, minY - startY, thresholdPx)) {
-                            fired = true; tracking = false
-                            enterFullscreenBySwipe.value()
-                        }
-                    }
-                    isExit -> {
-                        if (event.y < minY) { minY = event.y; dxAtMinY = event.x - startX }
-                        if (tracking && !fired && fullscreenSwipeUp(
-                                dxAtMinY, minY - startY, thresholdPx,
-                                exitYPx = minY, topEdgePx = 8f * density)) {
-                            fired = true
-                            enterFullscreenBySwipe.value()
-                        }
-                        if (tracking) com.kingzcheung.xime.util.FileLogger.diagnostic(
-                            "FullscreenSelect",
-                            "event=half-swipe-up exit dy=${(minY - startY).toInt()} fired=$fired")
-                        tracking = false
-                    }
-                    isEnd -> tracking = false
-                }
-            }
-            onDispose { container?.gestureObserver = null }
         }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }

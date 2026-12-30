@@ -66,6 +66,8 @@ data class InputUIState(
     val engineUnavailable: Boolean = false,
     val isAddressField: Boolean = false,
     val inputSessionId: Long = 0,
+    /** 键盘窗口显示次数（onWindowShown 递增）：同一输入框收起重开也算新一次打开。 */
+    val windowShownCount: Long = 0,
     val t9ResetSignal: Long = 0,
     val swipeCancelEpoch: Long = 0,
     val t9RightCandidateSelectedCount: Long = 0,

@@ -1439,8 +1439,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 用笔（12-13）：拔出 S Pen、用笔点输入框进手写板，插回、用手指点回原来的键盘（StylusInput.kt）。 */
     private val penAutoHandwriting = PenAutoHandwriting(object : PenAutoHandwriting.Host {
-        override val enabled: Boolean get() = SettingsPreferences.getPrefsPublic(this@XimeInputMethodService)
-            .getBoolean(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.PEN_AUTO_HANDWRITING_KEY, true)
+        // 读屏版精简：拔笔自动手写已删，开关审计对齐强制关（旧存值不再读取）。
+        override val enabled: Boolean get() = false
         override fun keyboardShown() = penInputViewActive
         override fun fieldAcceptsHandwriting() = penTextField(currentInputEditorInfo)
         override fun inHandwriting() = schemaController.handwritingShowing()
@@ -1453,8 +1453,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val stylusFieldInk: StylusFieldInk? by lazy {
         if (!com.kingzcheung.xime.platform.AndroidPlatform.stylusHandwriting) null
         else StylusFieldInk(this, serviceScope, object : StylusFieldInk.Host {
-            override val enabled: Boolean get() = SettingsPreferences.getPrefsPublic(this@XimeInputMethodService)
-                .getBoolean(com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.STYLUS_FIELD_HANDWRITING_KEY, true)
+            // 读屏版精简：输入框用笔写已删，开关审计对齐强制关（旧存值不再读取）。
+            override val enabled: Boolean get() = false
             override fun fieldAllowsInk() = penTextField(currentInputEditorInfo)
             override fun inputTypeAllowsInk(inputType: Int) = penInputTypeAllowsInk(inputType) && !editorInputPolicy.locksNativeInput
             override fun activeLanguage(): com.kingzcheung.xime.settings.InputLanguage =
@@ -6940,6 +6940,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowShown() {
+        uiState.value = uiState.value.copy(windowShownCount = uiState.value.windowShownCount + 1)
         if (directBootLocked && !promoteFromDirectBootIfUnlocked("onWindowShown", prepareBeforeShow = true)) {
             super.onWindowShown()
             imeWindowShown = true
