@@ -2047,8 +2047,10 @@ fun KeyboardView(
                                 else -> callbacks.onAssociationSelect?.invoke(fsIndex)
                             }
                             fullscreenIndex = 0
-                            // 上屏后清旧展开列表，联想正常显示不算残留；再打拼音重新拉全量。
-                            callbacks.onResetExpandedCandidates?.invoke()
+                            // 不要在这里同步清展开列表：选词是异步入队的，清掉 expandedCandidates
+                            // 会让异步校验 stillOffers 扑空、候选上不了屏（联想用完再打字母时
+                            // 展开列表刚拉全量、双击必走全局选词，正撞上）。上屏后组合刷新
+                            // （applyComposition）自会清展开列表，联想正常显示不算残留。
                         }
                     },
                     onTwoFingerTap = {
