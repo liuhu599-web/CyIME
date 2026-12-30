@@ -83,7 +83,10 @@ internal const val FULLSCREEN_COMMIT_DEDUPE_MS = 350L
 internal fun fullscreenTwoFingerTap(durationMs: Long, displacementPx: Float, stepPx: Float, stepsEmitted: Int): Boolean =
     durationMs in 0..400 && displacementPx < stepPx && stepsEmitted == 0
 
-/** 单指下滑判定：下滑满 80dp 且纵向为主回半屏；左右滑一律选字，不再收键盘。 */
+/** 单指下滑回半屏距离（dp）：用户真机日志下滑约885ms拖动触发、80dp太灵敏，调到140dp要滑更长才触发。 */
+internal const val FULLSCREEN_SWIPE_DOWN_DP = 140f
+
+/** 单指下滑判定：下滑满 [FULLSCREEN_SWIPE_DOWN_DP] 且纵向为主回半屏；左右滑一律选字，不再收键盘。 */
 internal fun fullscreenSingleSwipeDown(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
@@ -474,12 +477,12 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     // 锚点不判定，单次纵跳超阈值 2.5 倍重置锚点，真下滑重新累计仍生效。
                     val jumpY = abs(event.y - rawLastY)
                     rawLastY = event.y
-                    if (!fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs, jumpY, 80f * density)) {
+                    if (!fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs, jumpY, FULLSCREEN_SWIPE_DOWN_DP * density)) {
                         rawDownX = event.x
                         rawDownY = event.y
-                        if (jumpY > 80f * density * 2.5f) FileLogger.diagnostic("FullscreenSelect",
+                        if (jumpY > FULLSCREEN_SWIPE_DOWN_DP * density * 2.5f) FileLogger.diagnostic("FullscreenSelect",
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
-                    } else if (fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, 80f * density)) {
+                    } else if (fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, FULLSCREEN_SWIPE_DOWN_DP * density)) {
                         singleSwipeFired = true
                         FileLogger.diagnostic("FullscreenSelect", "event=single-swipe kind=down-exit")
                         onSwipeDownExit()
@@ -554,8 +557,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 if (event.actionMasked == MotionEvent.ACTION_UP && !singleSwipeFired) {
                     when {
                         fullscreenSwipeDownAllowed(event.eventTime - rawDownAtMs,
-                            abs(event.y - rawLastY), 80f * density) &&
-                            fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, 80f * density) ->
+                            abs(event.y - rawLastY), FULLSCREEN_SWIPE_DOWN_DP * density) &&
+                            fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, FULLSCREEN_SWIPE_DOWN_DP * density) ->
                             onSwipeDownExit()
                         event.eventTime - rawDownAtMs >= RAW_SLIDE_MIN_MS &&
                             rawStepsEmitted == 0 && abs(event.x - rawDownX) >= stepPx -> {
