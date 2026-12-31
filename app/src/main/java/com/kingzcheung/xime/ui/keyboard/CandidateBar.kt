@@ -2873,6 +2873,11 @@ internal fun FixedCandidateStrip(
      */
     firstScreenOnly: Boolean = false,
 ) {
+    // 候选边界无缝（审核测试版）：读屏模式把候选间 4dp 间距并入每项左右内边距，
+    // 相邻候选命中区相连无死区，手指滑过边界直接进下一候选；总宽不变、字位不变。
+    val srSeamless = LocalScreenReaderTyping.current
+    val effectiveItemSpacing = if (srSeamless) 0.dp else itemSpacing
+    val effectiveItemPadding = if (srSeamless) itemPadding + itemSpacing / 2 else itemPadding
     // 首尾长候选连同注释会试十多种换行排版，候选列表局部更新时复用这些结果。
     val measurer = rememberTextMeasurer(cacheSize = 32)
     var stripOriginX by remember { mutableStateOf(Float.NaN) }
@@ -2944,7 +2949,7 @@ internal fun FixedCandidateStrip(
         val fullCorrectionScheme = LocalCorrectionFullScheme.current
         val twoLineHeight = LocalCandidateRowHeight.current - 4.dp
         val selectedWeight = LocalSelectedCandidateWeight.current
-        val window = remember(selectedWeight, twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, itemSpacing, itemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, learnedPen, correctedCandidates, fullCorrectionScheme, firstScreenOnly) {
+        val window = remember(selectedWeight, twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, effectiveItemSpacing, effectiveItemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, learnedPen, correctedCandidates, fullCorrectionScheme, firstScreenOnly) {
             fun weightAt(index: Int) = if (index == selectedIndex) selectedWeight else FontWeight.Normal
             val bodyWidths = HashMap<Int, Int>()
             fun bodyWidth(index: Int): Int = bodyWidths.getOrPut(index) {
@@ -2952,12 +2957,12 @@ internal fun FixedCandidateStrip(
                 val text = candidateNumberedText(all[index], index, showNumberLabels && numbered)
                 val primary = textWidths.of(text,
                     candidatePrimaryTextStyle(fontSize, AppFonts.candidateFontFamily, weightAt(index)))
-                primary + with(density) { 2 * itemPadding.roundToPx() }
+                primary + with(density) { 2 * effectiveItemPadding.roundToPx() }
             }
             // 学习标记画在字后面，不往字里挪，量宽度时一样算上（[learnedMarkReservedPx]）。
             fun markWidth(index: Int, followed: Boolean): Int =
                 if (index < candidates.size && all[index] in learnedCandidates)
-                    with(density) { learnedMarkReservedPx(fontSize, learnedPen, itemPadding, followed) } else 0
+                    with(density) { learnedMarkReservedPx(fontSize, learnedPen, effectiveItemPadding, followed) } else 0
             val fullWidths = HashMap<Int, Int>()
             fun widthAt(index: Int): Int = fullWidths.getOrPut(index) {
                 val secondaryText = candidateSecondaryText(shownComments.getOrElse(index) { "" },
@@ -3026,10 +3031,10 @@ internal fun FixedCandidateStrip(
             fun shownWidth(index: Int): Int = fitAt(index)?.totalWidth ?: widthAt(index)
             // The transparent tap padding may cross the edge without clipping the label.
             val edgeWidthAt: ((Int) -> Int)? = if (scrollable && localGap == null) { index ->
-                ((glossBodyWidthAt?.invoke(index) ?: shownWidth(index)) - with(density) { itemPadding.roundToPx() })
+                ((glossBodyWidthAt?.invoke(index) ?: shownWidth(index)) - with(density) { effectiveItemPadding.roundToPx() })
                     .coerceAtLeast(0)
             } else glossBodyWidthAt?.let { body -> { index: Int -> body(index) ?: shownWidth(index) } }
-            val spacing = with(density) { itemSpacing.roundToPx() }
+            val spacing = with(density) { effectiveItemSpacing.roundToPx() }
             val split = if (localGap != null) {
                 splitCandidateWindow(all.size, focused, localGap.first, constraints.maxWidth - localGap.second,
                     spacing, viewport.firstIndex, edgeWidthAt, ::widthAt)
@@ -3090,7 +3095,7 @@ internal fun FixedCandidateStrip(
             }
             val rowItems = if (window.shownCount < all.size) all.subList(0, window.shownCount) else all
             ScrollableCandidateRow(candidates, rowItems, shownComments, visuals, callbacks, fontSize, focused, showNumberLabels,
-                itemSpacing, itemPadding, visibleIndices, window.tailPadding, window.glossBodyWidthAt, window.fits, scrollKey, onUserScroll, onNearEnd,
+                effectiveItemSpacing, effectiveItemPadding, visibleIndices, window.tailPadding, window.glossBodyWidthAt, window.fits, scrollKey, onUserScroll, onNearEnd,
                 readings = comments,
                 corrections = correctedCandidates,
                 selectionFill = itemDrawsFill,
@@ -3099,13 +3104,13 @@ internal fun FixedCandidateStrip(
                 firstScreenOnly = firstScreenOnly)
             return@BoxWithConstraints
         }
-        val showDividers = candidateDividersShown(itemSpacing, itemPadding)
+        val showDividers = candidateDividersShown(effectiveItemSpacing, effectiveItemPadding)
         val itemDividerColor = candidateDividerColor(visuals.textColor)
         segments.forEach { (segmentIndices, offsetPx) ->
         val segmentPx = if (offsetPx == 0 && localGap != null) localGap.first else constraints.maxWidth - offsetPx
         Row(Modifier.offset { androidx.compose.ui.unit.IntOffset(offsetPx, 0) }
             .widthIn(max = with(density) { segmentPx.toDp() }).clipToBounds(),
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing), verticalAlignment = Alignment.CenterVertically) {
+            horizontalArrangement = Arrangement.spacedBy(effectiveItemSpacing), verticalAlignment = Alignment.CenterVertically) {
             segmentIndices.forEachIndexed { position, index ->
                 // 联想按词定身份：按下后联想换了一组，手指松开不选中换上来的那个词（和展开页一样）。
                 androidx.compose.runtime.key(index, if (index < candidates.size) "" else all[index]) {
@@ -3125,7 +3130,7 @@ internal fun FixedCandidateStrip(
                     modifier = Modifier.testTag(if (candidates.isEmpty()) "bar-association:$index" else "bar-candidate:$index")
                         // 分体时中缝两边各自从头排，中缝那里不画竖线。
                         .then(if (showDividers && position > 0) Modifier.candidateLeadingDivider(itemDividerColor,
-                            itemSpacing, fontSize) else Modifier)
+                            effectiveItemSpacing, fontSize) else Modifier)
                         .then(if (index == focused) Modifier.onGloballyPositioned { focusedBounds = it.boundsInRoot(); focusedOnScreen = true } else Modifier),
                     onLongClick = if (index < candidates.size) callbacks.onCandidateLongPress?.let { action -> { action(index) } } else null,
                     allowSingleCharacterEdit = callbacks.allowSingleCharacterEdit,
@@ -3134,7 +3139,7 @@ internal fun FixedCandidateStrip(
                     onSentenceSelectionEnd = callbacks.onSentenceSelectionEnd.takeIf { index == 0 && !showNumberLabels },
                     learned = index < candidates.size && all[index] in learnedCandidates,
                     correction = if (index < candidates.size) correctedCandidates[all[index]].orEmpty() else "",
-                    selectionFill = itemDrawsFill, horizontalPadding = itemPadding, fit = window.fits[index])
+                    selectionFill = itemDrawsFill, horizontalPadding = effectiveItemPadding, fit = window.fits[index])
                 }
             }
         }
