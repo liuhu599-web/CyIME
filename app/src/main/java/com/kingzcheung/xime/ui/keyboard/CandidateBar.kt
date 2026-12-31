@@ -567,6 +567,11 @@ fun CandidateBar(
     // 候选栏连内边距的整宽＝键盘卡片宽：「键盘顶上一行」要和卡片一样宽。
     var barWidthPx by remember { mutableStateOf(0) }
     // 根布局坐标：Shift 拖线和候选位置都用这个坐标系。
+    val candidateContext = androidx.compose.ui.platform.LocalContext.current
+    // 解释标签缓存（审核测试版）：重组不重查解释表，滑过候选播报更跟手。
+    val explainLabel = remember(text, reading, comment) {
+        CharExplain.explain(candidateContext, text, reading = reading.ifEmpty { comment })
+    }
     val dragSpace = LocalKeyDragSpace.current
     var barDragOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     DisposableEffect(splitGap) { onDispose { splitGap?.reportBarTop(null) } }
@@ -1800,13 +1805,12 @@ fun CandidateItem(
                 }
             })
             .then(if (LocalScreenReaderTyping.current) Modifier else Modifier.semantics { selected = isSelected })
-            .screenReaderLift(
-                CharExplain.explain(androidx.compose.ui.platform.LocalContext.current, text,
-                    reading = reading.ifEmpty { comment }),
-                onClick)
+            .screenReaderLift(explainLabel, onClick, commitDedupeMs = 150L)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
-            .then(if (interactive) Modifier.combinedClickable(
+            // 读屏模式只留 screenReaderLift 一条入口（审核测试版）：不再叠 combinedClickable
+            // 双通道，防 Exit 上屏后读屏补发点击把联想词误上屏；明眼人触摸照旧。
+            .then(if (interactive && !LocalScreenReaderTyping.current) Modifier.combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onSentenceSelection == null) onLongClick else null
             ) else Modifier)

@@ -122,9 +122,9 @@ class V37ZeroDwellCrossZoneTest {
         assertFalse(srImmediateExitCommits(50f, 2f, w, h, msSinceLastMove = 10, moveDy = -8f))
         assertFalse(srImmediateExitCommits(50f, 48f, w, h, msSinceLastMove = 10, moveDy = 8f))
         assertTrue(srImmediateExitCommits(50f, 2f, w, h, msSinceLastMove = 10, moveDy = 8f))
-        // 停稳后贴边抬手照常触发；无方向信息沿用36版贴边兜底
+        // 停稳后贴边抬手照常触发；审核测试版删无方向贴边兜底，无方向贴边也触发
         assertTrue(srImmediateExitCommits(50f, 48f, w, h, msSinceLastMove = 200, moveDy = 8f))
-        assertFalse(srImmediateExitCommits(50f, 48f, w, h, msSinceLastMove = 10))
+        assertTrue(srImmediateExitCommits(50f, 48f, w, h, msSinceLastMove = 10))
     }
 
     // 编辑面板上下/左右口径：滑到抬手立即移（@lift）、按住首发1000/600、

@@ -140,8 +140,11 @@ internal fun classifyTwoFinger(durationMs: Long, dxPx: Float, dyPx: Float,
 internal fun fullscreenTwoFingerSwipeUp(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
-/** 选字步进最小间隔：快速滑多步合并会逐个打断朗读听着像跳字，节流到朗读跟得上。 */
-internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 280L
+/**
+ * 选字步进最小间隔（审核测试版 280→120）：280 会吞掉正常快滑（实测间隔约 250ms
+ * 划两下丢一下）；120 允许新词打断上一句播报，手势不丢优先。
+ */
+internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 120L
 
 internal fun fullscreenStepAllowed(nowMs: Long, lastStepAtMs: Long): Boolean =
     nowMs - lastStepAtMs >= FULLSCREEN_STEP_MIN_INTERVAL_MS
@@ -423,11 +426,14 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var hoverSteps = 0
     // 单指新分工：300ms 内快速左右滑选候选；按住超过 300ms 进拖动移光标（左右都移）。
     private var singleDragMode = false
+    // 横移已明显为主：取消移光标定时器并锁定选候选，滑慢一点不误进移光标（审核测试版）。
+    private var singleHorizontalLocked = false
     private val singleCursorSlide = FullscreenSlideTracker(stepPx)
     private var hoverDownAtMs = 0L
     private var hoverDownX = 0f
     private var hoverDownY = 0f
     private var hoverDragMode = false
+    private var hoverHorizontalLocked = false
     private val hoverCursorSlide = FullscreenSlideTracker(stepPx)
     private val enterSingleDragMode = Runnable {
         if (singleDragMode || twoFingerActive) return@Runnable
@@ -505,7 +511,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         return true
     }
 
-    /** 步进节流：280ms 内只走一个候选，多余步数丢弃并由调用方重锚，逐个不跳、朗读不被打断。 */
+    /** 步进节流：120ms 内只走一个候选，多余步数丢弃。 */
     private fun slideStep(dir: Int, source: String): Boolean {
         val now = System.currentTimeMillis()
         if (!fullscreenStepAllowed(now, lastStepAtMs)) {
@@ -535,13 +541,27 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 hoverDownX = event.x
                 hoverDownY = event.y
                 hoverDragMode = false
+                hoverHorizontalLocked = false
                 FileLogger.diagnostic("FullscreenSelect", "event=hover-enter")
                 onHoverWhileFullscreen()
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverMoves++
                 val elapsed = event.eventTime - hoverDownAtMs
-                if (!hoverDragMode && elapsed > SINGLE_FINGER_QUICK_MS) {
+                // 横移明显为主先锁定选候选（审核测试版）：不因超过 300ms 误进移光标，
+                // 滑动中实时步进（补 hoverSlide.move，旧版降级 hover 滑选无步进）。
+                if (!hoverDragMode && !hoverHorizontalLocked &&
+                    abs(event.x - hoverDownX) > stepPx * 0.5f &&
+                    abs(event.x - hoverDownX) > abs(event.y - hoverDownY) * 1.5f) {
+                    hoverHorizontalLocked = true
+                    FileLogger.diagnostic("FullscreenSelect", "event=hover-horizontal-lock")
+                }
+                if (!hoverDragMode && hoverHorizontalLocked) {
+                    for (dir in hoverSlide.move(event.x)) {
+                        if (slideStep(dir, "hover-slide")) hoverSteps++
+                    }
+                }
+                if (!hoverDragMode && !hoverHorizontalLocked && elapsed > SINGLE_FINGER_QUICK_MS) {
                     hoverDragMode = true
                     hoverCursorSlide.enter(event.x)
                     FileLogger.diagnostic("FullscreenSelect", "event=hover-drag-cursor-mode")
@@ -566,14 +586,17 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         fullscreenSwipeDownThresholdPx(height))) {
                     FileLogger.diagnostic("FullscreenSelect", "event=single-swipe kind=down-exit source=hover")
                     onSwipeDownExit()
-                } else if (!hoverDragMode &&
-                    classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
-                    SingleFingerGesture.QUICK_SELECT) {
+                } else if (!hoverDragMode && hoverSteps == 0 &&
+                    (classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
+                    SingleFingerGesture.QUICK_SELECT ||
+                    (hoverHorizontalLocked && abs(event.x - hoverDownX) >= stepPx &&
+                        abs(event.x - hoverDownX) > abs(event.y - hoverDownY) * 1.5f))) {
                     val dir = if (event.x > hoverDownX) 1 else -1
                     if (slideStep(dir, "hover-quick")) hoverSteps++
                 }
                 hoverSlide.exit()
                 hoverDragMode = false
+                hoverHorizontalLocked = false
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=hover-exit moves=$hoverMoves steps=$hoverSteps durationMs=$duration")
             }
@@ -643,6 +666,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawStepsEmitted = 0
                     singleSwipeFired = false
                     singleDragMode = false
+                    singleHorizontalLocked = false
                     handler.removeCallbacks(enterSingleDragMode)
                     handler.postDelayed(enterSingleDragMode, SINGLE_FINGER_QUICK_MS)
                 }
@@ -694,6 +718,13 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         rawDownY = event.y
                         if (jumpY > thresholdPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
+                    }
+                    if (!singleDragMode && !singleHorizontalLocked &&
+                        abs(event.x - rawDownX) > stepPx * 0.5f &&
+                        abs(event.x - rawDownX) > abs(event.y - rawDownY) * 1.5f) {
+                        singleHorizontalLocked = true
+                        handler.removeCallbacks(enterSingleDragMode)
+                        FileLogger.diagnostic("FullscreenSelect", "event=single-horizontal-lock")
                     }
                     // 下滑回半屏抬手才激活（见抬起判定），滑动中不触发、滑过滑回不触发。
                     // 按住超过 300ms 的单指拖动移光标（左右都移、念左边字）；
@@ -790,14 +821,17 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         fullscreenSingleSwipeUpCommit(event.x - rawDownX, event.y - rawDownY,
                             80f * density) -> trySwipeUpCommit("raw-swipe-up")
                         !singleDragMode &&
-                            classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
-                            SingleFingerGesture.QUICK_SELECT -> {
+                            (classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
+                            SingleFingerGesture.QUICK_SELECT ||
+                            (singleHorizontalLocked && abs(event.x - rawDownX) >= stepPx &&
+                                abs(event.x - rawDownX) > abs(event.y - rawDownY) * 1.5f)) -> {
                             val dir = if (event.x > rawDownX) 1 else -1
                             if (slideStep(dir, "raw-single-quick")) rawStepsEmitted++
                         }
                     }
                 }
                 singleDragMode = false
+                singleHorizontalLocked = false
                 touchSlide.exit()
             }
         }

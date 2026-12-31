@@ -177,8 +177,10 @@ class V36SevenItemsTest {
             "e" to srImmediateExitCommits(50f, 60f, w, h, msSinceLastMove = 10),
         )
         assertEquals(listOf("e"), exits.filter { it.second }.map { it.first })
-        // Exit 坐标报键内最后位置的兜底：滑动中贴边 Exit 不提交，停稳 50ms 后抬手提交
-        assertFalse(srImmediateExitCommits(97f, 60f, w, h, msSinceLastMove = 10))
+        // 审核测试版删无方向贴边兜底：无移动方向贴边按正常抬手提交（候选条矮防误杀）
+        assertTrue(srImmediateExitCommits(97f, 60f, w, h, msSinceLastMove = 10))
+        // 有明确朝外移动方向的贴边仍判滑出不提交
+        assertFalse(srImmediateExitCommits(97f, 60f, w, h, msSinceLastMove = 10, moveDx = 8f))
         assertTrue(srImmediateExitCommits(97f, 60f, w, h, msSinceLastMove = 200))
         // 滑出键盘区抬手不提交（四边外）
         assertFalse(srImmediateExitCommits(50f, -5f, w, h))

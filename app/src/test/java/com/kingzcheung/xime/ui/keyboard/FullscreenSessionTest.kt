@@ -80,6 +80,8 @@ class FullscreenSessionTest {
     @Test fun stepThrottleOneCandidatePerInterval() {
         assertTrue(fullscreenStepAllowed(nowMs = 1000, lastStepAtMs = 0))
         assertFalse(fullscreenStepAllowed(nowMs = 1100, lastStepAtMs = 1000))
+        // 审核测试版节流 280→120：间隔 120ms 即放行，不再吞正常快滑
+        assertTrue(fullscreenStepAllowed(nowMs = 1120, lastStepAtMs = 1000))
         assertTrue(fullscreenStepAllowed(nowMs = 1280, lastStepAtMs = 1000))
     }
 

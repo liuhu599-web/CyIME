@@ -3,8 +3,12 @@ package com.kingzcheung.xime.ui.keyboard
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -90,13 +94,22 @@ fun keySpokenLabel(text: String): String = when (text) {
 @Composable
 fun rememberScreenReaderTyping(enabledInSettings: Boolean): Boolean {
     val context = LocalContext.current
-    return remember(enabledInSettings) {
-        if (!enabledInSettings) false
-        else {
-            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-            am?.isTouchExplorationEnabled == true
-        }
+    val am = remember(context) {
+        context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
     }
+    var touchExploration by remember(am) {
+        mutableStateOf(am?.isTouchExplorationEnabled == true)
+    }
+    // 开着键盘开关读屏触摸探索也要实时生效，不等重开键盘（审核测试版）。
+    DisposableEffect(am) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
+            touchExploration = enabled
+        }
+        am?.addTouchExplorationStateChangeListener(listener)
+        touchExploration = am?.isTouchExplorationEnabled == true
+        onDispose { am?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return enabledInSettings && touchExploration
 }
 
 /** 读屏长按首发阈值：默认摸住 600ms 走第一步。编辑上下键传 1000、大小写锁定传 1000（第34版）。 */
@@ -137,14 +150,17 @@ internal fun srImmediateExitCommits(
         val slidingOut = (exitX < width * 0.08f && moveDx < 0f) ||
             (exitX > width * 0.92f && moveDx > 0f) ||
             (exitY < height * 0.08f && moveDy < 0f) ||
-            (exitY > height * 0.92f && moveDy > 0f) ||
-            // 无方向信息时沿用第36版贴边兜底（旧调用/事件没给 Move 轨迹）。
-            (moveDx == 0f && moveDy == 0f && (exitX < width * 0.08f || exitX > width * 0.92f ||
-                exitY < height * 0.08f || exitY > height * 0.92f))
+            (exitY > height * 0.92f && moveDy > 0f)
+            // 审核测试版删无方向贴边兜底：候选条矮，摸到字边顺手抬起极易贴边，
+            // 无移动方向时按正常抬手触发；真正滑出靠坐标越界或明确朝外移动判定。
         if (slidingOut) return false
     }
     return true
 }
+
+/** 候选上屏去重（审核测试版）：Exit 与无障碍 onClick 两条路同一次手势只触发一次。 */
+internal fun srCommitDedupeAllowed(nowMs: Long, lastCommitAtMs: Long, windowMs: Long): Boolean =
+    windowMs <= 0L || lastCommitAtMs == 0L || nowMs - lastCommitAtMs >= windowMs
 
 /**
  * 第37版跨区统一协调：全键盘（字母/工具栏/候选/符号/编辑/密码/空格）共用一个
@@ -227,15 +243,17 @@ private object SrLift {
     // 抬手（Exit 后 120ms 无新 Enter）武装则取消、未武装则正常结束上屏。
     // 滑回空格由 screenReaderSpace 调 [clearVoiceCancel] 解除，恢复正常。
     private var voiceCancelThresholdY = Float.NaN
+    private var voiceCancelSpaceTopY = Float.NaN
     private var voiceCancelArmed = false
     private var voiceCancelAction: (() -> Unit)? = null
     private var voiceEndAction: (() -> Unit)? = null
     private var onVoiceCancelArm: ((Boolean) -> Unit)? = null
     val voiceCancelActive: Boolean get() = voiceCancelAction != null
 
-    fun beginVoiceCancel(thresholdY: Float, onArm: (Boolean) -> Unit,
+    fun beginVoiceCancel(thresholdY: Float, spaceTopY: Float, onArm: (Boolean) -> Unit,
                          onCancel: () -> Unit, onEnd: () -> Unit) {
         voiceCancelThresholdY = thresholdY
+        voiceCancelSpaceTopY = spaceTopY
         voiceCancelArmed = false
         onVoiceCancelArm = onArm
         voiceCancelAction = onCancel
@@ -246,17 +264,19 @@ private object SrLift {
     fun clearVoiceCancel() {
         val wasArmed = voiceCancelArmed; val arm = onVoiceCancelArm
         voiceCancelAction = null; voiceEndAction = null; onVoiceCancelArm = null
-        voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN
+        voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN; voiceCancelSpaceTopY = Float.NaN
         pending?.cancel(); pending = null
         if (wasArmed) arm?.invoke(false)
     }
 
     /** 候选态中手指在某个键上的全局 y：过线武装（强震）、退回空格顶边以下解除武装（轻震），不朗读。 */
-    fun voiceCancelFingerY(globalY: Float, spaceTopY: Float) {
+    fun voiceCancelFingerY(globalY: Float) {
         if (!voiceCancelActive) return
         val armed = globalY < voiceCancelThresholdY
         if (armed && !voiceCancelArmed) { voiceCancelArmed = true; onVoiceCancelArm?.invoke(true) }
-        else if (!armed && voiceCancelArmed && globalY >= spaceTopY) {
+        // 滑回空格顶边以下（真实空格顶边，beginVoiceCancel 存入）即解除武装，
+        // 不必精准滑回空格键本身（审核测试版修 Float.MAX_VALUE 写死）。
+        else if (!armed && voiceCancelArmed && globalY >= voiceCancelSpaceTopY) {
             voiceCancelArmed = false; onVoiceCancelArm?.invoke(false)
         }
     }
@@ -267,7 +287,7 @@ private object SrLift {
             delay(120)
             val cancel = voiceCancelAction; val end = voiceEndAction; val armed = voiceCancelArmed
             voiceCancelAction = null; voiceEndAction = null; onVoiceCancelArm = null
-            voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN
+            voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN; voiceCancelSpaceTopY = Float.NaN
             if (armed) cancel?.invoke() else end?.invoke()
         }
     }
@@ -297,18 +317,94 @@ private object SrLift {
  * 抬手生效 40ms 振幅 255；滑过每个键、摸到候选都轻震，抬手生效再震一下；尊重「按键效果」的触觉模式：
  * 关闭不震，跟随系统时系统触觉关着也不震，启用时直接驱动马达（不被系统触觉开关吞掉）。
  */
-private fun srVibrate(view: android.view.View, light: Boolean) {
-    val context = view.context
-    val mode = com.kingzcheung.xime.settings.SettingsPreferences.getHapticMode(context)
-    if (mode == "disabled") return
-    if (mode != "enabled") {
-        val systemOn = runCatching {
-            android.provider.Settings.System.getInt(
-                context.contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
-        }.getOrDefault(true)
-        if (!systemOn) return
+
+/**
+ * 震动/音效热路径缓存（审核测试版）：摸键每滑过一键都要震+响，旧版每次查
+ * 系统触觉开关（跨进程 IPC）、读多项偏好、取 Vibrator、查线性马达原语支持。
+ * 现全部缓存在内存，偏好变更（SharedPreferences 监听）与系统触觉开关变更
+ * （ContentObserver）时失效重读；热路径零 IPC、零偏好读取。
+ */
+private object SrFeedbackCache {
+    class Snapshot(
+        val hapticMode: String,
+        val systemHapticOn: Boolean,
+        val vibrationLevel: Int,
+        val vibrationStyle: Int,
+        val soundEnabled: Boolean,
+        val soundVolume: Int,
+        val soundScheme: Int,
+        val vibrator: android.os.Vibrator?,
+        val tickSupported: Boolean,
+        val clickSupported: Boolean,
+    )
+    @Volatile private var snapshot: Snapshot? = null
+    @Volatile private var registered = false
+    // 监听器须强引用持有，否则会被回收失效。
+    private val prefsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> snapshot = null }
+    private val systemObserver = object : android.database.ContentObserver(
+        android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { snapshot = null }
     }
-    srVibrateLevel(context, com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationLevel(context), light, view)
+    fun get(context: Context): Snapshot {
+        // 未解锁时偏好是空替身，不能缓存住假值；解锁后才建缓存与监听。
+        if (!com.kingzcheung.xime.platform.DirectBoot.isUserUnlocked(context) &&
+            !context.isDeviceProtectedStorage) return load(context.applicationContext, register = false)
+        snapshot?.let { return it }
+        return synchronized(this) {
+            snapshot ?: load(context.applicationContext).also { snapshot = it }
+        }
+    }
+    private fun load(context: Context, register: Boolean = true): Snapshot {
+        if (register && !registered) {
+            registered = true
+            runCatching {
+                com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
+                    .registerOnSharedPreferenceChangeListener(prefsListener)
+                context.contentResolver.registerContentObserver(
+                    android.provider.Settings.System.getUriFor(
+                        android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED),
+                    false, systemObserver)
+            }
+        }
+        val prefs = com.kingzcheung.xime.settings.SettingsPreferences
+        val vibrator = runCatching {
+            if (com.kingzcheung.xime.platform.AndroidPlatform.vibratorManager) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
+                    as? android.os.VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+        }.getOrNull()?.takeIf { runCatching { it.hasVibrator() }.getOrDefault(false) }
+        fun primitiveSupported(primitive: Int): Boolean =
+            vibrator != null && com.kingzcheung.xime.platform.AndroidPlatform.hapticQuery &&
+                runCatching { vibrator.areAllPrimitivesSupported(primitive) }.getOrDefault(false)
+        return Snapshot(
+            hapticMode = prefs.getHapticMode(context),
+            systemHapticOn = runCatching {
+                android.provider.Settings.System.getInt(context.contentResolver,
+                    android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
+            }.getOrDefault(true),
+            vibrationLevel = prefs.getSrVibrationLevel(context),
+            vibrationStyle = prefs.getSrVibrationStyle(context),
+            soundEnabled = prefs.isSoundEnabled(context),
+            soundVolume = prefs.getSoundVolume(context),
+            soundScheme = prefs.getSrSoundScheme(context),
+            vibrator = vibrator,
+            tickSupported = primitiveSupported(
+                android.os.VibrationEffect.Composition.PRIMITIVE_TICK),
+            clickSupported = primitiveSupported(
+                android.os.VibrationEffect.Composition.PRIMITIVE_CLICK),
+        )
+    }
+}
+
+private fun srVibrate(view: android.view.View, light: Boolean) {
+    val cache = SrFeedbackCache.get(view.context)
+    if (cache.hapticMode == "disabled") return
+    if (cache.hapticMode != "enabled" && !cache.systemHapticOn) return
+    srVibrateLevel(view.context, cache.vibrationLevel, light, view)
 }
 
 /** 全屏选字轻震（第43版重打用户定）：快滑选候选、拖光标每步一震，与半屏摸键同一逻辑、
@@ -325,12 +421,9 @@ fun srVibrationPreview(context: Context, level: Int) = srVibrateLevel(context, l
 
 private fun srVibrateLevel(context: Context, level: Int, light: Boolean, view: android.view.View?) {
     runCatching {
-        val vibrator = if (com.kingzcheung.xime.platform.AndroidPlatform.vibratorManager) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-        }
-        if (vibrator?.hasVibrator() != true) {
+        val cache = SrFeedbackCache.get(context)
+        val vibrator = cache.vibrator
+        if (vibrator == null) {
             view?.performHapticFeedback(
                 if (light) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE
                 else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
@@ -345,9 +438,8 @@ private fun srVibrateLevel(context: Context, level: Int, light: Boolean, view: a
         val primitive = if (light) android.os.VibrationEffect.Composition.PRIMITIVE_TICK
             else android.os.VibrationEffect.Composition.PRIMITIVE_CLICK
         // 方案单选：线性马达（默认）走原语、不支持自动退回下面普通震动；选普通震动直接走普通。
-        if (com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationStyle(context) == 0 &&
-            com.kingzcheung.xime.platform.AndroidPlatform.hapticQuery &&
-            vibrator.areAllPrimitivesSupported(primitive)) {
+        if (cache.vibrationStyle == 0 &&
+            (if (light) cache.tickSupported else cache.clickSupported)) {
             vibrator.vibrate(android.os.VibrationEffect.startComposition()
                 .addPrimitive(primitive, scale).compose())
             return
@@ -413,7 +505,8 @@ private object SrSounds {
     @Volatile private var pool: android.media.SoundPool? = null
     private val ids = mutableMapOf<Pair<Int, SrSound>, Int>()
     fun play(context: Context, sound: SrSound) {
-        if (!com.kingzcheung.xime.settings.SettingsPreferences.isSoundEnabled(context)) return
+        val cache = SrFeedbackCache.get(context)
+        if (!cache.soundEnabled) return
         runCatching {
             val p = pool ?: synchronized(this) {
                 pool ?: android.media.SoundPool.Builder().setMaxStreams(4)
@@ -422,9 +515,8 @@ private object SrSounds {
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                     .build().also { pool = it }
             }
-            val volume = com.kingzcheung.xime.settings.SettingsPreferences.getSoundVolume(context)
-                .coerceIn(0, 100) / 100f
-            val scheme = com.kingzcheung.xime.settings.SettingsPreferences.getSrSoundScheme(context)
+            val volume = cache.soundVolume.coerceIn(0, 100) / 100f
+            val scheme = cache.soundScheme
             val key = scheme to sound
             val id = ids[key] ?: p.load(context, sound.resId(scheme), 1).also { ids[key] = it }
             // 首次 load 异步未就绪时 play 返回 0，下次就绪后正常；不阻塞打字。
@@ -494,6 +586,8 @@ fun Modifier.screenReaderLift(
     longPressReleaseAction: (() -> Unit)? = null,
     /** 打字键测试版：字母键标 isTextEntryKey 交读屏原生抬手判定，只留语义点击、不接悬停自判防重复。 */
     textEntryKey: Boolean = false,
+    /** 上屏去重窗（审核测试版，候选传 150）：Exit 与无障碍 onClick 同一次手势只触发一次；0 不去重。 */
+    commitDedupeMs: Long = 0L,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
@@ -533,6 +627,13 @@ fun Modifier.screenReaderLift(
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     // 跨区协调身份：同一控件槽位固定一个 id，协调器只认最后进入的键。
     val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
+    val lastCommitAtMs = androidx.compose.runtime.remember { longArrayOf(0L) }
+    fun tryCommitAction(): Boolean {
+        val now = System.currentTimeMillis()
+        if (!srCommitDedupeAllowed(now, lastCommitAtMs[0], commitDedupeMs)) return false
+        lastCommitAtMs[0] = now
+        return true
+    }
     return this
         .onGloballyPositioned {
             val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
@@ -540,7 +641,12 @@ fun Modifier.screenReaderLift(
         .clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
-            onClick { srVibrate(view, light = false); currentAction.value(); true }
+            onClick {
+                if (tryCommitAction()) {
+                    srVibrate(view, light = false); currentAction.value()
+                }
+                true
+            }
         }
         // 第35版修大小写锁定原地抬手被取消：pointerInput 不能以 label 为 key——锁定后朗读名
         // 变化会重启协程清零 longFired，抬手被当点按。label 只进语义、动作走
@@ -563,7 +669,7 @@ fun Modifier.screenReaderLift(
                             if (SrHover.entered(hoverId)) {
                                 SrLift.entered()
                                 event.changes.firstOrNull()?.let {
-                                    SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                                    SrLift.voiceCancelFingerY(origin[1] + it.position.y)
                                 }
                                 srVibrate(view, light = true)
                                 playSrSound(view.context, SrSound.VIEW_ENTERED)
@@ -618,7 +724,7 @@ fun Modifier.screenReaderLift(
                         }
                         PointerEventType.Move -> {
                             event.changes.firstOrNull()?.let { change ->
-                                SrLift.voiceCancelFingerY(origin[1] + change.position.y, Float.MAX_VALUE)
+                                SrLift.voiceCancelFingerY(origin[1] + change.position.y)
                                 // 零停稳：移动不重置任何计时，只记方向给 Exit 贴边兜底
                                 // （滑向哪条边 vs 从哪条边滑入后抬手）。
                                 lastMovePos?.let { prev ->
@@ -653,9 +759,11 @@ fun Modifier.screenReaderLift(
                                     hasLongEnd = currentLongEnd.value != null,
                                 )) {
                                     SrHoverExitOutcome.TAP -> {
-                                        srVibrate(view, light = false)
-                                        playSrSound(view.context, SrSound.KEY_PRESSED)
-                                        currentAction.value()
+                                        if (tryCommitAction()) {
+                                            srVibrate(view, light = false)
+                                            playSrSound(view.context, SrSound.KEY_PRESSED)
+                                            currentAction.value()
+                                        }
                                     }
                                     SrHoverExitOutcome.LONG_RELEASE -> {
                                         // 长按已武装（密码数字满 2 秒）：原地抬手才上屏符号。
@@ -944,9 +1052,10 @@ fun AnnounceFirstAssociation(associationCandidates: List<String>, revision: Long
  * 键盘音量默认 20 对提示音太小，下限抬到 60，保证听得见开始/结束。
  */
 private fun playVoiceBeep(context: Context, end: Boolean) {
-    if (!com.kingzcheung.xime.settings.SettingsPreferences.isSoundEnabled(context)) return
+    val cache = SrFeedbackCache.get(context)
+    if (!cache.soundEnabled) return
     runCatching {
-        val volume = com.kingzcheung.xime.settings.SettingsPreferences.getSoundVolume(context)
+        val volume = cache.soundVolume
             .coerceIn(60, 100)
         val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ACCESSIBILITY, volume)
         tone.startTone(
@@ -1070,6 +1179,7 @@ fun Modifier.screenReaderSpace(
                                 val top = spaceOrigin[1]
                                 SrLift.beginVoiceCancel(
                                     thresholdY = top - size.height,
+                                    spaceTopY = top,
                                     onArm = { armed ->
                                         if (armed) view.performHapticFeedback(
                                             android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -1134,7 +1244,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
                         if (SrHover.entered(hoverId)) {
                             SrLift.entered()
                             event.changes.firstOrNull()?.let {
-                                SrLift.voiceCancelFingerY(origin[1] + it.position.y, Float.MAX_VALUE)
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y)
                             }
                             srVibrate(view, light = true)
                             playSrSound(view.context, SrSound.VIEW_ENTERED)
@@ -1145,7 +1255,7 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
                     }
                     PointerEventType.Move -> {
                         event.changes.firstOrNull()?.let { change ->
-                            SrLift.voiceCancelFingerY(origin[1] + change.position.y, Float.MAX_VALUE)
+                            SrLift.voiceCancelFingerY(origin[1] + change.position.y)
                             lastMovePos?.let { prev ->
                                 moveDx = change.position.x - prev.x
                                 moveDy = change.position.y - prev.y
