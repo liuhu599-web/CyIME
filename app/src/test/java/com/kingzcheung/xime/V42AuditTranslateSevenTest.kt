@@ -5,15 +5,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 第42版：审核问题、翻译全删、七项待办的源码守卫。 */
+/** 第43版：审核问题、翻译全删、七项待办的源码守卫。 */
 class V42AuditTranslateSevenTest {
 
     private fun src(path: String) = File(path).readText()
 
     @Test fun versionAndArm64Locked() {
         val gradle = src("build.gradle.kts")
-        assertTrue(gradle.contains("versionName = \"1.42.0\""))
-        assertTrue(gradle.contains("versionCode = 20261650"))
+        assertTrue(gradle.contains("versionName = \"1.43.0\""))
+        assertTrue(gradle.contains("versionCode = 20261651"))
         assertTrue(gradle.contains("include(\"arm64-v8a\")"))
         assertFalse(gradle.contains("abiFilters +="))
         assertFalse(gradle.contains("isUniversalApk = true"))
