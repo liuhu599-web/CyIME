@@ -1963,12 +1963,14 @@ fun KeyboardView(
                 // SideEffect 再把状态写回 0；同一输入串内滑选不受影响。
                 val fsResetKey = if (fsFromCandidates) "in:" + cs.inputText
                     else "assoc:" + cs.associationCandidates.joinToString("\u0001")
-                val fsLastResetKey = remember { mutableStateOf<String?>(null) }
-                val fsIndex = (if (fsLastResetKey.value != fsResetKey) 0 else fullscreenIndex)
+                // 用普通 holder 不用 snapshot 状态：写它不触发重组，免得每个候选组合两遍
+                // （CandidatesComposeOnceTest 词首计数）。
+                val fsLastResetKey = remember { arrayOf<String?>(null) }
+                val fsIndex = (if (fsLastResetKey[0] != fsResetKey) 0 else fullscreenIndex)
                     .coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
                 SideEffect {
-                    if (fsLastResetKey.value != fsResetKey) {
-                        fsLastResetKey.value = fsResetKey
+                    if (fsLastResetKey[0] != fsResetKey) {
+                        fsLastResetKey[0] = fsResetKey
                         fullscreenIndex = 0
                     }
                 }
