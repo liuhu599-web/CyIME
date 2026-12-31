@@ -1105,6 +1105,10 @@ fun CandidateBar(
                 state !is CandidateBarState.Idle &&
                 (candidatePageExpanded || hasAnyMore || isGlidePreview)
             if (srExpandAtRight) {
+                // 隔离带（审核测试版真机反馈）：候选无缝衔接后从左摸到右、滑进展开按钮
+                // 抬手误触展开几率变高；只在展开处恢复一段无语义间距（连同前面 8dp 共 20dp），
+                // 摸过头落在隔离带抬手什么都不触发，明确摸进展开按钮抬手才展开。
+                Spacer(Modifier.width(12.dp))
                 val action = if (candidatePageExpanded) callbacks.onBack else callbacks.onShowMoreCandidates
                 action?.let {
                     if (isGlidePreview && !candidatePageExpanded && !hasAnyMore) {

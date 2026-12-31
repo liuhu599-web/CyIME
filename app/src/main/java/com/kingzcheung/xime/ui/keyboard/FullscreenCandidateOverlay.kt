@@ -410,6 +410,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
     }
     private var rawDownX = 0f
     private var rawDownY = 0f
+    /** 按下原点（不随防跳变校准重置）：横移锁定按它算，免得头 60ms 锚点跟随吃掉横移量、锁定迟到。 */
+    private var rawStartX = 0f
     private var singleSwipeFired = false
     private var rawStepsEmitted = 0
     private var twoFingerDownAtMs = 0L
@@ -663,6 +665,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawLastY = event.y
                     rawDownX = event.x
                     rawDownY = event.y
+                    rawStartX = event.x
                     rawStepsEmitted = 0
                     singleSwipeFired = false
                     singleDragMode = false
@@ -720,15 +723,28 @@ private class FullscreenGestureView(context: Context) : View(context) {
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
                     }
                     if (!singleDragMode && !singleHorizontalLocked &&
-                        abs(event.x - rawDownX) > stepPx * 0.5f &&
-                        abs(event.x - rawDownX) > abs(event.y - rawDownY) * 1.5f) {
+                        abs(event.x - rawStartX) > stepPx * 0.5f &&
+                        abs(event.x - rawStartX) > abs(event.y - rawDownY) * 1.5f) {
                         singleHorizontalLocked = true
                         handler.removeCallbacks(enterSingleDragMode)
                         FileLogger.diagnostic("FullscreenSelect", "event=single-horizontal-lock")
                     }
+                    // 原始触摸滑动中实时步进（审核测试版真机反馈右往左滑迟钝）：旧版 raw 路
+                    // 只在抬手走一步，步进时机被手势时长拖住；日志左右手势时长同为约 85ms、
+                    // 左滑步进间隔却更长。横移锁定后每满一步立刻选字（同 hover 路），
+                    // 抬手不再重复步进。防合成跳变：按下 60ms 内不步进、单次横跳过大重置锚点。
+                    if (!singleDragMode && singleHorizontalLocked) {
+                        if (jumpX > stepPx * 2.5f) {
+                            touchSlide.enter(event.x)
+                        } else if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
+                            for (dir in touchSlide.move(event.x)) {
+                                if (slideStep(dir, "raw-single-slide")) rawStepsEmitted++
+                            }
+                        }
+                    }
                     // 下滑回半屏抬手才激活（见抬起判定），滑动中不触发、滑过滑回不触发。
                     // 按住超过 300ms 的单指拖动移光标（左右都移、念左边字）；
-                    // 快速滑选字在抬起时判定，拖动中不选字。防合成坐标跳变同左右滑口径。
+                    // 快速滑选字滑动中已步进，抬起只补没走完的一步。防合成坐标跳变同左右滑口径。
                     if (singleDragMode && rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
                         for (dir in singleCursorSlide.move(event.x)) {
                             FileLogger.diagnostic("FullscreenSelect", "event=single-cursor dir=$dir")
@@ -820,7 +836,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         }
                         fullscreenSingleSwipeUpCommit(event.x - rawDownX, event.y - rawDownY,
                             80f * density) -> trySwipeUpCommit("raw-swipe-up")
-                        !singleDragMode &&
+                        !singleDragMode && rawStepsEmitted == 0 &&
                             (classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
                             SingleFingerGesture.QUICK_SELECT ||
                             (singleHorizontalLocked && abs(event.x - rawDownX) >= stepPx &&
