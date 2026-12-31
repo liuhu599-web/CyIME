@@ -182,7 +182,7 @@ class V37ZeroDwellCrossZoneTest {
             .first { it.exists() }.readText()
         assertTrue(gradle.contains("versionName = \"1.43.0\""))
         assertTrue(gradle.contains("versionCode = 20261651"))
-        assertTrue(gradle.contains("\"SR_EDITION\", \"42\""))
+        assertTrue(gradle.contains("\"SR_EDITION\", \"43\""))
     }
 
     private fun source(relative: String): String {
