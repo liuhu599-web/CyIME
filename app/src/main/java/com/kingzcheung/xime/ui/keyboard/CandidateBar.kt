@@ -1065,7 +1065,7 @@ fun CandidateBar(
                                 else Color.Transparent
                             )
                             // 第37版候选栏清空也走全键零停稳抬手触发（语义标签靠文字「清空」）。
-                            .screenReaderLiftOnly { callbacks.onClearAssociation() }
+                            .screenReaderLiftOnly(action = { callbacks.onClearAssociation() })
                             .clickable(
                                 interactionSource = clearInteractionSource,
                                 indication = null,
