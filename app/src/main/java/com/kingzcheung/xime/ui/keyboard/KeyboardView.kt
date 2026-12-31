@@ -1957,7 +1957,21 @@ fun KeyboardView(
                     else -> cs.associationCandidates.mapIndexed { i, t -> Triple(i, t, null) }
                 }
                 val fsList = fsEntries.map { it.second }
-                val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                // 新音节/新联想同步归零（审核测试版）：已有 LaunchedEffect 按 inputText
+                // 异步归零，但新候选刚重组、effect 还没跑时上滑会用旧索引上屏非首选。
+                // 这里按输入串（联想态按联想列表）同步判定：键变了本帧就按第 1 个算，
+                // SideEffect 再把状态写回 0；同一输入串内滑选不受影响。
+                val fsResetKey = if (fsFromCandidates) "in:" + cs.inputText
+                    else "assoc:" + cs.associationCandidates.joinToString("\u0001")
+                val fsLastResetKey = remember { mutableStateOf<String?>(null) }
+                val fsIndex = (if (fsLastResetKey.value != fsResetKey) 0 else fullscreenIndex)
+                    .coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                SideEffect {
+                    if (fsLastResetKey.value != fsResetKey) {
+                        fsLastResetKey.value = fsResetKey
+                        fullscreenIndex = 0
+                    }
+                }
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
                 FullscreenCandidateOverlay(
                     // 本应用页面/进设置会话硬拦：fullscreenMode 转场期残留为真也不盖设置页。

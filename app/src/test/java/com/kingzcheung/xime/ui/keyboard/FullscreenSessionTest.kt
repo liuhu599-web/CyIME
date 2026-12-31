@@ -130,12 +130,24 @@ class FullscreenSessionTest {
     }
 
     @Test fun singleSwipeUpCommitsSelectedOnlyVerticalEnough() {
-        // 单指上滑满 80dp 纵向为主上屏所选字；横向为主/距离不够不触发，滑回抬起位移不够不触发。
-        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -100f, thresholdPx = 80f))
-        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 100f, dyPx = -100f, thresholdPx = 80f))
+        // 单指上滑满阈值（60dp）纵向为主上屏所选字；横向为主/距离不够不触发，滑回不触发。
+        // 斜度放宽到 1.2：拇指斜推 dx=70/dy=-100 算上滑，dx=100/dy=-100 不算。
+        assertEquals(60f, FULLSCREEN_SWIPE_UP_THRESHOLD_DP, 0.01f)
+        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -100f, thresholdPx = 60f))
+        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 70f, dyPx = -100f, thresholdPx = 60f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 100f, dyPx = -100f, thresholdPx = 60f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -50f, thresholdPx = 80f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = 100f, thresholdPx = 80f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -20f, thresholdPx = 80f))
+    }
+
+    @Test fun horizontalLockNeedsClearHorizontalMove() {
+        // 横锁门槛抬高：斜上滑起步 dx=25/dy=-10 不锁（旧 0.5 步会锁误切字），
+        // 明确横滑 dx=40/dy=5 锁；横移大但纵移也大 dx=40/dy=30 不锁。
+        assertFalse(fullscreenHorizontalLock(dxPx = 25f, dyPx = -10f, stepPx = 40f))
+        assertTrue(fullscreenHorizontalLock(dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertTrue(fullscreenHorizontalLock(dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        assertFalse(fullscreenHorizontalLock(dxPx = 40f, dyPx = 30f, stepPx = 40f))
     }
 
     @Test fun swipeDownThresholdIsHalfOverlayHeight() {

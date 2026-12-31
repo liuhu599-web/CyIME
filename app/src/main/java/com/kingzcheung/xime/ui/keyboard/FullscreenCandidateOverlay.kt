@@ -90,9 +90,18 @@ internal fun fullscreenSwipeDownThresholdPx(overlayHeightPx: Int): Float = overl
 internal fun fullscreenSingleSwipeDown(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
-/** 单指上滑所选字上屏判定：上移满 80dp 且纵向为主，抬手才激活（滑过滑回不触发）。 */
+/** 单指上滑上屏距离（审核测试版 80→60dp）：单手快拨常只有 55–70dp，80 太严静默失效。 */
+internal const val FULLSCREEN_SWIPE_UP_THRESHOLD_DP = 60f
+
+/** 单指上滑所选字上屏判定：上移满阈值且纵向为主（斜度放宽 1.5→1.2，拇指自然斜推也算），
+ *  抬手才激活（滑过滑回不触发）。 */
 internal fun fullscreenSingleSwipeUpCommit(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
-    dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
+    dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.2f
+
+/** 横移锁定选候选判定（审核测试版抬高门槛）：旧 stepPx*0.5+1.5 倍，斜上滑起步带横移
+ *  先锁死横滑误切一个字再上滑上屏第二个；现 >0.8 步且横移 > 纵移 1.8 倍才锁。 */
+internal fun fullscreenHorizontalLock(dxPx: Float, dyPx: Float, stepPx: Float): Boolean =
+    abs(dxPx) > stepPx * 0.8f && abs(dxPx) > abs(dyPx) * 1.8f
 
 /**
  * 下滑回半屏防读屏合成坐标跳变：按下 60ms 内不判定（合成点击），
@@ -412,6 +421,11 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var rawDownY = 0f
     /** 按下原点（不随防跳变校准重置）：横移锁定按它算，免得头 60ms 锚点跟随吃掉横移量、锁定迟到。 */
     private var rawStartX = 0f
+    private var rawStartY = 0f
+    /** 上滑上屏独立起点（审核测试版）：只在 ACTION_DOWN 记，不被下滑防跳变的 60ms
+     *  锚点覆盖吃掉快上滑前半段距离（旧版 rawDownY 被覆盖、上滑整次失效）。 */
+    private var swipeUpStartX = 0f
+    private var swipeUpStartY = 0f
     private var singleSwipeFired = false
     private var rawStepsEmitted = 0
     private var twoFingerDownAtMs = 0L
@@ -553,8 +567,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 // 横移明显为主先锁定选候选（审核测试版）：不因超过 300ms 误进移光标，
                 // 滑动中实时步进（补 hoverSlide.move，旧版降级 hover 滑选无步进）。
                 if (!hoverDragMode && !hoverHorizontalLocked &&
-                    abs(event.x - hoverDownX) > stepPx * 0.5f &&
-                    abs(event.x - hoverDownX) > abs(event.y - hoverDownY) * 1.5f) {
+                    fullscreenHorizontalLock(event.x - hoverDownX, event.y - hoverDownY, stepPx)) {
                     hoverHorizontalLocked = true
                     FileLogger.diagnostic("FullscreenSelect", "event=hover-horizontal-lock")
                 }
@@ -579,10 +592,10 @@ private class FullscreenGestureView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
                 val duration = event.eventTime - hoverDownAtMs
-                // 抬手激活：上滑满 80dp 纵向为主上屏所选字；下滑满上半屏一半回半屏；
+                // 抬手激活：上滑满 60dp 纵向为主上屏所选字；下滑满上半屏一半回半屏；
                 // 滑动中不触发、滑过滑回（抬起位移不够）不触发。
                 if (fullscreenSingleSwipeUpCommit(event.x - hoverDownX,
-                        event.y - hoverDownY, 80f * density)) {
+                        event.y - hoverDownY, FULLSCREEN_SWIPE_UP_THRESHOLD_DP * density)) {
                     trySwipeUpCommit("hover-swipe-up")
                 } else if (fullscreenSingleSwipeDown(event.x - hoverDownX, event.y - hoverDownY,
                         fullscreenSwipeDownThresholdPx(height))) {
@@ -666,6 +679,9 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawDownX = event.x
                     rawDownY = event.y
                     rawStartX = event.x
+                    rawStartY = event.y
+                    swipeUpStartX = event.x
+                    swipeUpStartY = event.y
                     rawStepsEmitted = 0
                     singleSwipeFired = false
                     singleDragMode = false
@@ -723,8 +739,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
                     }
                     if (!singleDragMode && !singleHorizontalLocked &&
-                        abs(event.x - rawStartX) > stepPx * 0.5f &&
-                        abs(event.x - rawStartX) > abs(event.y - rawDownY) * 1.5f) {
+                        fullscreenHorizontalLock(event.x - rawStartX, event.y - rawStartY, stepPx)) {
                         singleHorizontalLocked = true
                         handler.removeCallbacks(enterSingleDragMode)
                         FileLogger.diagnostic("FullscreenSelect", "event=single-horizontal-lock")
@@ -834,8 +849,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                                 "event=single-swipe kind=down-exit source=raw-up")
                             onSwipeDownExit()
                         }
-                        fullscreenSingleSwipeUpCommit(event.x - rawDownX, event.y - rawDownY,
-                            80f * density) -> trySwipeUpCommit("raw-swipe-up")
+                        fullscreenSingleSwipeUpCommit(event.x - swipeUpStartX, event.y - swipeUpStartY,
+                            FULLSCREEN_SWIPE_UP_THRESHOLD_DP * density) -> trySwipeUpCommit("raw-swipe-up")
                         !singleDragMode && rawStepsEmitted == 0 &&
                             (classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
                             SingleFingerGesture.QUICK_SELECT ||

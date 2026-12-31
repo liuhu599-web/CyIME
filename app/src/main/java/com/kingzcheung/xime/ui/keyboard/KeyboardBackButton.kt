@@ -41,8 +41,23 @@ internal fun KeyboardToolbarButton(
     cornerRadius: androidx.compose.ui.unit.Dp? = null,
     /** 按格子宽度连续地从圆变成胶囊（不像工具栏那样在 40dp 处跳变），最宽 52dp。 */
     continuousPill: Boolean = false,
+    /** 最右边展开按钮专用：右边缘抬手不按滑出吞掉，见 screenReaderLiftOnly。 */
+    allowRightEdgeCommit: Boolean = false,
+    /** 展开按钮传 150：悬停抬手与无障碍 clickable 双路同一次手势只触发一次；0 不去重。 */
+    commitDedupeMs: Long = 0L,
     content: @Composable () -> Unit,
 ) {
+    // 双路共用一个去重闸（审核测试版展开误触）：screenReaderLiftOnly 抬手与 clickable
+    // 语义点击都走 guardedClick，150ms 内只放行一次；保留 clickable 是为读屏双击
+    // 确认仍有无障碍点击落点，不靠删 clickable 防双触发。
+    val lastCommitAtMs = remember { longArrayOf(0L) }
+    val guardedClick: () -> Unit = {
+        val now = System.currentTimeMillis()
+        if (srCommitDedupeAllowed(now, lastCommitAtMs[0], commitDedupeMs)) {
+            lastCommitAtMs[0] = now
+            onClick()
+        }
+    }
     // 底板只在按下时出现，松手淡出；平时只有图标，与工具栏其他图标一致。
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -55,7 +70,8 @@ internal fun KeyboardToolbarButton(
         val pill = if (continuousPill) edgePillSize(slotWidth) else toolbarPillSize(slotWidth, LocalScreenReaderTyping.current)
         val shape = cornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: CircleShape
         Box(modifier.width(slotWidth).height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp)
-            .screenReaderLiftOnly(onClick).clickable(source, indication = null, onClick = onClick),
+            .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
+            .clickable(source, indication = null, onClick = guardedClick),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(pill).clip(shape).then(disc)
                 .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, cornerRadius ?: (pill.height / 2),
@@ -65,7 +81,8 @@ internal fun KeyboardToolbarButton(
         return
     }
     Box(modifier.size(if (LocalScreenReaderTyping.current) 52.dp else 40.dp).clip(CircleShape)
-        .screenReaderLiftOnly(onClick).clickable(source, indication = null, onClick = onClick),
+        .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
+        .clickable(source, indication = null, onClick = guardedClick),
         contentAlignment = Alignment.Center) {
         Box(Modifier.size(if (LocalScreenReaderTyping.current) 44.dp else 32.dp).clip(CircleShape).then(disc)
             .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,

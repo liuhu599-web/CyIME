@@ -790,7 +790,10 @@ fun CandidateBar(
                 // 这 4dp 铺满栏高、自己接点按，免得点在第一个候选左边被这个键放大的触摸范围接走（#274）。
                 // 后面是候选行时这 4dp 放进拉动区里（[PullToExpandCandidates] 的 leadingGap），按在空白处也拉得动（11-21）。
                 if (pullLeadingGap == 0.dp) Spacer(Modifier.width(4.dp).fillMaxHeight().candidateGapTaps())
-            } else if (cancelAtLeft) {
+            } else if (cancelAtLeft && !LocalScreenReaderTyping.current) {
+                // 读屏版删最左边取消输入按钮（用户定，审核测试版）：清除拼音靠删除键
+                // （有候选删除先清候选），候选从最左排起、摸选不先撞取消键。
+                // 笔画筛选/整句编辑/联想 ⊗ 三个出口分支在上面，不受影响。
                 KeyboardBackButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill, protectedVisuals.textColor,
                     label = if (closesAssociation) "关闭联想" else "取消输入",
                     modifier = if (closesAssociation) Modifier.testTag("association-cancel") else Modifier,
@@ -1105,10 +1108,10 @@ fun CandidateBar(
                 state !is CandidateBarState.Idle &&
                 (candidatePageExpanded || hasAnyMore || isGlidePreview)
             if (srExpandAtRight) {
-                // 隔离带（审核测试版真机反馈）：候选无缝衔接后从左摸到右、滑进展开按钮
-                // 抬手误触展开几率变高；只在展开处恢复一段无语义间距（连同前面 8dp 共 20dp），
-                // 摸过头落在隔离带抬手什么都不触发，明确摸进展开按钮抬手才展开。
-                Spacer(Modifier.width(12.dp))
+                // 展开前不再加 12dp 无语义隔离带（审核测试版二轮）：20dp 死区让从左摸到右
+                // 抬手落在死区断触、焦点落回首选误上屏；只留前面通用 8dp 间距（同正式版，
+                // 正式版误触少）。防误触改靠展开按钮右边缘抬手放行 + 150ms 双路去重 +
+                // 隐藏候选不挂悬停，摸进展开抬手必展开、滑过不触发照旧。
                 val action = if (candidatePageExpanded) callbacks.onBack else callbacks.onShowMoreCandidates
                 action?.let {
                     if (isGlidePreview && !candidatePageExpanded && !hasAnyMore) {
@@ -1116,7 +1119,8 @@ fun CandidateBar(
                     } else {
                         CandidateExpansionButton(it, edgePressedFill, protectedVisuals.accentColor,
                             expanded = candidatePageExpanded, rotation = expansionRotation, restingFill = edgeButtonFill,
-                            slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true)
+                            slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true,
+                            allowRightEdgeCommit = true, commitDedupeMs = 150L)
                     }
                 }
             } else if ((rightCloses || rightHides) &&
@@ -1809,7 +1813,10 @@ fun CandidateItem(
                 }
             })
             .then(if (LocalScreenReaderTyping.current) Modifier else Modifier.semantics { selected = isSelected })
-            .screenReaderLift(explainLabel, onClick, commitDedupeMs = 150L)
+            // 栏边藏起来的候选（interactive=false）不挂悬停（审核测试版）：旧版无条件挂
+            // screenReaderLift，alpha(0)+clearAndSetSemantics 只清语义、pointerInput 还活着，
+            // 展开断触后迟到焦点/Exit 落回隐藏首选会误上屏。
+            .then(if (interactive) Modifier.screenReaderLift(explainLabel, onClick, commitDedupeMs = 150L) else Modifier)
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             // 读屏模式只留 screenReaderLift 一条入口（审核测试版）：不再叠 combinedClickable
@@ -2033,11 +2040,14 @@ private fun CandidateExpansionButton(
     slotWidth: androidx.compose.ui.unit.Dp? = null,
     cornerRadius: androidx.compose.ui.unit.Dp? = null,
     continuousPill: Boolean = false,
+    allowRightEdgeCommit: Boolean = false,
+    commitDedupeMs: Long = 0L,
 ) {
     // 第37版展开/收起与全键盘同一零停稳：滑过不触发、抬手落在它上面才展开或收起，
     // 不再已展开时停留 300ms。
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
-        continuousPill = continuousPill,
+        continuousPill = continuousPill, allowRightEdgeCommit = allowRightEdgeCommit,
+        commitDedupeMs = commitDedupeMs,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
             .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {

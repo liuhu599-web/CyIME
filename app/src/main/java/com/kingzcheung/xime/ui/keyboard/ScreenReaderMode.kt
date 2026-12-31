@@ -144,11 +144,14 @@ internal fun srImmediateExitCommits(
     exitX: Float, exitY: Float, width: Int, height: Int,
     msSinceLastMove: Long = Long.MAX_VALUE,
     moveDx: Float = 0f, moveDy: Float = 0f,
+    /** 最右边展开按钮专用：右边已是屏幕边缘、右边没有下一个键，从左摸到它右边缘
+     *  顺手抬起不按向右滑出吞掉（审核测试版展开断触）；中间键仍防滑过误触发。 */
+    allowRightEdgeCommit: Boolean = false,
 ): Boolean {
     if (exitX < 0f || exitX > width || exitY < 0f || exitY > height) return false
     if (msSinceLastMove in 0..50L) {
         val slidingOut = (exitX < width * 0.08f && moveDx < 0f) ||
-            (exitX > width * 0.92f && moveDx > 0f) ||
+            (exitX > width * 0.92f && moveDx > 0f && !allowRightEdgeCommit) ||
             (exitY < height * 0.08f && moveDy < 0f) ||
             (exitY > height * 0.92f && moveDy > 0f)
             // 审核测试版删无方向贴边兜底：候选条矮，摸到字边顺手抬起极易贴边，
@@ -588,28 +591,57 @@ fun Modifier.screenReaderLift(
     textEntryKey: Boolean = false,
     /** 上屏去重窗（审核测试版，候选传 150）：Exit 与无障碍 onClick 同一次手势只触发一次；0 不去重。 */
     commitDedupeMs: Long = 0L,
+    /** 最右边展开按钮专用，见 [srImmediateExitCommits]。 */
+    allowRightEdgeCommit: Boolean = false,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     if (textEntryKey) {
         val current = androidx.compose.runtime.rememberUpdatedState(action)
         val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
+        val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
         // 第43版打字键抬手判定交读屏原生，悬停只恢复摸进轻震（小米线性马达三档照旧）：
         // 按住左右滑每过一字母震一次；Exit 不触发动作、不与语义点击重复上屏。
         // 音效不补：读屏焦点音已在，补了会双响。进入登记当前键，防滑过候选后抬手误触发候选。
-        return this.textEntryKeyMarker().clearAndSetSemantics {
+        // 空格上滑取消语音漏接修复（审核测试版）：空格正上方就是字母区，旧版打字键分支
+        // 没报手指全局 y，滑进字母区过线不武装取消、抬手走正常结束上屏。Enter/Move 照
+        // 普通键报 voiceCancelFingerY，Exit 推进抬手结算；取消候选态中语义点击不打字。
+        return this.textEntryKeyMarker()
+            .onGloballyPositioned {
+                val p = it.positionInRoot(); origin[0] = p.x; origin[1] = p.y
+            }
+            .clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
-            onClick { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); current.value(); true }
+            onClick {
+                if (SrLift.voiceCancelActive) {
+                    SrLift.exited { }
+                } else {
+                    srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); current.value()
+                }
+                true
+            }
         }.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    when (awaitPointerEvent().type) {
+                    val event = awaitPointerEvent()
+                    when (event.type) {
                         PointerEventType.Enter -> if (SrHover.entered(hoverId)) {
                             SrLift.entered()
+                            event.changes.firstOrNull()?.let {
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y)
+                            }
                             srVibrate(view, light = true)
                         }
-                        PointerEventType.Exit -> SrHover.exited(hoverId)
+                        PointerEventType.Move -> {
+                            event.changes.firstOrNull()?.let {
+                                SrLift.voiceCancelFingerY(origin[1] + it.position.y)
+                            }
+                        }
+                        PointerEventType.Exit -> {
+                            SrHover.exited(hoverId)
+                            if (SrLift.voiceCancelActive) SrLift.exited { }
+                        }
                         else -> Unit
                     }
                 }
@@ -744,7 +776,8 @@ fun Modifier.screenReaderLift(
                             val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
                                 else exitedAt - lastMoveAt
                             val exitInside = pos != null && srImmediateExitCommits(
-                                pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy)
+                                pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy,
+                                allowRightEdgeCommit = allowRightEdgeCommit)
                             if (SrLift.voiceCancelActive) {
                                 // 语音上滑取消候选态中摸到的键不动作，只推进抬手判定；
                                 // 协调器照常结算，避免旧键残留成当前键。
@@ -1223,7 +1256,11 @@ fun Modifier.screenReaderSpace(
  * 第37版与全键盘同一逻辑：零停稳、跨区滑动、抬手所在键立即触发，滑过不触发。
  */
 @Composable
-fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
+fun Modifier.screenReaderLiftOnly(
+    action: () -> Unit,
+    /** 最右边展开按钮专用，见 [srImmediateExitCommits]。 */
+    allowRightEdgeCommit: Boolean = false,
+): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
@@ -1270,7 +1307,8 @@ fun Modifier.screenReaderLiftOnly(action: () -> Unit): Modifier {
                         val sinceMove = if (lastMoveAt == 0L) Long.MAX_VALUE
                             else exitedAt - lastMoveAt
                         val exitInside = pos != null && srImmediateExitCommits(
-                            pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy)
+                            pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy,
+                            allowRightEdgeCommit = allowRightEdgeCommit)
                         if (SrLift.voiceCancelActive) {
                             SrHover.exited(hoverId)
                             SrLift.exited { }
