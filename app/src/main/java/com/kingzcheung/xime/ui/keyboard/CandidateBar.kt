@@ -567,11 +567,6 @@ fun CandidateBar(
     // 候选栏连内边距的整宽＝键盘卡片宽：「键盘顶上一行」要和卡片一样宽。
     var barWidthPx by remember { mutableStateOf(0) }
     // 根布局坐标：Shift 拖线和候选位置都用这个坐标系。
-    val candidateContext = androidx.compose.ui.platform.LocalContext.current
-    // 解释标签缓存（审核测试版）：重组不重查解释表，滑过候选播报更跟手。
-    val explainLabel = remember(text, reading, comment) {
-        CharExplain.explain(candidateContext, text, reading = reading.ifEmpty { comment })
-    }
     val dragSpace = LocalKeyDragSpace.current
     var barDragOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     DisposableEffect(splitGap) { onDispose { splitGap?.reportBarTop(null) } }
@@ -1777,6 +1772,11 @@ fun CandidateItem(
     fit: CandidateFit? = null,
     allowSingleCharacterEdit: Boolean = false,
 ) {
+    val candidateContext = androidx.compose.ui.platform.LocalContext.current
+    // 解释标签缓存（审核测试版）：重组不重查解释表，滑过候选播报更跟手。
+    val explainLabel = remember(text, reading, comment) {
+        CharExplain.explain(candidateContext, text, reading = reading.ifEmpty { comment })
+    }
     // 登记位置给 Shift 拖动：从 Shift 拖到这里松手，按住 Shift 选它（释义模式上屏英文）。
     val dragSpace = LocalKeyDragSpace.current
     val dropBounds = remember(dragSpace) { CandidateHitBounds(dragSpace::bounds) }
