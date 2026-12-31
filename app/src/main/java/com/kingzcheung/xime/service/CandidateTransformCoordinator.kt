@@ -167,7 +167,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         // 第二十一版深查：日志 code=s changed=false 但第一仍不是常选字——变换之后
         // 插件/通讯录/滑行备选还可能把别的候选顶到前面。最后再强制常选词第一位，
         // 不在列表就注入；日志记最终第一候选字本身，下次一眼能对上。
-        if (!firstPage || inputText.isEmpty()) return merged
+        if (!firstPage || inputText.isEmpty()) return withExactRanking(merged, inputText, engineCandidates)
         val forced = runCatching {
             val counts = CandidateLearning.counts(service)
             val top = CandidateLearning.topLearned(counts, inputText, emptySet()) ?: return@runCatching merged
@@ -190,7 +190,23 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             result
         }.getOrNull() ?: merged
         // 第36版简拼命中已启用词库词进前五：放在常选强制第一之后，第一名不动不抢。
-        return withCellAbbreviationBoost(forced, inputText, engineCandidates)
+        // 第43版精确优先放最后：完整音节时引擎补全降到精确候选之后（gu 第一不应是 guo 的「国」），
+        // cn_en 含数字长串不前缀补全。常选精确词本身是精确候选，不受影响。
+        return withExactRanking(
+            withCellAbbreviationBoost(forced, inputText, engineCandidates), inputText, engineCandidates)
+    }
+
+    /** 第43版：只在中文全拼下做精确优先与长串过滤，双拼/五笔等编码语义不同不碰。 */
+    private fun withExactRanking(
+        result: CandidateTransformResult?,
+        inputText: String,
+        engineCandidates: List<RimeCandidate>,
+    ): CandidateTransformResult? {
+        val profile = service.uiState.value.inputProfile
+        if (profile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
+            profile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN) return result
+        return runCatching { CandidateExactRanking.apply(result, inputText, engineCandidates) }
+            .getOrNull() ?: result
     }
 
     /**
