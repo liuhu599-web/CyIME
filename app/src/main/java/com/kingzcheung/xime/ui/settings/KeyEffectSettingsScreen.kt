@@ -397,7 +397,29 @@ private fun SrVibrationLevelSetting() {
         androidx.compose.runtime.mutableStateOf(
             com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationLevel(context))
     }
-    Column(modifier = Modifier.settingsSearchAnchor("振动强弱震动强度").padding(16.dp)) {
+    var style by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(
+            com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationStyle(context))
+    }
+    Column(modifier = Modifier.settingsSearchAnchor("振动方案线性马达普通震动振动强弱震动强度").padding(16.dp)) {
+        Text(text = "振动方案", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(text = "线性马达更细腻，不支持的手机自动用普通震动；选中立刻试震",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(8.dp))
+        listOf(0 to "线性马达", 1 to "普通震动").forEach { (value, label) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = style == value, role = Role.RadioButton) {
+                    style = value
+                    com.kingzcheung.xime.settings.SettingsPreferences.setSrVibrationStyle(context, value)
+                    com.kingzcheung.xime.ui.keyboard.srVibrationPreview(context, level)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.RadioButton(selected = style == value, onClick = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(label)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         Text(text = "振动强弱", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Text(text = "摸键轻震、抬手重震，选哪档震哪档，选中立刻试震",
             style = MaterialTheme.typography.bodySmall,

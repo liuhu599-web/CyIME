@@ -1081,6 +1081,12 @@ object SettingsPreferences {
         getPrefs(context).edit().putInt("sr_vibration_level", level.coerceIn(0, 2)).apply()
     }
 
+    /** 读屏振动方案（第43版）：0 线性马达（默认，原语不支持自动退回普通）、1 普通震动。 */
+    fun getSrVibrationStyle(context: Context): Int = getPrefs(context).getInt("sr_vibration_style", 0).coerceIn(0, 1)
+    fun setSrVibrationStyle(context: Context, style: Int) {
+        getPrefs(context).edit().putInt("sr_vibration_style", style.coerceIn(0, 1)).apply()
+    }
+
     fun getSoundVolume(context: Context): Int {
         return getPrefs(context).getInt(KEY_SOUND_VOLUME, 20)
     }

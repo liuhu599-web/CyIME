@@ -339,7 +339,9 @@ private fun srVibrateLevel(context: Context, level: Int, light: Boolean, view: a
         }
         val primitive = if (light) android.os.VibrationEffect.Composition.PRIMITIVE_TICK
             else android.os.VibrationEffect.Composition.PRIMITIVE_CLICK
-        if (com.kingzcheung.xime.platform.AndroidPlatform.hapticQuery &&
+        // 方案单选：线性马达（默认）走原语、不支持自动退回下面普通震动；选普通震动直接走普通。
+        if (com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationStyle(context) == 0 &&
+            com.kingzcheung.xime.platform.AndroidPlatform.hapticQuery &&
             vibrator.areAllPrimitivesSupported(primitive)) {
             vibrator.vibrate(android.os.VibrationEffect.startComposition()
                 .addPrimitive(primitive, scale).compose())
