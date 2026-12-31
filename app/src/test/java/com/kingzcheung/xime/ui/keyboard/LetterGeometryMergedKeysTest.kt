@@ -31,6 +31,7 @@ class LetterGeometryMergedKeysTest {
     @Test fun mergedKeysCompleteTheTableWhenSpread() {
         var published = ""
         layOut(LetterGeometry({ published = it }, spreadMergedKeys = true))
+        com.kingzcheung.xime.keyboard.NeighborEncodeAsync.awaitIdle()
         val table = neighbors(published)
         assertEquals(('a'..'z').toSet(), table.keys)
         // 同一个键上的字母不互为邻键；旁边的键照常是邻键。
@@ -43,6 +44,7 @@ class LetterGeometryMergedKeysTest {
     @Test fun withoutSpreadMergedLayoutsStillPublishNothing() {
         var published = "unset"
         layOut(LetterGeometry({ published = it }))
+        com.kingzcheung.xime.keyboard.NeighborEncodeAsync.awaitIdle()
         assertEquals("", published)
     }
 }

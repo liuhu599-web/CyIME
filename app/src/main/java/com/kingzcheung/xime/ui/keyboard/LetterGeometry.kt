@@ -32,7 +32,11 @@ class LetterGeometry(
         if (spelling != null) {
             val code = group?.let { spelling.codeOfGroup?.invoke(it) } ?: spelling.code(text) ?: return
             val measured = LetterKeyRect(rect.left, rect.top, rect.width, rect.height)
-            if (spellingKeys.put(code, measured) != measured) publish(spelling.encode(spellingKeys))
+            if (spellingKeys.put(code, measured) != measured) {
+                val snapshot = spellingKeys.toMap()
+                com.kingzcheung.xime.keyboard.NeighborEncodeAsync.submit(
+                    { spelling.encode(snapshot) }, publish)
+            }
             return
         }
         val measured = LetterKeyRect(rect.left, rect.top, rect.width, rect.height)
@@ -55,7 +59,11 @@ class LetterGeometry(
         if (changed) publishNeighbors()
     }
 
-    private fun publishNeighbors() = publish(encodeLetterNeighbors(if (mergedKeys.isEmpty()) keys else mergedKeys + keys))
+    private fun publishNeighbors() {
+        val snapshot = if (mergedKeys.isEmpty()) keys.toMap() else mergedKeys + keys
+        com.kingzcheung.xime.keyboard.NeighborEncodeAsync.submit(
+            { encodeLetterNeighbors(snapshot) }, publish)
+    }
 
     /** 当前各字母键的根坐标矩形（滑行识别用）。 */
     fun snapshot(): Map<Char, LetterKeyRect> =
