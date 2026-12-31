@@ -492,10 +492,27 @@ fun Modifier.screenReaderLift(
     val view = LocalView.current
     if (textEntryKey) {
         val current = androidx.compose.runtime.rememberUpdatedState(action)
+        val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
+        // 第43版打字键抬手判定交读屏原生，悬停只恢复摸进轻震（小米线性马达三档照旧）：
+        // 按住左右滑每过一字母震一次；Exit 不触发动作、不与语义点击重复上屏。
+        // 音效不补：读屏焦点音已在，补了会双响。进入登记当前键，防滑过候选后抬手误触发候选。
         return this.textEntryKeyMarker().clearAndSetSemantics {
             contentDescription = label
             role = Role.Button
             onClick { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); current.value(); true }
+        }.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    when (awaitPointerEvent().type) {
+                        PointerEventType.Enter -> if (SrHover.entered(hoverId)) {
+                            SrLift.entered()
+                            srVibrate(view, light = true)
+                        }
+                        PointerEventType.Exit -> SrHover.exited(hoverId)
+                        else -> Unit
+                    }
+                }
+            }
         }
     }
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
