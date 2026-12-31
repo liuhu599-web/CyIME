@@ -61,7 +61,7 @@ class CandidateExactRankingTest {
     @Test fun unknownCommentNotDemoted() {
         // 注释为空/对不上输入（短语、插件候选）保持原位，不误伤。
         val engine = listOf(
-            RimeCandidate("短语", ""), RimeCandidate("骨", "gu"), RimeCandidate("国", "guo"),
+            RimeCandidate("短语", ""), RimeCandidate("国", "guo"), RimeCandidate("骨", "gu"),
         )
         assertEquals(listOf("短语", "骨", "国"),
             texts(CandidateExactRanking.apply(null, "gu", engine)))
