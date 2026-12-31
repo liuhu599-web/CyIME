@@ -217,7 +217,7 @@ fun KeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             // 第37版全键天坦式零停稳：摸进朗读、滑动换键、抬手所在键立即触发；长按回调照旧。
-            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, onLongClick)
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, onLongClick, textEntryKey = isTypingKey)
             .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
@@ -839,7 +839,7 @@ fun SwipeableKeyButton(
             // 读屏下摸住不放只朗读，抬手出字。
             // 第37版全键天坦式零停稳：字母/数字/标点/中英等滑动键同一逻辑，
             // 滑过不提交、跨区最后键抬手才提交；字母长按菜单不接，摸住只朗读。
-            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick)
+            .screenReaderLift(spokenLabel ?: keySpokenLabel(text), onClick, textEntryKey = isTypingKey)
             .then(if (shiftLetters?.length == 2) Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

@@ -3253,6 +3253,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         keyboardContainer.observeKeyboardBottomInsets(window.window, ::updateKeyboardBottomInsets, ::syncKeyboardWindowOrigin)
 
         val composeView = ComposeView(this).apply {
+            com.kingzcheung.xime.ui.keyboard.markTextEntryKeys(this)
             isFocusable = true
             isFocusableInTouchMode = true
             composeViewRef = this

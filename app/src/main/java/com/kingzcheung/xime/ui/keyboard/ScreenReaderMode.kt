@@ -485,9 +485,19 @@ fun Modifier.screenReaderLift(
      * 滑到相邻键/跨区即滑开取消，不上屏。须与 [longPressOnce] 同用。
      */
     longPressReleaseAction: (() -> Unit)? = null,
+    /** 打字键测试版：字母键标 isTextEntryKey 交读屏原生抬手判定，只留语义点击、不接悬停自判防重复。 */
+    textEntryKey: Boolean = false,
 ): Modifier {
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
+    if (textEntryKey) {
+        val current = androidx.compose.runtime.rememberUpdatedState(action)
+        return this.textEntryKeyMarker().clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            onClick { srVibrate(view, light = false); playSrSound(view.context, SrSound.KEY_PRESSED); current.value(); true }
+        }
+    }
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
     val currentLong = androidx.compose.runtime.rememberUpdatedState(longPressAction)
     val currentLongIndexed = androidx.compose.runtime.rememberUpdatedState(longPressActionIndexed)
