@@ -515,6 +515,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
         lastStepAtMs = now
         lastSlideAtMs = now
         FileLogger.diagnostic("FullscreenSelect", "event=slide source=$source dir=$dir")
+        // 全屏快滑选候选每选一个轻震（第43版重打用户定，与半屏摸选同一逻辑）。
+        srFullscreenTick(this)
         onMove(dir)
         return true
     }
@@ -547,6 +549,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 if (hoverDragMode) {
                     for (dir in hoverCursorSlide.move(event.x)) {
                         FileLogger.diagnostic("FullscreenSelect", "event=hover-cursor dir=$dir")
+                        // 全屏单指拖光标每移一字轻震（第43版重打用户定）。
+                        srFullscreenTick(this)
                         onSingleCursorStep(dir)
                     }
                 }
@@ -697,6 +701,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     if (singleDragMode && rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
                         for (dir in singleCursorSlide.move(event.x)) {
                             FileLogger.diagnostic("FullscreenSelect", "event=single-cursor dir=$dir")
+                            // 全屏单指拖光标每移一字轻震（第43版重打用户定）。
+                            srFullscreenTick(this)
                             onSingleCursorStep(dir)
                         }
                     } else if (singleDragMode) {

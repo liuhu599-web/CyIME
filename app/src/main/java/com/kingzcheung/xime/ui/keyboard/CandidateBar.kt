@@ -1097,20 +1097,28 @@ fun CandidateBar(
                     cornerRadius = edgeCorner,
                 )
             }
-            // 读屏版第十五版（用户定）：最右边原来收起键盘那一格，有候选先清除候选、
-            // 没候选才是收起键盘，朗读随状态变。空闲时上面工具栏最右已是收起键盘；
-            // 有候选时在最右边补这一格（展开按钮保留在它左边）。
-            val srClearShown = LocalScreenReaderTyping.current &&
-                state !is CandidateBarState.Idle && callbacks.onCancelInput != null
-            if (rightCloses || rightHides) {
-                if (srClearShown) {
-                    KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
-                        modifier = Modifier.testTag("candidate-clear-sr"), restingFill = edgeButtonFill,
-                        slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
-                        Icon(Icons.Default.Close, contentDescription = "清除候选",
-                            tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
+            // 读屏版第43版重打（用户定）：有候选时最右边只留展开候选，不再放清除候选——
+            // 候选从左摸到右、展开与清除相邻，摸过头抬手误触清除/上屏；清除靠删除键
+            // （有候选删除先清候选）。展开按钮成为最右一格，摸到头抬手只展开不误上屏。
+            // 没更多候选可展开时最右不放假按钮。
+            val srExpandAtRight = LocalScreenReaderTyping.current &&
+                state !is CandidateBarState.Idle &&
+                (candidatePageExpanded || hasAnyMore || isGlidePreview)
+            if (srExpandAtRight) {
+                val action = if (candidatePageExpanded) callbacks.onBack else callbacks.onShowMoreCandidates
+                action?.let {
+                    if (isGlidePreview && !candidatePageExpanded && !hasAnyMore) {
+                        Spacer(Modifier.width(edgeSlot ?: 40.dp))
+                    } else {
+                        CandidateExpansionButton(it, edgePressedFill, protectedVisuals.accentColor,
+                            expanded = candidatePageExpanded, rotation = expansionRotation, restingFill = edgeButtonFill,
+                            slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true)
                     }
-                } else if (closeAtRight) {
+                }
+            } else if ((rightCloses || rightHides) &&
+                !(LocalScreenReaderTyping.current && state !is CandidateBarState.Idle)) {
+                // 读屏有候选时右边关闭/收起格也不放（见上 srExpandAtRight），最右只留展开。
+                if (closeAtRight) {
                     // 和下面收起键盘、空闲时的收起键同一格：同一个位置先关候选／联想，再点就收起键盘。
                     KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
                         modifier = Modifier.testTag("candidate-close-right"), restingFill = edgeButtonFill,
@@ -1137,16 +1145,6 @@ fun CandidateBar(
                             expanded = candidatePageExpanded, rotation = expansionRotation, restingFill = edgeButtonFill,
                             slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true)
                     }
-                }
-            }
-            // 读屏版：有候选但右边没有展开/关闭格时，最右边也要有清除候选这一格；
-            // 上面 rightCloses/rightHides 分支已放过的不重复放。
-            if (srClearShown && !rightCloses && !rightHides) {
-                KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
-                    modifier = Modifier.testTag("candidate-clear-sr"), restingFill = edgeButtonFill,
-                    slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
-                    Icon(Icons.Default.Close, contentDescription = "清除候选",
-                        tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
                 }
             }
         }

@@ -311,6 +311,11 @@ private fun srVibrate(view: android.view.View, light: Boolean) {
     srVibrateLevel(context, com.kingzcheung.xime.settings.SettingsPreferences.getSrVibrationLevel(context), light, view)
 }
 
+/** 全屏选字轻震（第43版重打用户定）：快滑选候选、拖光标每步一震，与半屏摸键同一逻辑、
+ *  同一振动方案单选（线性马达/普通）与强中弱档。 */
+internal fun srFullscreenTick(view: android.view.View) = srVibrate(view, light = true)
+
+
 /**
  * 按强中弱档位震一下（第十一版）：线性马达原语优先（摸键 TICK、抬手 CLICK，
  * scale 分档），不支持原语自动退回普通震动时长/振幅分档。
