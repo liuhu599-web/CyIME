@@ -67,6 +67,30 @@ class CandidateExactRankingTest {
             texts(CandidateExactRanking.apply(null, "gu", engine)))
     }
 
+    @Test fun emptyCommentDemotedByReadingTable() {
+        // 真机注释被引擎清空：靠读音表判，国 guó 降后，骨 gǔ/gú、古 gǔ 精确在前，国家 guójia 降后。
+        val readings = mapOf(
+            "国" to "guó", "骨" to "gǔ/gú", "古" to "gǔ", "顾" to "gù",
+            "姑" to "gū", "家" to "jiā", "行" to "xíng/háng", "哈" to "hā", "绿" to "lǜ",
+        )
+        val lookup = { cp: Int -> readings[String(Character.toChars(cp))] }
+        val engine = listOf(
+            RimeCandidate("国", ""), RimeCandidate("谷", ""), RimeCandidate("骨", ""),
+            RimeCandidate("古", ""), RimeCandidate("国家", ""), RimeCandidate("姑", ""),
+        )
+        // 谷读音表模拟里没有：未知保持原位不误伤，其余精确在前补全在后。
+        assertEquals(listOf("谷", "骨", "古", "姑", "国", "国家"),
+            texts(CandidateExactRanking.apply(null, "gu", engine, lookup)))
+        // 多音字：打 ha 时行 háng 是补全降后；打 hang 时行是精确不动。
+        val ha = listOf(RimeCandidate("行", ""), RimeCandidate("哈", ""))
+        assertEquals(listOf("哈", "行"), texts(CandidateExactRanking.apply(null, "ha", ha, lookup)))
+        assertNull(CandidateExactRanking.apply(null, "hang",
+            listOf(RimeCandidate("行", ""), RimeCandidate("哈", "")), lookup))
+        // ü 写 v：打 lv 绿是精确；打 l 不是完整音节不重排。
+        assertNull(CandidateExactRanking.apply(null, "lv",
+            listOf(RimeCandidate("绿", ""), RimeCandidate("哈", "")), lookup))
+    }
+
     @Test fun alreadyExactFirstUnchanged() {
         val engine = listOf(RimeCandidate("骨", "gu"), RimeCandidate("古", "gu"))
         assertNull(CandidateExactRanking.apply(null, "gu", engine))

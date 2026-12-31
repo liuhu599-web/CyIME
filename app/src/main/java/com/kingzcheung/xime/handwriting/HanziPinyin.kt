@@ -44,7 +44,8 @@ object HanziPinyin {
 
     /** 读一份读音表（后台线程调用）；通讯录插件给联系人名字注拼音也用它。 */
     internal fun readTable(context: Context): Table =
-        table ?: context.applicationContext.assets.open(ASSET).bufferedReader(Charsets.UTF_8).useLines(::parse)
+        table ?: context.applicationContext.assets.open(ASSET).bufferedReader(Charsets.UTF_8)
+            .useLines(::parse).also { table = it }
 
     internal fun parse(lines: Sequence<String>): Table {
         val shared = HashMap<String, String>()

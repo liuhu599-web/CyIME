@@ -7,9 +7,11 @@ import java.text.Normalizer
  * 第43版拼音匹配修复：输入已是完整音节时，引擎前缀补全候选降到精确候选之后。
  *
  * 例：打 gu，引擎补全把 guo 的「国」按词频放第一；精确 gu 的骨、古、顾应排前面，
- * 「国」保留但靠后。判据用候选注释里的拼音拼写（spelling_hints）：注释归一化后
- * 与输入完全相等为精确；注释以输入开头但更长（guo 之于 gu、zi ji 之于 zi）为补全。
- * 注释为空或对不上输入的候选不判补全，保持原相对顺序（不误伤短语、插件、通讯录候选）。
+ * 「国」保留但靠后。判据用单字读音表（handwriting/hanzi_pinyin.tsv）逐字拼读音：
+ * 读音与输入完全相等为精确；读音以输入开头但更长（guo 之于 gu、ziji 之于 zi）为补全。
+ * 不能靠候选注释：引擎 corrector 过滤器在注释未打开时把注释清空，真机注释为空，
+ * 上一版靠注释判据在真机漏掉「国」（单测手工写注释测不出）。读音表查不到时才退回注释判据；
+ * 读音与注释都对不上输入的候选不判补全，保持原相对顺序（不误伤短语、插件、通讯录候选）。
  *
  * cn_en 含数字长串（如账号 liuguohong838146518）不做前缀补全：打 liu 时滤掉，
  * 打全整串时照常出现。纯英文词补全不受影响。
@@ -42,10 +44,41 @@ internal object CandidateExactRanking {
         return decomposed.filter { it in 'a'..'z' }
     }
 
-    /** 补全候选：注释拼音以输入开头但比输入长。注释对不上输入的不算（模糊音、短语不误伤）。 */
-    internal fun isCompletion(code: String, candidate: RimeCandidate): Boolean {
-        val spelling = normalizeComment(candidate.comment)
-        return spelling.length > code.length && spelling.startsWith(code)
+    /** 读音归一化：ü 系写 v（lǜ -> lv，与全拼输入一致），去声调只留小写字母。 */
+    internal fun normalizeReading(reading: String): String {
+        val v = reading.lowercase().map { if (it in "üǖǘǚǜ") 'v' else it }.joinToString("")
+        return Normalizer.normalize(v, Normalizer.Form.NFD).filter { it in 'a'..'z' }
+    }
+
+    /** 候选逐字读音拼出的全部拼写（多音字组合，上限防爆）；查不到任一字返回空。 */
+    internal fun spellings(text: String, lookup: (Int) -> String?): List<String> {
+        var combos = listOf("")
+        var index = 0
+        while (index < text.length) {
+            val cp = text.codePointAt(index)
+            val readings = lookup(cp)?.split('/')?.map(::normalizeReading)
+                ?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+            if (readings.isEmpty()) return emptyList()
+            combos = combos.flatMap { prefix -> readings.map { prefix + it } }.take(64)
+            index += Character.charCount(cp)
+        }
+        return combos
+    }
+
+    /**
+     * 补全候选：读音（或兜底注释）以输入开头但比输入长。
+     * 有任一读音与输入完全相等是精确，不算补全（多音字按实际读音走）。
+     * 对不上输入的不算（模糊音、短语不误伤）。
+     */
+    internal fun isCompletion(
+        code: String,
+        candidate: RimeCandidate,
+        lookup: ((Int) -> String?)? = null,
+    ): Boolean {
+        val spellings = lookup?.let { spellings(candidate.text, it) }.orEmpty()
+            .ifEmpty { listOf(normalizeComment(candidate.comment)).filter { it.isNotEmpty() } }
+        if (spellings.any { it == code }) return false
+        return spellings.any { it.length > code.length && it.startsWith(code) }
     }
 
     /** cn_en 含数字长串前缀补全：字母+数字长串、比输入长且以输入开头。打全整串不滤。 */
@@ -64,6 +97,7 @@ internal object CandidateExactRanking {
         result: CandidateTransformResult?,
         inputText: String,
         engineCandidates: List<RimeCandidate>,
+        lookup: ((Int) -> String?)? = null,
     ): CandidateTransformResult? {
         val code = inputText.lowercase().filter { it in 'a'..'z' }
         if (code.isEmpty() || code != inputText.lowercase()) return result
@@ -75,7 +109,7 @@ internal object CandidateExactRanking {
         val kept = base.indices.filterNot { isDigitLongStringCompletion(code, base[it]) }
         val ordered = if (isCompleteSyllables(code)) {
             // 稳定分区：精确/未知在前（原顺序），补全在后（原顺序）。
-            kept.filterNot { isCompletion(code, base[it]) } + kept.filter { isCompletion(code, base[it]) }
+            kept.filterNot { isCompletion(code, base[it], lookup) } + kept.filter { isCompletion(code, base[it], lookup) }
         } else kept
         if (ordered == base.indices.toList()) return result
         return CandidateTransformResult(

@@ -205,7 +205,11 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         val profile = service.uiState.value.inputProfile
         if (profile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
             profile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN) return result
-        return runCatching { CandidateExactRanking.apply(result, inputText, engineCandidates) }
+        // 判据走单字读音表（注释真机为空，靠注释漏判）；表读一次缓存，查不到退回注释判据。
+        val lookup = runCatching {
+            com.kingzcheung.xime.handwriting.HanziPinyin.readTable(service)::lookup
+        }.getOrNull()
+        return runCatching { CandidateExactRanking.apply(result, inputText, engineCandidates, lookup) }
             .getOrNull() ?: result
     }
 
