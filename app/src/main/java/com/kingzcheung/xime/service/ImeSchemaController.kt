@@ -667,9 +667,13 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         val after = probeAfter(ic, 2)
         val secretEditor = editSecret()
         val text = fullscreenCursorExplainAnnouncement(before, after, direction, secretEditor) { ch ->
+            // 解释库查不到标点时原样返回标点字符（非空），孤立标点读屏有时不念；
+            // 解释等于原字时换文字名称（逗号、句号等），汉字解释不受影响。
             runCatching {
                 com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
-            }.getOrDefault("").ifEmpty { spokenChar(ch) }
+            }.getOrDefault("").let { explained ->
+                if (explained.isEmpty() || explained == ch) spokenChar(ch) else explained
+            }
         }
         val announced = text?.let { announceEditFeedback(it, force = true) } ?: false
         // 只记方向、两侧长度、解释文本长度与是否发出，不记编辑框文字和解释内容；

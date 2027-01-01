@@ -1018,6 +1018,33 @@ class EditorCursorTest {
         assertEquals("未能跳到开头", documentBoundaryAnnouncement(false, secret = false, atBoundary = false, edgeChar = null))
     }
 
+    @Test fun `spoken char name gives punctuation text names`() {
+        // 拖光标经过标点：孤立标点播报读屏有时不念，必须念文字名称。
+        assertEquals("逗号", spokenCharName("，"))
+        assertEquals("句号", spokenCharName("。"))
+        assertEquals("顿号", spokenCharName("、"))
+        assertEquals("分号", spokenCharName("；"))
+        assertEquals("冒号", spokenCharName("："))
+        assertEquals("问号", spokenCharName("？"))
+        assertEquals("感叹号", spokenCharName("！"))
+        assertEquals("左双引号", spokenCharName("“"))
+        assertEquals("右双引号", spokenCharName("”"))
+        assertEquals("左括号", spokenCharName("（"))
+        assertEquals("右括号", spokenCharName("）"))
+        assertEquals("省略号", spokenCharName("…"))
+        assertEquals("破折号", spokenCharName("—"))
+        assertEquals("英文逗号", spokenCharName(","))
+        assertEquals("英文句点", spokenCharName("."))
+        assertEquals("艾特", spokenCharName("@"))
+        assertEquals("百分号", spokenCharName("%"))
+        assertEquals("换行", spokenCharName("\n"))
+        assertEquals("空格", spokenCharName(" "))
+        // 汉字与字母照字面，不受影响。
+        assertEquals("甲", spokenCharName("甲"))
+        assertEquals("a", spokenCharName("a"))
+        assertEquals("1", spokenCharName("1"))
+    }
+
     @Test fun `fullscreen cursor explain announces boundary and left char`() {
         val explain: (String) -> String = { "解释$it" }
         // 中间位置解释光标左边的字；拖到开头念开头加第一个字，拖到结尾带结尾。
