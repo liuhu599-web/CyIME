@@ -26,6 +26,15 @@ class SrCandidateTrackTest {
     private fun at(x: Float, y: Float = 75f, scrollOffset: Float = 0f) =
         srTrackCellAt(partition(scrollOffset), x, y, trackTopPx = 0f, trackBottomPx = 150f)
 
+    /** Exit 结算：轨道 [0,1000]x[0,139]（真机栏高 139px），带上滑趋势参数。 */
+    private fun exitAt(
+        x: Float, y: Float,
+        msSinceLastMove: Long = Long.MAX_VALUE, moveDy: Float = 0f,
+    ) = srTrackExitCellAt(
+        partition(), x, y, trackTopPx = 0f, trackBottomPx = 139f,
+        msSinceLastMove = msSinceLastMove, moveDy = moveDy,
+    )
+
     @Test
     fun `分区连续无死区 每格首尾相接`() {
         val p = partition()
@@ -78,6 +87,73 @@ class SrCandidateTrackTest {
         assertEquals("expand", at(940f, y = 0f)?.key)
         assertEquals("expand", at(940f, y = 150f)?.key)
         assertNull(at(50f, y = 200f))
+    }
+
+    @Test
+    fun `Exit底边下偏12到19px抬手触发 真机日志复现`() {
+        // 真机：栏高139，settle x=782 y=151 与停稳展开后 x=945 y=158 曾被吞
+        assertEquals("cand:3", exitAt(782f, 151f)?.key)
+        assertEquals("expand", exitAt(945f, 158f, msSinceLastMove = 1500L)?.key)
+        // 容差边界：底边+28 内触发，再往下判滑出
+        assertEquals("expand", exitAt(945f, 139f + 28f)?.key)
+        assertNull(exitAt(945f, 139f + 29f))
+        assertNull(exitAt(50f, 220f))
+        // 抬手下漂带紧跟向下 Move 也不拦（停稳展开后抬手漂移正是此形）
+        assertEquals("expand", exitAt(945f, 158f, msSinceLastMove = 10L, moveDy = 6f)?.key)
+    }
+
+    @Test
+    fun `EnterMove严卡上下边界 容差只给Exit`() {
+        // srTrackCellAt 默认零容差：Enter/Move 落点越界不进格、不换格
+        assertNull(srTrackCellAt(partition(), 945f, 151f, 0f, 139f))
+        assertNull(srTrackCellAt(partition(), 945f, 158f, 0f, 139f))
+        assertNull(srTrackCellAt(partition(), 366f, -1f, 0f, 139f))
+        assertEquals("expand", srTrackCellAt(partition(), 945f, 139f, 0f, 139f)?.key)
+    }
+
+    @Test
+    fun `顶边y等于0向上趋势不上屏 滑进编辑框拦截`() {
+        // 真机曾 settle order=3 x=366 y=0 committed=true（手不抬滑进编辑框）
+        assertNull(exitAt(366f, 0f, msSinceLastMove = 10L, moveDy = -8f))
+        assertNull(exitAt(366f, 0f, msSinceLastMove = 80L, moveDy = -1f))
+        // 贴顶边（上部15%内，139*0.15≈21）紧跟向上 Move 同样拦截
+        assertNull(exitAt(366f, 10f, msSinceLastMove = 10L, moveDy = -8f))
+        assertNull(exitAt(366f, 20f, msSinceLastMove = 10L, moveDy = -8f))
+        // 顶边容差不放行上滑：擦出顶边且向上趋势仍拦截
+        assertNull(exitAt(366f, -5f, msSinceLastMove = 10L, moveDy = -8f))
+        assertTrue(srTrackSlidingUpOut(0f, 0f, 139f, msSinceLastMove = 10L, moveDy = -8f))
+    }
+
+    @Test
+    fun `顶边停稳原地抬手上屏 不误杀`() {
+        // 停稳在候选字顶边、无紧跟向上 Move：y=0 照常触发
+        assertEquals("cand:2", exitAt(366f, 0f)?.key)
+        assertEquals("cand:2", exitAt(366f, 0f, msSinceLastMove = 1500L, moveDy = -8f)?.key)
+        assertEquals("cand:2", exitAt(366f, 0f, msSinceLastMove = 81L, moveDy = -8f)?.key)
+        // 停稳抬手擦出顶边 12px 内触发，超出判滑出
+        assertEquals("cand:2", exitAt(366f, -12f, msSinceLastMove = 1500L)?.key)
+        assertNull(exitAt(366f, -13f, msSinceLastMove = 1500L))
+        assertFalse(srTrackSlidingUpOut(0f, 0f, 139f, msSinceLastMove = 1500L, moveDy = -8f))
+    }
+
+    @Test
+    fun `左右滑停住抬手与中下部上漂照常上屏`() {
+        // 左右直线滑（moveDy=0）紧跟 Move 抬手立即触发
+        assertEquals("cand:1", exitAt(160f, 70f, msSinceLastMove = 10L, moveDy = 0f)?.key)
+        // 中部带一点上漂不拦截（落点不在上部15%）
+        assertEquals("cand:1", exitAt(160f, 70f, msSinceLastMove = 10L, moveDy = -5f)?.key)
+        assertEquals("cand:2", exitAt(366f, 30f, msSinceLastMove = 10L, moveDy = -8f)?.key)
+        // 向下/无方向贴顶边不拦截
+        assertEquals("cand:2", exitAt(366f, 0f, msSinceLastMove = 10L, moveDy = 5f)?.key)
+        assertEquals("cand:2", exitAt(366f, 0f, msSinceLastMove = 10L, moveDy = 0f)?.key)
+    }
+
+    @Test
+    fun `上下明显滑出Exit不触发`() {
+        assertNull(exitAt(366f, -40f))
+        assertNull(exitAt(366f, 139f + 60f))
+        assertNull(exitAt(366f, -40f, msSinceLastMove = 10L, moveDy = -8f))
+        assertNull(exitAt(366f, 139f + 60f, msSinceLastMove = 10L, moveDy = 8f))
     }
 
     @Test
