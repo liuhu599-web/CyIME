@@ -100,9 +100,6 @@ internal const val NOTIFICATION_ACCESS_GUIDE = "还差一步：点下面「通�
     "「离线输入法验证码通知读取」并打开允许开关。若开关是灰的，先到系统设置的应用信息里点右上角菜单，" +
     "选「允许受限设置」，再回来打开。"
 
-/** 「验证码发到其他设备」要先有验证码、先连着设备同步；缺哪个就锁住并说明。 */
-internal 
-internal 
 @Composable
 internal fun VerificationCodeSettingsCard(checked: Boolean, notificationAccess: Boolean = false,
     showGuide: Boolean = false, announcement: String? = null,

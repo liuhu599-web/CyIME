@@ -65,12 +65,6 @@ fun EnglishInputSettingsContent(onBack: () -> Unit) {
 
 
 @Composable
-private 
-@Composable
-private 
-@Composable
-private 
-@Composable
 private fun ChineseOutputSection() {
     val context = LocalContext.current
     val input = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()

@@ -105,8 +105,6 @@ fun ClipboardView(
     }
 }
 
-@Composable
-internal 
 internal typealias LongPressMenuEntry = com.kingzcheung.xime.ui.common.CompactActionMenuEntry
 
 /**

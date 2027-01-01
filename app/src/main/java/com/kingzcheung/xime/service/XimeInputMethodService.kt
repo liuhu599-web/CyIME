@@ -2444,10 +2444,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    private 
-    private 
-    /** 剪贴板同步设置或插件状态变化时调用，按条件动态启停。 */
-    private 
     /**
      * 刷新已启用插件声明的工具栏按钮到 uiState（插件启用/加载/卸载变化时调用）。
      * 两层显示控制的第一层：只有启用插件的按钮进入候选池；toolbar_buttons 偏好决定最终显示。

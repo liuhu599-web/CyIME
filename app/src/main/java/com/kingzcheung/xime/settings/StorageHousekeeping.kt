@@ -143,7 +143,7 @@ object StorageHousekeeping {
         val leftovers = runCatching {
             (findLeftovers(context.cacheDir, StorageStats.modelsDir(context), StorageStats.rimeDir(context)) +
                 // 已删的拍照识别以前解出来的模型副本（约 21 MB），启动时清掉。
-                listOfNotNull(File(context.noBackupFilesDir, "ocr-ppocr-v5-1").takeIf { it.exists() }))).distinct()
+                listOfNotNull(File(context.noBackupFilesDir, "ocr-ppocr-v5-1").takeIf { it.exists() })).distinct()
         }.getOrDefault(emptyList())
         scope.launch {
             if (leftovers.isNotEmpty()) runCatching { removeLeftovers(leftovers) }

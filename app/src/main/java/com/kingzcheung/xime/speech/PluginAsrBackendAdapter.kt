@@ -168,3 +168,48 @@ class PluginAsrBackendAdapter(
         const val BATCH_FINISH_TIMEOUT_MS = 30_000L
     }
 }
+
+/**
+ * 插件语音失败转本地补识别时的有界录音缓冲：16 kHz / 16-bit 单声道上限 10 分钟（19.2 MB），
+ * 防止长时间录音无限堆积触发 OOM；补识别时直接按原始字节块切分，不再转成 List<Byte>（约 4 倍以上内存开销）。
+ */
+internal class BoundedFallbackPcmBuffer(val maxBytes: Int = MAX_BYTES) {
+    private val out = ByteArrayOutputStream()
+
+    @Synchronized
+    fun append(chunk: ByteArray) {
+        if (chunk.isEmpty()) return
+        val remaining = maxBytes - out.size()
+        if (remaining <= 0) return
+        out.write(chunk, 0, minOf(chunk.size, remaining))
+    }
+
+    @Synchronized
+    fun takeAndReset(): ByteArray = out.toByteArray().also { out.reset() }
+
+    @Synchronized
+    fun reset() = out.reset()
+
+    @Synchronized
+    fun size(): Int = out.size()
+
+    companion object {
+        /** 10 分钟 × 60 秒 × 16000 Hz × 2 字节 = 19,200,000 字节。 */
+        const val MAX_BYTES = 10 * 60 * 16_000 * 2
+        const val FALLBACK_CHUNK_BYTES = 3200
+    }
+}
+
+internal fun feedPcmInChunks(
+    pcm: ByteArray,
+    chunkBytes: Int = BoundedFallbackPcmBuffer.FALLBACK_CHUNK_BYTES,
+    consume: (ByteArray) -> Unit,
+) {
+    val step = chunkBytes.coerceAtLeast(1)
+    var offset = 0
+    while (offset < pcm.size) {
+        val end = minOf(offset + step, pcm.size)
+        consume(pcm.copyOfRange(offset, end))
+        offset = end
+    }
+}
