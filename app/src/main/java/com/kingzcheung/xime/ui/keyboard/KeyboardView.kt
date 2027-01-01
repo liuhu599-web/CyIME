@@ -1410,7 +1410,12 @@ fun KeyboardView(
                         } else {
                             // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
                             callbacks.onResetExpandedCandidates?.invoke()
-                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选左右滑移光标念字、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
+                            // 只报简短状态（全屏，有候选/无候选，联想也算有候选，与全屏列表同口径）；
+                            // 完整手势说明放关于/帮助页，不再每次进全屏念 90 多字。
+                            quickView.announceForAccessibility(fullscreenStatusLabel(
+                                candidateState.value.let {
+                                    it.candidates.isNotEmpty() || it.associationCandidates.isNotEmpty()
+                                }))
                         }
                     })
                     ToolbarButton.SETTINGS -> ({

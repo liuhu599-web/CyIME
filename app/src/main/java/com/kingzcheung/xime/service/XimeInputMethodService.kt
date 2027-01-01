@@ -6869,9 +6869,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (::keyboardContainer.isInitialized) keyboardContainer.requestLayout()
         // 第十七版：展开不念「键盘已展开」，直接念当前状态（26键拼音/英文键盘/数字键盘等）。
         // 延迟 300ms 避开编辑框本身的朗读，状态以延迟后实际页面为准。
+        // 播报视图与编辑反馈统一：优先 composeViewRef（可空、onCreateInputView 时赋值），
+        // 还没建好退回 keyboardContainer（lateinit，此处已判 isInitialized）。
         if (SettingsPreferences.isScreenReaderTyping(this) && ::keyboardContainer.isInitialized) {
             mainHandler.postDelayed({
-                if (imeWindowShown) keyboardContainer.announceForAccessibility(currentKeyboardStateLabel())
+                if (imeWindowShown) (composeViewRef ?: keyboardContainer)
+                    .announceForAccessibility(currentKeyboardStateLabel())
             }, 300)
         }
         inputStallWatchdog?.start()
@@ -6905,8 +6908,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (!settingsPreviewEditor && !uiState.value.isVoiceMode) {
                 keyboardCallbacks?.onVoiceStickyToggle?.invoke()
                 // 读屏用户看不见麦克风亮起：授权回来自动开录时朗读一句，说完怎么结束也写清。
-                if (::keyboardContainer.isInitialized) keyboardContainer.announceForAccessibility(
-                    "麦克风权限已允许，正在录音，说完再长按空格结束")
+                // 播报视图同上：composeViewRef 优先、为空退回容器。
+                if (::keyboardContainer.isInitialized) (composeViewRef ?: keyboardContainer)
+                    .announceForAccessibility("麦克风权限已允许，正在录音，说完再长按空格结束")
             }
         }
     }

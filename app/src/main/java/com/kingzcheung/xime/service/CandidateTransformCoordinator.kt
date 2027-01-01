@@ -135,9 +135,15 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
     ): CandidateTransformResult? {
         if (asciiMode) return null
         if (isT9Schema(service.uiState.value.currentSchemaId)) return null
+        // 常选词（完整音节时才需要）：最后精确排序沉底不相关音节时保护它，
+        // 用户在该编码下反复选过的字即使读音对不上也不被沉底。
+        var learnedTop: String? = null
         // 第十九版候选学习：常用字词排前面（含首字母简拼），actions 保留引擎下标映射。
         val learned = runCatching {
             val counts = CandidateLearning.counts(service)
+            if (CandidateExactRanking.isCompleteSyllables(inputText.lowercase())) {
+                learnedTop = CandidateLearning.topLearned(counts, inputText, emptySet())
+            }
             val order = CandidateLearning.reorderIndices(
                 counts, inputText, engineCandidates.map { it.text })
             // 第二十版深查：常选字不在第一页候选里时页内重排够不着，选五六次第一仍不是它。
@@ -167,10 +173,13 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         // 第二十一版深查：日志 code=s changed=false 但第一仍不是常选字——变换之后
         // 插件/通讯录/滑行备选还可能把别的候选顶到前面。最后再强制常选词第一位，
         // 不在列表就注入；日志记最终第一候选字本身，下次一眼能对上。
-        if (!firstPage || inputText.isEmpty()) return withExactRanking(merged, inputText, engineCandidates)
+        if (!firstPage || inputText.isEmpty()) {
+            return withExactRanking(merged, inputText, engineCandidates, setOfNotNull(learnedTop))
+        }
         val forced = runCatching {
             val counts = CandidateLearning.counts(service)
             val top = CandidateLearning.topLearned(counts, inputText, emptySet()) ?: return@runCatching merged
+            learnedTop = top
             val base = merged?.candidates ?: engineCandidates
             val baseActions = merged?.actions?.takeIf { it.size == base.size }
                 ?: base.indices.map { CandidateAction.engine(it) }
@@ -190,17 +199,19 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             result
         }.getOrNull() ?: merged
         // 第36版简拼命中已启用词库词进前五：放在常选强制第一之后，第一名不动不抢。
-        // 第43版精确优先放最后：完整音节时引擎补全降到精确候选之后（gu 第一不应是 guo 的「国」），
-        // cn_en 含数字长串不前缀补全。常选精确词本身是精确候选，不受影响。
-        return withExactRanking(
-            withCellAbbreviationBoost(forced, inputText, engineCandidates), inputText, engineCandidates)
+        // 第43版精确优先放最后：完整音节时补全/模糊音/纠错降到精确候选之后、
+        // 已知不相关音节沉底（gu 第一不应是 guo 的「国」，hai 里不混 shi 的是/时/石），
+        // cn_en 含数字长串不前缀补全。常选与简拼命中词传入保护名单，不被沉底。
+        val (boosted, boostHits) = withCellAbbreviationBoost(forced, inputText, engineCandidates)
+        return withExactRanking(boosted, inputText, engineCandidates, boostHits + setOfNotNull(learnedTop))
     }
 
-    /** 第43版：只在中文全拼下做精确优先与长串过滤，双拼/五笔等编码语义不同不碰。 */
+    /** 第43版：只在中文全拼下做精确优先、不相关沉底与长串过滤，双拼/五笔等编码语义不同不碰。 */
     private fun withExactRanking(
         result: CandidateTransformResult?,
         inputText: String,
         engineCandidates: List<RimeCandidate>,
+        protectedTexts: Set<String> = emptySet(),
     ): CandidateTransformResult? {
         val profile = service.uiState.value.inputProfile
         if (profile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
@@ -209,8 +220,9 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         val lookup = runCatching {
             com.kingzcheung.xime.handwriting.HanziPinyin.readTable(service)::lookup
         }.getOrNull()
-        return runCatching { CandidateExactRanking.apply(result, inputText, engineCandidates, lookup) }
-            .getOrNull() ?: result
+        return runCatching {
+            CandidateExactRanking.apply(result, inputText, engineCandidates, lookup, protectedTexts)
+        }.getOrNull() ?: result
     }
 
     /**
@@ -218,26 +230,28 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
      * 该词进候选第 2–5 位（不在本页注入，点了直接上屏并计次，同常选注入路）。
      * 只在中文全拼、首页、非密码框；完整全拼（码长≠词长由索引首字母精确匹配天然区分）
      * 与主词库排序不动。索引见 [CellAbbreviationBoost]。
+     * 返回结果与命中词表：命中词读音与编码对不上（靠首字母命中），
+     * 后面的精确排序须保护它们不沉底，即使本次没有重排。
      */
     private fun withCellAbbreviationBoost(
         result: CandidateTransformResult?,
         inputText: String,
         engineCandidates: List<RimeCandidate>,
-    ): CandidateTransformResult? {
+    ): Pair<CandidateTransformResult?, Set<String>> {
         val code = inputText.lowercase()
-        if (code.length !in 2..8 || !code.all { it in 'a'..'z' }) return result
+        if (code.length !in 2..8 || !code.all { it in 'a'..'z' }) return result to emptySet()
         val state = service.uiState.value
         if (state.inputProfile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
             state.inputProfile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN ||
-            service.isSecretEditor()) return result
+            service.isSecretEditor()) return result to emptySet()
         val hits = runCatching { CellAbbreviationBoost.hits(service, code) }.getOrNull().orEmpty()
-        if (hits.isEmpty()) return result
+        if (hits.isEmpty()) return result to emptySet()
         val base = result?.candidates ?: engineCandidates
-        if (base.isEmpty()) return result
+        if (base.isEmpty()) return result to hits.toSet()
         val baseActions = result?.actions?.takeIf { it.size == base.size }
             ?: base.indices.map { CandidateAction.engine(it) }
         val (texts, origins) = CellAbbreviationBoost.boostOrder(base.map { it.text }, hits)
-        if (texts == base.map { it.text }) return result
+        if (texts == base.map { it.text }) return result to hits.toSet()
         com.kingzcheung.xime.util.FileLogger.diagnostic("CellAbbreviationBoost",
             "codeLen=${code.length} hits=${hits.size} candidates=${texts.size}")
         return CandidateTransformResult(
@@ -247,7 +261,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             texts.mapIndexed { i, word ->
                 origins[i]?.let { baseActions[it] } ?: CandidateAction.plugin(word)
             },
-        )
+        ) to hits.toSet()
     }
 
     /** 中文滑行这一笔的备选，见 [GlideAlternatives]。 */

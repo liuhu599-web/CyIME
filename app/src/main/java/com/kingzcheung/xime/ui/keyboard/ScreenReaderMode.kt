@@ -22,13 +22,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import com.kingzcheung.xime.service.spokenCharName
+import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.kingzcheung.xime.util.FileLogger
 
 /**
  * 读屏打字模式（视障用户）：天坦读屏 / TalkBack 触摸探索开启时，
@@ -878,13 +879,20 @@ object CharExplain {
                 whole[bare]?.let { return it }
                 val syllable = syllablesOf(reading, 1)?.firstOrNull()
                     ?: syllablesOf(input, 1)?.firstOrNull()
-                return explainCharSegment(bare, syllable)
+                val segment = explainCharSegment(bare, syllable)
+                // 标点/符号解释表里没有、原样返回孤立字符时读屏有时不念（拖光标真机实测），
+                // 在这里统一换中文名（逗号、艾特等），各调用点（候选栏、展开区、全屏快滑、
+                // 逗号句号选候选、首选/联想自动朗读、拖光标）不用再各自兜底；
+                // 汉字/字母/数字查不到时 spokenCharName 原样返回，不受影响。
+                return if (segment == bare) spokenCharName(bare) else segment
             }
+            // 四字以上只念词组；无汉字串（邮箱后缀、英文串等）原样返回，念法归各自通道。
             if (bare.length > 3 || bare.none { it.isHan() }) return bare
             val syllables = syllablesOf(reading, bare.length)
             val perChar = bare.mapIndexed { index, ch ->
                 if (ch.isHan()) explainCharSegment(ch.toString(), syllables?.getOrNull(index))
-                else ch.toString()
+                // 词组里夹的标点/符号逐字也给中文名，不留孤立标点混在解释里。
+                else spokenCharName(ch.toString())
             }
             return bare + "，" + perChar.joinToString("，")
         }
@@ -1084,6 +1092,10 @@ fun AnnounceFirstAssociation(associationCandidates: List<String>, revision: Long
                 view.announceForAccessibility(
                     com.kingzcheung.xime.service.EmailSuffixes.spoken(first))
             first.any { it in '㐀'..'鿿' } ->
+                view.announceForAccessibility(CharExplain.explain(context, first))
+            // 联想第一名是单个标点/符号时也念中文名（CharExplain 内统一兜底），
+            // 不然空格会上屏它、却一点提示都没有；英文串等无名可换的照旧不念。
+            first.length == 1 && spokenCharName(first) != first ->
                 view.announceForAccessibility(CharExplain.explain(context, first))
         }
     }

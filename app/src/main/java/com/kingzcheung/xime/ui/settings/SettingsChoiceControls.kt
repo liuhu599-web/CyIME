@@ -53,7 +53,7 @@ internal fun SettingsChoiceRow(
     Column(modifier.settingsSearchAnchor(searchKey).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface)
-        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
+        if (detail.isNotEmpty()) Text(shortSettingsDetail(detail), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.padding(top = 10.dp)) { control() }
     }

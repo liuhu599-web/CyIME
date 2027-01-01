@@ -475,25 +475,22 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
      * 编辑反馈走无障碍播报；一般只在读屏打字模式下播报。
      * [force] 给全屏手势用：全屏穿透生效时天坦触摸探索被临时关掉，
      * isScreenReaderTyping() 判 false，全屏手势本身就是读屏用户的明确动作，不再过这道门。
-     * force 时播报视图换成 Compose 宿主视图（composeViewRef），与全屏快滑选字
+     * 播报视图统一优先 Compose 宿主视图（composeViewRef），与全屏快滑选字
      * KeyboardView 里 quickView.announceForAccessibility 是同一个视图、同一条通道：
-     * 旧版 force 仍走 keyboardContainer，真机日志 cursor-explain 已发出 17 次、
+     * 旧版走 keyboardContainer，真机日志 cursor-explain 已发出 17 次、
      * 光标动有震动却不出声，快滑选字（quickView）照常念、双指删字语音也正常，
-     * 差别只在播报挂的视图。非 force 的编辑面板反馈照旧走 keyboardContainer 不动。
+     * 差别只在播报挂的视图。force 与非 force（编辑面板反馈）同走这条通道，
+     * 区别只剩 force 不过读屏打字模式门控。
      * 返回是否真的发出了播报（门控拦下/文本为空/异常都算没发出），供诊断日志核对。
      */
     private fun announceEditFeedback(text: String, force: Boolean = false): Boolean {
         if (text.isBlank()) return false
         return runCatching {
             when {
-                force -> {
+                force || SettingsPreferences.isScreenReaderTyping(service) -> {
                     // quickView 通道：composeViewRef 还没建好时退回容器，宁可走旧路也不能静默。
                     (service.composeViewRef ?: service.keyboardContainer)
                         .announceForAccessibility(text)
-                    true
-                }
-                SettingsPreferences.isScreenReaderTyping(service) -> {
-                    service.keyboardContainer.announceForAccessibility(text)
                     true
                 }
                 else -> false
@@ -667,12 +664,12 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         val after = probeAfter(ic, 2)
         val secretEditor = editSecret()
         val text = fullscreenCursorExplainAnnouncement(before, after, direction, secretEditor) { ch ->
-            // 解释库查不到标点时原样返回标点字符（非空），孤立标点读屏有时不念；
-            // 解释等于原字时换文字名称（逗号、句号等），汉字解释不受影响。
+            // 单字标点/符号的中文名兜底已收口在 CharExplain 内部（逗号、句号等）；
+            // 这里只留解释抛异常/返回空时退回 spokenChar，防拖光标静默。
             runCatching {
                 com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
             }.getOrDefault("").let { explained ->
-                if (explained.isEmpty() || explained == ch) spokenChar(ch) else explained
+                if (explained.isEmpty()) spokenChar(ch) else explained
             }
         }
         val announced = text?.let { announceEditFeedback(it, force = true) } ?: false

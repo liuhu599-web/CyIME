@@ -92,6 +92,44 @@ class CharExplainTest {
     }
 
     /**
+     * 单字标点/符号解释表里没有：CharExplain 内统一换中文名，不返回孤立标点
+     * （候选栏、展开区、全屏快滑、逗号句号选候选、首选/联想自动朗读同走此路）；
+     * 表里有条目的符号（a、①）仍念条目，数字原样。
+     */
+    @Test fun singlePunctuationReadsChineseName() {
+        assertEquals("逗号", table.explain("，"))
+        assertEquals("句号", table.explain("。"))
+        assertEquals("顿号", table.explain("、"))
+        assertEquals("问号", table.explain("？"))
+        assertEquals("感叹号", table.explain("！"))
+        assertEquals("左双引号", table.explain("“"))
+        assertEquals("艾特", table.explain("@"))
+        assertEquals("艾特", table.explain("＠"))
+        assertEquals("百分号", table.explain("%"))
+        assertEquals("英文逗号", table.explain(","))
+        assertEquals("英文句点", table.explain("."))
+        // 带读音/输入串也不影响标点中文名。
+        assertEquals("逗号", table.explain("，", input = "douhao"))
+        // 联想序号前缀剥掉后同样给中文名。
+        assertEquals("句号", table.explain("1 。"))
+    }
+
+    /**
+     * 词组里夹标点逐字给中文名；无汉字串（邮箱后缀、英文串）原样返回不改，
+     * 邮箱后缀念法归 EmailSuffixes.spoken，不在这里逐字拆。
+     */
+    @Test fun wordPunctuationAndEmailSuffixNotRegressed() {
+        assertEquals("你好，你们的你，好坏的好", table.explain("你好", reading = "ni hao"))
+        val mixed = table.explain("好，", reading = "hao")
+        assertTrue(mixed.startsWith("好，"))
+        assertTrue(mixed.endsWith("，逗号"))
+        assertEquals("@qq.com", table.explain("@qq.com"))
+        assertEquals("@q", table.explain("@q"))
+        assertEquals("qq", table.explain("qq"))
+        assertEquals("hello", table.explain("hello"))
+    }
+
+    /**
      * 词组逐字选段：有分读音行的字按注释拼音选对应段，无分读音行的字取天坦第一段，
      * 不把整条并列念出来。四字以上只念词组（现行规矩不变）。
      */

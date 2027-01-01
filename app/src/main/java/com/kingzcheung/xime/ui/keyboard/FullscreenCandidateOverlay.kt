@@ -27,6 +27,14 @@ import com.kingzcheung.xime.util.FileLogger
 import kotlin.math.abs
 
 /**
+ * 进全屏播报与手势层 contentDescription 的简短状态：只报全屏和有没有候选，
+ * 不再每次念 90 多字手势说明（完整说明放关于/帮助页）。有候选含联想，
+ * 与全屏候选列表口径一致（候选优先、没有候选选联想）。
+ */
+internal fun fullscreenStatusLabel(hasCandidates: Boolean): String =
+    if (hasCandidates) "全屏，有候选" else "全屏，无候选"
+
+/**
  * 全屏会话状态：键盘打开按设置常驻值初始化，工具栏切换只改本次会话，
  * 收起重开（新会话）恢复设置值，常驻值本身不被工具栏改动。
  */
@@ -316,6 +324,8 @@ fun FullscreenCandidateOverlay(
         overlay.onCursorStep = { cursorStep(it) }
         overlay.onSingleCursorStep = { (singleCursorStep ?: cursorStep)(it) }
         overlay.hasCandidates = hasCandidates
+        // 手势层描述只报简短状态，随候选有无更新；完整手势说明在关于/帮助页。
+        overlay.contentDescription = fullscreenStatusLabel(hasCandidates)
         overlay.onDoubleTapNoCandidate = { doubleTapNoCandidate() }
         overlay.onTwoFingerSwipeUp = { twoFingerSwipeUp() }
         overlay.onRawTouchWhileFullscreen = { passthroughRef[0]?.markEffective() }
@@ -561,7 +571,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选左右滑移光标念字、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标"
+        // 简短状态，组合时 SideEffect 按 hasCandidates 更新（全屏，有候选/无候选）。
+        contentDescription = fullscreenStatusLabel(hasCandidates)
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)

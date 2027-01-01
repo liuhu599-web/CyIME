@@ -240,7 +240,7 @@ internal fun InputExperienceSettings(
                 }, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("默认全屏选字", style = MaterialTheme.typography.titleSmall)
-                    Text("键盘打开即全屏，单指快速左右滑选字、按住拖动移光标、双击上屏、下滑回半屏，双指点击念统计", style = MaterialTheme.typography.bodySmall,
+                    Text("键盘打开即全屏，手势见关于帮助", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = settings.fullscreenDefault, onCheckedChange = null)

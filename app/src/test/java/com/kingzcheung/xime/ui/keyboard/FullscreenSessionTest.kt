@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FullscreenSessionTest {
+    @Test fun fullscreenStatusLabelIsShort() {
+        // 进全屏播报/手势层描述只报简短状态，完整手势说明在关于/帮助页。
+        assertEquals("全屏，有候选", fullscreenStatusLabel(hasCandidates = true))
+        assertEquals("全屏，无候选", fullscreenStatusLabel(hasCandidates = false))
+    }
+
     @Test fun settingDefaultOpensFullscreenAndToolbarToggleIsSessionOnly() {
         // 设置常驻开：键盘打开就是全屏；工具栏切半屏只改本次会话，收起重开恢复全屏。
         val session = FullscreenSession(settingDefault = true)

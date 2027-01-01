@@ -126,10 +126,137 @@ internal fun SettingsGroupTitle(title: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 设置说明的统一短版（用户 2027-01-02：开关简短说明干啥的即可，状态与提示别啰嗦）。
+ * 显示和读屏用同一句，不藏读屏专用文字。规则：
+ * - 不超过 [maxLength] 字原样；超了先去掉括号里的例子（如「（如 xnld）」、纯代码括号），
+ *   括号里的正经说明（不会删、含数值等）保留；
+ * - 按 。；， 分句从头取，取满为止，不截半句；结尾悬空（如停在「…时」）或首句太短时补下一分句；
+ * - 后面分句里有关键内容（警告、隐私、指路「」、带单位的数值）时补上那一句，可略超上限；
+ * - 一整句没有分句可切时整句保留（如词库代价、性能数值），宁可长也不切掉状态和数字。
+ * 标题、右侧状态、锁定原因（[SettingsLockNote]）和性能代价行不走这里，照原样。
+ */
+internal fun shortSettingsDetail(text: String, jumps: List<String> = emptyList(), maxLength: Int = 32): String {
+    val normalized = text.trim().replace(Regex("\\s+"), " ")
+    if (normalized.length <= maxLength) return normalized
+    val stripped = removeExampleParentheticals(normalized)
+    if (stripped.length <= maxLength) return stripped.trimEnd('。', '；', ';', '，', ',', '、', ' ')
+    val clauses = splitSettingsClauses(stripped)
+    if (clauses.size <= 1) return stripped
+    var taken = 0
+    var length = 0
+    while (taken < clauses.size && length + clauses[taken].length <= maxLength) {
+        length += clauses[taken].length
+        taken++
+    }
+    if (taken == 0) return clauses[0].trimEnd('。', '；', ';', '，', ',', '、', ' ')
+    // 首句太短或停在悬空词上，意思没说完，补下一分句（可略超上限，但不无限补）。
+    while (taken < clauses.size && length <= maxLength + 16 &&
+        (length < 12 || endsDangling(clauses[taken - 1]))) {
+        length += clauses[taken].length
+        taken++
+    }
+    var result = clauses.take(taken).joinToString("").trimEnd('。', '；', ';', '，', ',', '、', ' ')
+    // 后面的关键句补一句：警告、隐私、列明的指路排多后都补；泛指路「」和数值只看紧邻两分句，
+    // 且短版还没写满时才补，免得把远处的例子或次要指路也拖进来。
+    val rest = clauses.drop(taken)
+    val critical = rest.firstOrNull { isCriticalSettingsClause(it, jumps) }
+        ?: rest.take(2).firstOrNull { clause ->
+            // 数值句可略超；泛指路句只有短版还有明显空位时才补，已写满就不拖次要指路进来。
+            isNumericSettingsClause(clause, result) ||
+                (isBracketSettingsClause(clause, result) && result.length + clause.length <= maxLength + 8)
+        }
+    if (critical != null) {
+        val clause = critical.trim().trimEnd('。', '；', ';', '，', ',', '、', ' ')
+        if (result.length + 1 + clause.length <= maxLength + 16) result = "$result；$clause"
+    }
+    return result
+}
+
+/** 去掉括号里的例子：以「如/例如/比如」开头、带 → 的、或几乎全是代码字符的括号；其余括号是正经说明，保留。 */
+private fun removeExampleParentheticals(text: String): String {
+    val out = StringBuilder()
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == '（' || c == '(') {
+            val close = if (c == '（') '）' else ')'
+            var depth = 1
+            var j = i + 1
+            while (j < text.length && depth > 0) {
+                if (text[j] == c) depth++
+                if (text[j] == close) depth--
+                j++
+            }
+            if (depth == 0) {
+                val inner = text.substring(i + 1, j - 1).trim()
+                val han = inner.count { it in '㐀'..'鿿' }
+                val example = inner.startsWith("如") || inner.startsWith("例如") || inner.startsWith("比如") ||
+                    '→' in inner || (inner.length >= 2 && han * 10 <= inner.length * 4)
+                if (!example) out.append(text, i, j)
+                i = j
+                continue
+            }
+        }
+        out.append(c)
+        i++
+    }
+    return out.toString().replace("，。", "。").replace("；。", "。").replace("，，", "，")
+}
+
+/** 按句读分句，分句带上自己的标点；「」和括号里的标点不分（指路名、括号说明要整段）。 */
+private fun splitSettingsClauses(text: String): List<String> {
+    val clauses = mutableListOf<String>()
+    var start = 0
+    var bracket = 0
+    var paren = 0
+    for (i in text.indices) {
+        when (text[i]) {
+            '「' -> bracket++
+            '」' -> if (bracket > 0) bracket--
+            '（', '(' -> paren++
+            '）', ')' -> if (paren > 0) paren--
+            '。', '！', '？', '；', ';', '，', ',' -> if (bracket == 0 && paren == 0) {
+                clauses += text.substring(start, i + 1)
+                start = i + 1
+            }
+        }
+    }
+    if (start < text.length) clauses += text.substring(start)
+    return clauses.filter { it.isNotBlank() }
+}
+
+/** 分句停在这里意思没说完（「没有所需文字时，」），短版要把下一分句带上。 */
+private fun endsDangling(clause: String): Boolean {
+    val body = clause.trimEnd('。', '！', '？', '；', ';', '，', ',', '、', ' ')
+    return listOf("时", "后", "前", "的", "和", "或", "与", "在", "把", "被", "将", "如果", "当", "为", "对", "从", "到", "给", "让", "以", "中", "里", "上", "下", "不", "没", "未", "要", "会", "能", "可", "请", "先", "再", "然后", "就", "才", "也", "都", "、", "：", ":")
+        .any { body.endsWith(it) }
+}
+
+/** 后排分句里不能丢的：警告、隐私和列明的指路，排多后都补。 */
+private fun isCriticalSettingsClause(clause: String, jumps: List<String>): Boolean {
+    if (jumps.any { "「$it」" in clause }) return true
+    val warnings = listOf("失败", "错误", "无法", "不能恢复", "不可恢复", "会删除", "会清空", "不会删", "丢失",
+        "警告", "注意", "请先", "需要先", "先打开", "先开启", "未开启", "未下载", "未安装", "已停用", "锁定",
+        "不记录", "不联网", "不外传", "仅在本机", "只在本机", "密码框", "无痕")
+    return warnings.any { it in clause }
+}
+
+/** 紧邻分句里没列明的指路「」（前面已经有「」时不再补）。 */
+private fun isBracketSettingsClause(clause: String, taken: String): Boolean =
+    '「' in clause && '「' !in taken
+
+/** 紧邻分句里的带单位数值（前面已经有数值时不再补数值句）。 */
+private fun isNumericSettingsClause(clause: String, taken: String): Boolean {
+    val hasNumber = taken.any { it.isDigit() }
+    return !hasNumber && "如" !in clause &&
+        Regex("\\d+(\\.\\d+)?\\s*(秒|分钟|次|个|%|MB|ms|字|天|键)").containsMatchIn(clause)
+}
+
 /** 卡片下面的一句说明：小字、次要色。提醒色只留给真正的警告。[jumps] 里列出的「」指路点一下跳到那一项（见 [settingsJumpText]）。 */
 @Composable
 internal fun SettingsNote(text: String, modifier: Modifier = Modifier, jumps: List<String> = emptyList()) {
-    Text(settingsJumpText(text, jumps, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.bodySmall,
+    Text(settingsJumpText(shortSettingsDetail(text, jumps), jumps, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp))
 }
 
@@ -143,7 +270,7 @@ internal fun SettingsListRow(title: String, detail: String, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
+            if (detail.isNotEmpty()) Text(shortSettingsDetail(detail), style = MaterialTheme.typography.bodySmall,
                 color = detailColor.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
         }
         trailing()
@@ -194,7 +321,7 @@ fun SettingsItem(
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = subtitle,
+                text = shortSettingsDetail(subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -286,7 +413,7 @@ fun SettingsToggleItem(
             )
             // 说明为空时不占一行（如「启用开屏广告」，用户 11-16 要求不写说明）。
             if (subtitle.isNotEmpty()) Text(
-                text = settingsJumpText(subtitle, subtitleJumps, MaterialTheme.colorScheme.primary),
+                text = settingsJumpText(shortSettingsDetail(subtitle, subtitleJumps), subtitleJumps, MaterialTheme.colorScheme.primary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

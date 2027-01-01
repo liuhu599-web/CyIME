@@ -133,6 +133,29 @@ object AppInfo {
     )
 }
 
+/** 关于页简短帮助：一条一短句，只说怎么操作；开关细节在各设置页。 */
+internal val ABOUT_HELP_LINES = listOf(
+    "半屏打字：摸到键朗读，抬手上屏，滑过不触发。",
+    "候选：摸候选念解释，抬手上屏；空格上屏第一个。",
+    "全屏选字：左右快滑选候选，上滑上屏，下滑回半屏。",
+    "全屏双指：上滑开工具栏，右滑收键盘，左滑删除。",
+    "语音：没候选时按住空格说话，松手上屏。",
+    "上滑取消语音：先在按键与手势里打开「按住空格上滑取消」。",
+    "剪贴板：工具栏打开，摸到哪条双击粘哪条。",
+    "验证码：在工具栏里粘贴验证码。",
+    "编辑：工具栏编辑键移动光标、选字、复制粘贴。",
+    "联网：开关默认关，下载模型前打开，下完关掉。",
+)
+
+/** 关于页隐私短句：关键事实一条一句，长版见 [PrivacyPolicyContent]。 */
+internal val ABOUT_PRIVACY_LINES = listOf(
+    "打字、候选和语音识别都在本机，不外传。",
+    "联网开关默认关；只有下载模型、词库时才联网。",
+    "剪贴板、词库和学习记录只存本机。",
+    "备份只导出到你选的位置，不含密码和模型。",
+    "排查日志已脱敏，手动分享才发出。",
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutContent(
@@ -200,7 +223,7 @@ fun AboutContent(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "全拼与小鹤双拼，摸键朗读、抬手上屏，候选念组词解释，离线语音识别，打字与语音都在本机。",
+                            text = "全拼与小鹤双拼，离线语音，打字与语音都在本机。",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -221,8 +244,30 @@ fun AboutContent(
                     }
                 }
             
+            // 简短帮助（用户 2027-01-02：提示词太长，关于里弄简短帮助文档）：一条一短句，
+            // 读屏逐条滑过去就能听完；详细设置在各设置页，说明已统一短版。
+            SettingsSection(title = "使用帮助") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ABOUT_HELP_LINES.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+            SettingsSection(title = "隐私") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ABOUT_PRIVACY_LINES.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+
             // 第二十七版：开发者/联系方式/外链、检查更新/自动检查、更新内容、问题反馈、存储空间、
-            // 日志查看器、隐私策略、开源许可证、鸣谢、设备信息、调试日志、开屏广告入口全删，只剩上面两项。
+            // 日志查看器、隐私策略、开源许可证、鸣谢、设备信息、调试日志、开屏广告入口全删；
+            // 上面只留版本、使用帮助和隐私短句。
         }
     }
 }
@@ -359,38 +404,33 @@ fun PrivacyPolicyContent(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         PrivacySection(
-                            title = "本地处理与存储",
-                            content = "日常打字、词库、个人调频、手写识别、滑行输入、离线语音识别与拍照识字均在设备本地运行。设置、用户词库、短语与剪贴板历史默认仅保存在本机，备份文件仅导出至您手动选择的路径。您可随时在「存储空间」中查看并按项清理本地数据。"
+                            title = "本地处理",
+                            content = "打字、候选、词库学习和离线语音识别都在本机，不外传。设置、词库、短语和剪贴板只存本机。"
                         )
 
                         PrivacySection(
-                            title = "可选联网服务",
-                            content = "网络权限仅用于下载输入方案与离线模型、检查与下载应用更新，以及您主动开启的联网功能。启用在线语音识别或语音 AI 文本校正时，相应的音频或待处理文本会发往您所配置的服务接口，其数据处理遵循对应服务商的隐私政策；未开启时不会外传任何输入音频或文本。"
+                            title = "联网",
+                            content = "联网开关默认关。只有打开它下载模型或词库时才联网，下完可关掉；关着时不联网。"
                         )
 
                         PrivacySection(
-                            title = "剪贴板与跨设备同步",
-                            content = "剪贴板历史默认仅存于本机，密码与验证码等敏感记录按设置自动遮罩或定时清理。仅当您主动配置剪贴板同步时，数据才会在局域网配对设备间通过 TLS 加密直传，或经端到端加密后同步至您自行配置的 WebDAV 服务器，不经过任何第三方中转服务。"
+                            title = "剪贴板与备份",
+                            content = "剪贴板只存本机，敏感记录按设置遮罩或清理。备份只导出到你选的位置，不含密码和模型。"
                         )
 
                         PrivacySection(
-                            title = "更新检查与下载源",
-                            content = "仅当您点击「检查更新」或开启「自动检查更新」「自动更新模型」时，应用才会向 GitHub 或魔搭社区（ModelScope）查询版本号并下载对应安装包或模型文件，查询过程不包含任何个人输入内容。"
+                            title = "日志",
+                            content = "排查日志默认关，打开后也先脱敏、不记打字内容；只有你手动分享时才发出。"
                         )
 
                         PrivacySection(
-                            title = "诊断反馈与自愿贡献",
-                            content = "「问题反馈」与「记录日志」仅在您手动开启时记录运行状态，按键与输入正文在落盘前即做脱敏替换；日志默认仅存于本机，只有在您主动分享诊断文件或跳转提交 GitHub Issue 时才会对外发出。「手写贡献」「贡献滑行轨迹」「贡献词库」与「错词反馈」均默认关闭，仅在您明确勾选条目或同意 CC0 1.0 协议后上传所选样本，日常输入原文绝不自动上传。"
-                        )
-
-                        PrivacySection(
-                            title = "开源可审计",
-                            content = "离线输入法基于上游 CyIME 修改，遵循 GNU GPLv3 协议开源，完整源代码公开于 GitHub，任何人均可通过源码核验上述本地存储与网络传输行为。"
+                            title = "开源",
+                            content = "基于上游 CyIME 修改，GPLv3 开源，可查源码核对本地存储与联网行为。"
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "更新日期：2026年12月10日",
+                            text = "更新日期：2027年1月2日",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
