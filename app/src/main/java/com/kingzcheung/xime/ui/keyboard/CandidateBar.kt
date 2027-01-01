@@ -982,7 +982,19 @@ fun CandidateBar(
                 }
             } }
 
-            if (state !is CandidateBarState.Idle) Spacer(modifier = Modifier.width(8.dp))
+            // 最小修复：读屏有候选、展开在最右且中间没有别的格子（辅助码/清空联想）时，
+            // 这 8dp 不再是无语义死区——去掉 Spacer、把 8dp 并入展开按钮左侧热区
+            // （leadingHotZone，图标位置不变），最后一个候选右边缘与展开左边缘无缝贴合，
+            // 从左摸到右不掉进空白断触。明眼人模式与其它状态照旧留 8dp 间距。
+            val rightClearShownEarly = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
+                callbacks.onClearAssociation != null && callbacks.onCancelInput == null
+            val srExpandAtRightEarly = LocalScreenReaderTyping.current &&
+                state !is CandidateBarState.Idle &&
+                (candidatePageExpanded || hasAnyMore || isGlidePreview)
+            val srExpandMergesGap = srExpandAtRightEarly && !rightClearShownEarly &&
+                !(auxCodeShown && onAuxCode != null)
+            if (state !is CandidateBarState.Idle && !srExpandMergesGap)
+                Spacer(modifier = Modifier.width(8.dp))
 
             when {
                 state is CandidateBarState.Idle -> {
@@ -1086,8 +1098,7 @@ fun CandidateBar(
             // 右边 ▾ 展开、▴ 收回，同 1.15.101（11-21 恢复）。
             // 「右边一处关」（11-22 他定）：右边那一格先是 ×，关掉候选或联想后同一格是收起键盘，不放 ▾/▴，展开、收回只靠滑。
             // 「经典」开了左右滑也照旧放 ▾/▴，滑只是多一种展开办法（11-23）。别的宿主（没有「<」时）右边放「清空」，这时不再放收起。
-            val rightClearShown = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
-                callbacks.onClearAssociation != null && callbacks.onCancelInput == null
+            val rightClearShown = rightClearShownEarly
             if (auxCodeShown && onAuxCode != null && state !is CandidateBarState.Idle) {
                 AuxCodeBarChip(
                     opened = auxCodeOpen,
@@ -1104,23 +1115,22 @@ fun CandidateBar(
             // 候选从左摸到右、展开与清除相邻，摸过头抬手误触清除/上屏；清除靠删除键
             // （有候选删除先清候选）。展开按钮成为最右一格，摸到头抬手只展开不误上屏。
             // 没更多候选可展开时最右不放假按钮。
-            val srExpandAtRight = LocalScreenReaderTyping.current &&
-                state !is CandidateBarState.Idle &&
-                (candidatePageExpanded || hasAnyMore || isGlidePreview)
+            val srExpandAtRight = srExpandAtRightEarly
             if (srExpandAtRight) {
-                // 展开前不再加 12dp 无语义隔离带（审核测试版二轮）：20dp 死区让从左摸到右
-                // 抬手落在死区断触、焦点落回首选误上屏；只留前面通用 8dp 间距（同正式版，
-                // 正式版误触少）。防误触改靠展开按钮右边缘抬手放行 + 150ms 双路去重 +
-                // 隐藏候选不挂悬停，摸进展开抬手必展开、滑过不触发照旧。
+                // 最小修复：前面通用 8dp 间距也并入展开热区（leadingHotZone=8dp、Spacer
+                // 已去掉），候选与展开之间零死区；防误触靠右边缘容差放行 + 150ms 双路
+                // 去重 + 隐藏候选不挂悬停，摸进展开抬手必展开、滑过不触发照旧。
                 val action = if (candidatePageExpanded) callbacks.onBack else callbacks.onShowMoreCandidates
                 action?.let {
                     if (isGlidePreview && !candidatePageExpanded && !hasAnyMore) {
-                        Spacer(Modifier.width(edgeSlot ?: 40.dp))
+                        Spacer(Modifier.width((edgeSlot ?: 40.dp) +
+                            if (srExpandMergesGap) 8.dp else 0.dp))
                     } else {
                         CandidateExpansionButton(it, edgePressedFill, protectedVisuals.accentColor,
                             expanded = candidatePageExpanded, rotation = expansionRotation, restingFill = edgeButtonFill,
                             slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true,
-                            allowRightEdgeCommit = true, commitDedupeMs = 150L)
+                            allowRightEdgeCommit = true, commitDedupeMs = 150L,
+                            leadingHotZone = if (srExpandMergesGap) 8.dp else 0.dp)
                     }
                 }
             } else if ((rightCloses || rightHides) &&
@@ -2042,12 +2052,13 @@ private fun CandidateExpansionButton(
     continuousPill: Boolean = false,
     allowRightEdgeCommit: Boolean = false,
     commitDedupeMs: Long = 0L,
+    leadingHotZone: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     // 第37版展开/收起与全键盘同一零停稳：滑过不触发、抬手落在它上面才展开或收起，
     // 不再已展开时停留 300ms。
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill, allowRightEdgeCommit = allowRightEdgeCommit,
-        commitDedupeMs = commitDedupeMs,
+        commitDedupeMs = commitDedupeMs, leadingHotZone = leadingHotZone,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
             .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {
@@ -2963,7 +2974,7 @@ internal fun FixedCandidateStrip(
         val fullCorrectionScheme = LocalCorrectionFullScheme.current
         val twoLineHeight = LocalCandidateRowHeight.current - 4.dp
         val selectedWeight = LocalSelectedCandidateWeight.current
-        val window = remember(selectedWeight, twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, effectiveItemSpacing, effectiveItemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, learnedPen, correctedCandidates, fullCorrectionScheme, firstScreenOnly) {
+        val window = remember(selectedWeight, twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, effectiveItemSpacing, effectiveItemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, learnedPen, correctedCandidates, fullCorrectionScheme, firstScreenOnly, srSeamless) {
             fun weightAt(index: Int) = if (index == selectedIndex) selectedWeight else FontWeight.Normal
             val bodyWidths = HashMap<Int, Int>()
             fun bodyWidth(index: Int): Int = bodyWidths.getOrPut(index) {
@@ -3076,7 +3087,9 @@ internal fun FixedCandidateStrip(
             // 只排一屏：露全的这些再加栏尾露半截的那一个（见 firstScreenOnly）。
             val shownCount = if (firstScreenOnly && canScroll && !split.range.isEmpty())
                 (split.range.last + 2).coerceAtMost(all.size) else all.size
-            CandidateStripWindow(split, completeCount, if (canScroll)
+            // 最小修复：读屏模式尾部补白清零——最后一个候选与展开按钮之间不留
+            // 可滑到的空白带，摸到头直接进展开热区；明眼人照旧补白对齐最后一屏。
+            CandidateStripWindow(split, completeCount, if (canScroll && !srSeamless)
                 candidateTailPadding(shownCount, constraints.maxWidth, spacing, ::shownWidth) else 0, glossBodyWidthAt,
                 fits.mapNotNull { (index, fit) -> fit?.let { index to it } }.toMap(), shownCount)
         }

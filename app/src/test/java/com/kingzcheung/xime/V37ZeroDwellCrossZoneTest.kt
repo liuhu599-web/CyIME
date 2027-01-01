@@ -130,8 +130,16 @@ class V37ZeroDwellCrossZoneTest {
         assertFalse(srImmediateExitCommits(97f, 25f, w, h, msSinceLastMove = 10, moveDx = 8f))
         assertTrue(srImmediateExitCommits(97f, 25f, w, h, msSinceLastMove = 10, moveDx = 8f,
             allowRightEdgeCommit = true))
-        assertFalse(srImmediateExitCommits(101f, 25f, w, h, msSinceLastMove = 10, moveDx = 8f,
+        // 最小修复右边缘容差：展开滑到头擦出右界 16px 内、左界 4px 内抬手仍展开；
+        // 擦出更多或上下越界不触发；中间键越界照旧不触发。
+        assertTrue(srImmediateExitCommits(101f, 25f, w, h, msSinceLastMove = 10, moveDx = 8f,
             allowRightEdgeCommit = true))
+        assertTrue(srImmediateExitCommits(116f, 25f, w, h, allowRightEdgeCommit = true))
+        assertFalse(srImmediateExitCommits(117f, 25f, w, h, allowRightEdgeCommit = true))
+        assertTrue(srImmediateExitCommits(-4f, 25f, w, h, allowRightEdgeCommit = true))
+        assertFalse(srImmediateExitCommits(-5f, 25f, w, h, allowRightEdgeCommit = true))
+        assertFalse(srImmediateExitCommits(110f, -1f, w, h, allowRightEdgeCommit = true))
+        assertFalse(srImmediateExitCommits(101f, 25f, w, h))
     }
 
     // 编辑面板上下/左右口径：滑到抬手立即移（@lift）、按住首发1000/600、

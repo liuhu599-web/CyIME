@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.kingzcheung.xime.util.FileLogger
 
 /**
  * 读屏打字模式（视障用户）：天坦读屏 / TalkBack 触摸探索开启时，
@@ -148,7 +149,12 @@ internal fun srImmediateExitCommits(
      *  顺手抬起不按向右滑出吞掉（审核测试版展开断触）；中间键仍防滑过误触发。 */
     allowRightEdgeCommit: Boolean = false,
 ): Boolean {
-    if (exitX < 0f || exitX > width || exitY < 0f || exitY > height) return false
+    // 展开按钮右边缘容差（最小修复）：它已在栏最右、右边没有下一个键，滑到头抬手
+    // 坐标擦出右界一点（或左界 4px 内、原 8dp 死区刚并入热区）仍算落在展开上；
+    // 中间键不放宽，滑过误触发照旧拦。上下界不放宽，滑出候选栏不触发。
+    if (allowRightEdgeCommit) {
+        if (exitX < -4f || exitX > width + 16f || exitY < 0f || exitY > height) return false
+    } else if (exitX < 0f || exitX > width || exitY < 0f || exitY > height) return false
     if (msSinceLastMove in 0..50L) {
         val slidingOut = (exitX < width * 0.08f && moveDx < 0f) ||
             (exitX > width * 0.92f && moveDx > 0f && !allowRightEdgeCommit) ||
@@ -276,11 +282,19 @@ private object SrLift {
     fun voiceCancelFingerY(globalY: Float) {
         if (!voiceCancelActive) return
         val armed = globalY < voiceCancelThresholdY
-        if (armed && !voiceCancelArmed) { voiceCancelArmed = true; onVoiceCancelArm?.invoke(true) }
+        if (armed && !voiceCancelArmed) {
+            voiceCancelArmed = true
+            FileLogger.diagnostic("VoiceCancel",
+                "event=arm globalY=${globalY.toInt()} thresholdY=${voiceCancelThresholdY.toInt()}")
+            onVoiceCancelArm?.invoke(true)
+        }
         // 滑回空格顶边以下（真实空格顶边，beginVoiceCancel 存入）即解除武装，
         // 不必精准滑回空格键本身（审核测试版修 Float.MAX_VALUE 写死）。
         else if (!armed && voiceCancelArmed && globalY >= voiceCancelSpaceTopY) {
-            voiceCancelArmed = false; onVoiceCancelArm?.invoke(false)
+            voiceCancelArmed = false
+            FileLogger.diagnostic("VoiceCancel",
+                "event=disarm globalY=${globalY.toInt()} spaceTopY=${voiceCancelSpaceTopY.toInt()}")
+            onVoiceCancelArm?.invoke(false)
         }
     }
 
@@ -291,6 +305,7 @@ private object SrLift {
             val cancel = voiceCancelAction; val end = voiceEndAction; val armed = voiceCancelArmed
             voiceCancelAction = null; voiceEndAction = null; onVoiceCancelArm = null
             voiceCancelArmed = false; voiceCancelThresholdY = Float.NaN; voiceCancelSpaceTopY = Float.NaN
+            FileLogger.diagnostic("VoiceCancel", "event=settle armed=$armed")
             if (armed) cancel?.invoke() else end?.invoke()
         }
     }
@@ -656,6 +671,8 @@ fun Modifier.screenReaderLift(
     val currentLongRelease = androidx.compose.runtime.rememberUpdatedState(longPressReleaseAction)
     val composingActive = LocalSrComposingActive.current
     val currentComposing = androidx.compose.runtime.rememberUpdatedState(composingActive)
+    // pointerInput 的 key 不含此参数，槽位复用时读最新值（最小修复，同 LiftOnly）。
+    val currentAllowRightEdge = androidx.compose.runtime.rememberUpdatedState(allowRightEdgeCommit)
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     // 跨区协调身份：同一控件槽位固定一个 id，协调器只认最后进入的键。
     val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
@@ -777,7 +794,7 @@ fun Modifier.screenReaderLift(
                                 else exitedAt - lastMoveAt
                             val exitInside = pos != null && srImmediateExitCommits(
                                 pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy,
-                                allowRightEdgeCommit = allowRightEdgeCommit)
+                                allowRightEdgeCommit = currentAllowRightEdge.value)
                             if (SrLift.voiceCancelActive) {
                                 // 语音上滑取消候选态中摸到的键不动作，只推进抬手判定；
                                 // 协调器照常结算，避免旧键残留成当前键。
@@ -1204,21 +1221,27 @@ fun Modifier.screenReaderSpace(
                                 else exitedAt - lastMoveAt
                             val exitInside = exitPos != null && srImmediateExitCommits(
                                 exitPos.x, exitPos.y, size.width, size.height, sinceMove, moveDx, moveDy)
-                            if (recording && swipeCancel && exitY < size.height / 2f) {
-                                // 从空格上半部滑出：进取消候选，不停麦。过顶边一个键高武装，
-                                // 抬手取消；没过线抬手正常结束；滑回空格解除。只震动不朗读。
+                            if (recording && swipeCancel &&
+                                (exitY < size.height * 0.85f || moveDy < 0f)) {
+                                // 上滑取消放宽（最小修复，真机无强震实锤）：旧版要求从空格
+                                // 上半部滑出且滑过整整一个空格键高才武装，起步偏下/快甩
+                                // 直接漏进正常结束。现只要向上滑出空格就进取消候选，武装线
+                                // 降到顶边上方 0.35 倍键高（滑进紧挨的字母行即武装强震），
+                                // 滑回顶边以下解除、抬手正常结束照旧。只震动不朗读。
                                 cancelCandidate = true
                                 recording = false
                                 val top = spaceOrigin[1]
+                                FileLogger.diagnostic("VoiceCancel",
+                                    "event=begin exitY=${exitY.toInt()} height=${size.height} " +
+                                        "moveDy=${moveDy.toInt()} top=${top.toInt()} " +
+                                        "thresholdY=${(top - size.height * 0.35f).toInt()}")
                                 SrLift.beginVoiceCancel(
-                                    thresholdY = top - size.height,
+                                    thresholdY = top - size.height * 0.35f,
                                     spaceTopY = top,
-                                    onArm = { armed ->
-                                        if (armed) view.performHapticFeedback(
-                                            android.view.HapticFeedbackConstants.LONG_PRESS)
-                                        else view.performHapticFeedback(
-                                            android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                                    },
+                                    // 武装强震走自家 srVibrate（线性马达、尊重按键效果设置），
+                                    // 不再用 performHapticFeedback——系统触摸震动关着时它不震，
+                                    // 用户摸不到武装信号（最小修复）。
+                                    onArm = { armed -> srVibrate(view, light = !armed) },
                                     onCancel = { cancelCandidate = false; cancel.value() },
                                     onEnd = {
                                         cancelCandidate = false
@@ -1226,6 +1249,9 @@ fun Modifier.screenReaderSpace(
                                     },
                                 )
                             } else if (recording) {
+                                FileLogger.diagnostic("VoiceCancel",
+                                    "event=exit-no-cancel exitY=${exitY.toInt()} height=${size.height} " +
+                                        "moveDy=${moveDy.toInt()} swipeCancel=$swipeCancel")
                                 recording = false
                                 // 抬手/滑出空格任意位置立即结束：不能走 SrLift 延迟，
                                 // 手指滑到别的键时新键 Enter 会把待执行的结束取消，
@@ -1264,6 +1290,9 @@ fun Modifier.screenReaderLiftOnly(
     if (!LocalScreenReaderTyping.current) return this
     val view = LocalView.current
     val currentAction = androidx.compose.runtime.rememberUpdatedState(action)
+    // pointerInput(Unit) 不随参数重启，槽位复用（同一格先普通键后展开按钮）时
+    // 必须读最新值，否则右边缘放行失效、从左摸到展开抬手被吞（最小修复）。
+    val currentAllowRightEdge = androidx.compose.runtime.rememberUpdatedState(allowRightEdgeCommit)
     val origin = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
     val hoverId = androidx.compose.runtime.remember { SrHoverIds.next() }
     return this.onGloballyPositioned {
@@ -1282,6 +1311,9 @@ fun Modifier.screenReaderLiftOnly(
                             SrLift.entered()
                             event.changes.firstOrNull()?.let {
                                 SrLift.voiceCancelFingerY(origin[1] + it.position.y)
+                                if (currentAllowRightEdge.value) FileLogger.diagnostic("CandidateExpand",
+                                    "event=enter x=${it.position.x.toInt()} y=${it.position.y.toInt()} " +
+                                        "w=${size.width} h=${size.height}")
                             }
                             srVibrate(view, light = true)
                             playSrSound(view.context, SrSound.VIEW_ENTERED)
@@ -1308,7 +1340,11 @@ fun Modifier.screenReaderLiftOnly(
                             else exitedAt - lastMoveAt
                         val exitInside = pos != null && srImmediateExitCommits(
                             pos.x, pos.y, size.width, size.height, sinceMove, moveDx, moveDy,
-                            allowRightEdgeCommit = allowRightEdgeCommit)
+                            allowRightEdgeCommit = currentAllowRightEdge.value)
+                        if (currentAllowRightEdge.value) FileLogger.diagnostic("CandidateExpand",
+                            "event=exit x=${pos?.x?.toInt()} y=${pos?.y?.toInt()} " +
+                                "w=${size.width} h=${size.height} inside=$exitInside " +
+                                "sinceMove=$sinceMove moveDx=${moveDx.toInt()} moveDy=${moveDy.toInt()}")
                         if (SrLift.voiceCancelActive) {
                             SrHover.exited(hoverId)
                             SrLift.exited { }

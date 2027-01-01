@@ -45,6 +45,9 @@ internal fun KeyboardToolbarButton(
     allowRightEdgeCommit: Boolean = false,
     /** 展开按钮传 150：悬停抬手与无障碍 clickable 双路同一次手势只触发一次；0 不去重。 */
     commitDedupeMs: Long = 0L,
+    /** 左侧并入的热区宽（最小修复）：候选与展开之间原 8dp 无语义死区改算展开的，
+     *  图标位置不变（内容靠右排原格宽），手指越过候选右边缘立刻进展开、零死区。 */
+    leadingHotZone: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     // 双路共用一个去重闸（审核测试版展开误触）：screenReaderLiftOnly 抬手与 clickable
@@ -69,24 +72,31 @@ internal fun KeyboardToolbarButton(
     if (slotWidth != null) {
         val pill = if (continuousPill) edgePillSize(slotWidth) else toolbarPillSize(slotWidth, LocalScreenReaderTyping.current)
         val shape = cornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: CircleShape
-        Box(modifier.width(slotWidth).height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp)
+        Box(modifier.width(slotWidth + leadingHotZone)
+            .height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp)
             .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
             .clickable(source, indication = null, onClick = guardedClick),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(pill).clip(shape).then(disc)
-                .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, cornerRadius ?: (pill.height / 2),
-                    com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier),
-                contentAlignment = Alignment.Center) { content() }
+            contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(slotWidth).height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(pill).clip(shape).then(disc)
+                    .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, cornerRadius ?: (pill.height / 2),
+                        com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier),
+                    contentAlignment = Alignment.Center) { content() }
+            }
         }
         return
     }
-    Box(modifier.size(if (LocalScreenReaderTyping.current) 52.dp else 40.dp).clip(CircleShape)
+    val side = if (LocalScreenReaderTyping.current) 52.dp else 40.dp
+    Box(modifier.width(side + leadingHotZone).height(side).clip(CircleShape)
         .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
         .clickable(source, indication = null, onClick = guardedClick),
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.size(if (LocalScreenReaderTyping.current) 44.dp else 32.dp).clip(CircleShape).then(disc)
-            .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,
-                com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier), contentAlignment = Alignment.Center) { content() }
+        contentAlignment = Alignment.CenterEnd) {
+        Box(Modifier.width(side).height(side), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (LocalScreenReaderTyping.current) 44.dp else 32.dp).clip(CircleShape).then(disc)
+                .then(if (pressed) Modifier.visualMaterial(VisualStyles.current, 16.dp,
+                    com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED) else Modifier), contentAlignment = Alignment.Center) { content() }
+        }
     }
 }
 
