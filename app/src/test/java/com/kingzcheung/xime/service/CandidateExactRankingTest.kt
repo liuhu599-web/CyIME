@@ -172,7 +172,7 @@ class CandidateExactRankingTest {
         assertEquals(listOf("是", "海", "好"),
             texts(CandidateExactRanking.apply(contact, "hai", emptyList(), lookup)))
         // 常选强制第一的引擎候选靠保护名单留位。
-        val engine = listOf(RimeCandidate("好", ""), RimeCandidate("还", ""), RimeCandidate("是", ""))
+        val engine = listOf(RimeCandidate("是", ""), RimeCandidate("好", ""), RimeCandidate("还", ""))
         assertEquals(listOf("好", "还", "是"),
             texts(CandidateExactRanking.apply(null, "hai", engine, lookup, setOf("好"))))
         // 读音表查不到、注释也不是拼音：未知保留原位。
