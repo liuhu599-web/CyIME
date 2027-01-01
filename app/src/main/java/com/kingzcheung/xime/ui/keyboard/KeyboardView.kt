@@ -1302,7 +1302,11 @@ fun KeyboardView(
         var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
-                .collect { fullscreenIndex = 0 }
+                .collect {
+                    if (fullscreenIndex != 0) FileLogger.diagnostic("FullscreenSelect",
+                        "event=index-reset src=engine-input from=$fullscreenIndex")
+                    fullscreenIndex = 0
+                }
         }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
@@ -1966,11 +1970,19 @@ fun KeyboardView(
                 // 用普通 holder 不用 snapshot 状态：写它不触发重组，免得每个候选组合两遍
                 // （CandidatesComposeOnceTest 词首计数）。
                 val fsLastResetKey = remember { arrayOf<String?>(null) }
-                val fsIndex = (if (fsLastResetKey[0] != fsResetKey) 0 else fullscreenIndex)
-                    .coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                // 索引状态必须无条件读：旧写法只在归零判定不成立时才读，新联想列表
+                // 首帧（holder 还是旧键）没读到状态，滑动把索引写成 1 也不触发重组，
+                // onMove 闭包一直拿第 1 个算下一步，永远只滑到第 2 个（真机实锤）。
+                // 无条件读后写索引必重组，标题/副标题/onMove 一起刷新到新索引。
+                val fsCurrentIndex = fullscreenIndex
+                val fsResetPending = fsLastResetKey[0] != fsResetKey
+                val fsIndex = fullscreenEffectiveIndex(fsCurrentIndex, fsList.size, fsResetPending)
                 SideEffect {
                     if (fsLastResetKey[0] != fsResetKey) {
                         fsLastResetKey[0] = fsResetKey
+                        if (fullscreenIndex != 0) FileLogger.diagnostic("FullscreenSelect",
+                            "event=index-reset src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                "size=${fsList.size} from=$fullscreenIndex")
                         fullscreenIndex = 0
                     }
                 }
@@ -1990,24 +2002,38 @@ fun KeyboardView(
                     },
                     onMove = { delta ->
                         if (fsList.isNotEmpty()) {
-                            val next = (fsIndex + delta).coerceIn(0, fsList.size - 1)
+                            // 从实时索引出发，不靠闭包捕获的 fsIndex：重组万一滞后，
+                            // 连滑也不会反复从同一个旧索引算下一步。
+                            val from = fullscreenEffectiveIndex(fullscreenIndex, fsList.size,
+                                fsLastResetKey[0] != fsResetKey)
+                            val next = fullscreenNextIndex(fullscreenIndex, delta, fsList.size,
+                                fsLastResetKey[0] != fsResetKey)
                             fullscreenIndex = next
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=index-move src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                    "size=${fsList.size} from=$from next=$next delta=$delta")
                             val text = fsList[next]
                             val explain = CharExplain.explain(quickContext, text,
                                 reading = fsEntries[next].third, input = cs.inputText)
                             quickView.announceForAccessibility(
-                                if (next == fsIndex && delta != 0)
+                                if (next == from && delta != 0)
                                     (if (delta > 0) "已经是最后一个，" else "已经是第一个，") + explain
                                 else explain)
                         }
                     },
                     onCommit = {
-                        if (fsText.isNotEmpty()) {
+                        // 上屏同样认实时索引，防闭包旧索引把滑到的字上错成首选。
+                        val commitIndex = fullscreenEffectiveIndex(fullscreenIndex, fsList.size,
+                            fsLastResetKey[0] != fsResetKey)
+                        if (fsList.getOrNull(commitIndex)?.isNotEmpty() == true) {
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=index-commit src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                    "size=${fsList.size} index=$commitIndex")
                             when {
                                 fsUseExpanded -> callbacks.onGlobalCandidateSelect
-                                    ?.invoke(fsEntries[fsIndex].first)
-                                fsFromCandidates -> callbacks.onCandidateSelect(fsIndex)
-                                else -> callbacks.onAssociationSelect?.invoke(fsIndex)
+                                    ?.invoke(fsEntries[commitIndex].first)
+                                fsFromCandidates -> callbacks.onCandidateSelect(commitIndex)
+                                else -> callbacks.onAssociationSelect?.invoke(commitIndex)
                             }
                             fullscreenIndex = 0
                             // 不要在这里同步清展开列表：选词是异步入队的，清掉 expandedCandidates

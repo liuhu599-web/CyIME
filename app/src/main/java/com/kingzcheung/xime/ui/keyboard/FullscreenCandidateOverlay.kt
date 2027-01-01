@@ -163,6 +163,21 @@ internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommit
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
 
 /**
+ * 全屏当前选中索引（纯逻辑单测）：新音节/新联想列表刚到、归零还没落状态时
+ * （resetPending）按第 1 个算；否则用状态里的索引，夹到列表范围内。
+ * 调用方必须无条件读索引状态再传进来：旧写法只在归零判定不成立时才读状态，
+ * 新联想列表首帧没读到状态，滑动写索引不触发重组，onMove 闭包一直拿着
+ * 第 1 个算下一步，滑来滑去永远只到第 2 个（2027-01-01 真机实锤）。
+ */
+internal fun fullscreenEffectiveIndex(currentIndex: Int, size: Int, resetPending: Boolean): Int =
+    (if (resetPending) 0 else currentIndex).coerceIn(0, (size - 1).coerceAtLeast(0))
+
+/** 全屏滑动下一步索引：从实时索引出发（不靠闭包捕获的旧索引），到头停住不绕回。 */
+internal fun fullscreenNextIndex(currentIndex: Int, delta: Int, size: Int, resetPending: Boolean): Int =
+    (fullscreenEffectiveIndex(currentIndex, size, resetPending) + delta)
+        .coerceIn(0, (size - 1).coerceAtLeast(0))
+
+/**
  * 全屏选字测试版：键盘上方盖一层手势窗口。单指快速左右滑选字、按住拖动移光标、
  * 上滑所选字上屏、双击上屏（无候选双击跳光标开头/结尾）、下滑回半屏；
  * 双指轻点念统计，快速右滑收键盘、快速左滑删一字，上滑开/关工具栏，

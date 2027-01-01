@@ -171,6 +171,22 @@ class FullscreenSessionTest {
         assertEquals(listOf(-1), t.move(270f))             // 再左移重新删一步
     }
 
+    @Test fun associationSlideAdvancesPastSecondFromLiveIndex() {
+        // 新联想列表共 10 个：归零未落状态时按第 1 个算，落状态后连滑从实时索引
+        // 一步步往后走（1→2→3…），不再反复从第 1 个算、永远只到第 2 个。
+        assertEquals(0, fullscreenEffectiveIndex(currentIndex = 5, size = 10, resetPending = true))
+        var index = fullscreenNextIndex(currentIndex = 0, delta = 1, size = 10, resetPending = true)
+        assertEquals(1, index)
+        index = fullscreenNextIndex(currentIndex = index, delta = 1, size = 10, resetPending = false)
+        assertEquals(2, index)
+        index = fullscreenNextIndex(currentIndex = index, delta = 1, size = 10, resetPending = false)
+        assertEquals(3, index)
+        // 到头停住不绕回；左滑回上一个；空列表不越界。
+        assertEquals(9, fullscreenNextIndex(currentIndex = 9, delta = 1, size = 10, resetPending = false))
+        assertEquals(0, fullscreenNextIndex(currentIndex = 0, delta = -1, size = 10, resetPending = false))
+        assertEquals(0, fullscreenNextIndex(currentIndex = 3, delta = 1, size = 0, resetPending = false))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))
