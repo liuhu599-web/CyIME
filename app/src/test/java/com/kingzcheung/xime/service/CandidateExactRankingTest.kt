@@ -177,7 +177,7 @@ class CandidateExactRankingTest {
             texts(CandidateExactRanking.apply(null, "hai", engine, lookup, setOf("好"))))
         // 读音表查不到、注释也不是拼音：未知保留原位。
         val unknown = listOf(
-            RimeCandidate("短语", "phrase"), RimeCandidate("还", ""), RimeCandidate("是", ""),
+            RimeCandidate("是", ""), RimeCandidate("短语", "phrase"), RimeCandidate("还", ""),
         )
         assertEquals(listOf("短语", "还", "是"),
             texts(CandidateExactRanking.apply(null, "hai", unknown, lookup)))
