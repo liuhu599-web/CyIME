@@ -1253,6 +1253,37 @@ internal fun documentBoundaryAnnouncement(
     else -> "开头，${spokenCharName(edgeChar)}"
 }
 
+internal fun lastCodePointOf(text: String): String =
+    if (text.isEmpty()) "" else text.substring(
+        text.length - Character.charCount(Character.codePointBefore(text, text.length)))
+
+/**
+ * 全屏单指拖光标解释播报文案（纯逻辑单测）：解释光标左边的字；
+ * 拖到开头念「开头」加第一个字解释，拖到结尾念最后一个字解释加「结尾」，
+ * 无候选、只有编辑框文字时同样念开头/结尾（用户定）。
+ * 读不到两侧文字念读不到；空文本按拖动方向念开头/结尾；
+ * 密码框只念开头/结尾、中间位置返回 null 不念内容。
+ * [before]/[after] 是光标两侧各一小段（调用方探 2 字），null 表示读不到。
+ */
+internal fun fullscreenCursorExplainAnnouncement(
+    before: String?,
+    after: String?,
+    direction: Int,
+    secret: Boolean,
+    explain: (String) -> String,
+): String? = when {
+    before == null || after == null -> "读不到编辑框内容"
+    before.isEmpty() && after.isEmpty() -> if (direction < 0) "开头" else "结尾"
+    secret -> when {
+        before.isEmpty() -> "开头"
+        after.isEmpty() -> "结尾"
+        else -> null
+    }
+    before.isEmpty() -> "开头，${explain(firstCodePointOf(after))}"
+    after.isEmpty() -> "${explain(lastCodePointOf(before))}，结尾"
+    else -> explain(lastCodePointOf(before))
+}
+
 /** 编辑面板上下键一步实际走了哪条路，只进诊断日志的 route 字段。 */
 internal enum class VerticalRoute(val logName: String) {
     /** 外部框同步逻辑行 setSelection。 */

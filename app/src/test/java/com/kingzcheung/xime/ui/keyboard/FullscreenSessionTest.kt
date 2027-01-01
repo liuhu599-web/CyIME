@@ -187,6 +187,26 @@ class FullscreenSessionTest {
         assertEquals(0, fullscreenNextIndex(currentIndex = 3, delta = 1, size = 0, resetPending = false))
     }
 
+    @Test fun noCandidateHorizontalSlideDragsCursorInsteadOfEmptySelect() {
+        // 有候选横移锁定选字（快滑选字照旧，左右都选）。
+        assertEquals(SingleHorizontalAction.SELECT_CANDIDATE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.SELECT_CANDIDATE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        // 无候选（只有编辑框文字）同样横移直接进移光标，不等按住 300ms、不空选字。
+        assertEquals(SingleHorizontalAction.DRAG_CURSOR,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.DRAG_CURSOR,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        // 横移没明显为主（斜上滑/小移）不锁定，继续等上滑/下滑/按住判定，有无候选同口径。
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 25f, dyPx = -10f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 40f, dyPx = 30f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = 10f, dyPx = 5f, stepPx = 40f))
+    }
+
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {
         // 滑动选字后 400ms 内 click 不上屏；过窗后双击 click 正常上屏；重复到达去重。
         assertFalse(fullscreenClickAllowed(nowMs = 10_200, lastSlideAtMs = 10_000, lastCommitAtMs = 0))
