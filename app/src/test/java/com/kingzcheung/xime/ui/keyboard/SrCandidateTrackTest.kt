@@ -90,16 +90,45 @@ class SrCandidateTrackTest {
     }
 
     @Test
-    fun `Exit底边下偏12到19px抬手触发 真机日志复现`() {
-        // 真机：栏高139，settle x=782 y=151 与停稳展开后 x=945 y=158 曾被吞
+    fun `Exit底边容差与顶边对称12px 去大容差`() {
+        // 停稳原地抬手下偏 12px 内触发（栏高139、y=151）
         assertEquals("cand:3", exitAt(782f, 151f)?.key)
-        assertEquals("expand", exitAt(945f, 158f, msSinceLastMove = 1500L)?.key)
-        // 容差边界：底边+28 内触发，再往下判滑出
-        assertEquals("expand", exitAt(945f, 139f + 28f)?.key)
-        assertNull(exitAt(945f, 139f + 29f))
+        assertEquals("expand", exitAt(945f, 139f + 12f, msSinceLastMove = 1500L)?.key)
+        // 旧 28px 大容差已去：下偏超过 12px 判滑出（y=158/167 不再触发）
+        assertNull(exitAt(945f, 158f, msSinceLastMove = 1500L))
+        assertNull(exitAt(945f, 139f + 13f))
         assertNull(exitAt(50f, 220f))
-        // 抬手下漂带紧跟向下 Move 也不拦（停稳展开后抬手漂移正是此形）
-        assertEquals("expand", exitAt(945f, 158f, msSinceLastMove = 10L, moveDy = 6f)?.key)
+    }
+
+    @Test
+    fun `底边下滑趋势不上屏 滑进字母区拦截 真机日志复现`() {
+        // 真机日志下滑误上屏原样：y=151~162、sinceMove 7~15ms、moveDy>0
+        assertNull(exitAt(912f, 152f, msSinceLastMove = 15L, moveDy = 16f))
+        assertNull(exitAt(970f, 153f, msSinceLastMove = 7L, moveDy = 2f))
+        assertNull(exitAt(312f, 152f, msSinceLastMove = 8L, moveDy = 2f))
+        assertNull(exitAt(495f, 162f, msSinceLastMove = 15L, moveDy = 7f))
+        assertNull(exitAt(504f, 151f, msSinceLastMove = 7L, moveDy = 2f))
+        // 落点还在轨内下部（下部15%，139-21=118 起）紧跟向下 Move 同样拦截
+        assertNull(exitAt(366f, 130f, msSinceLastMove = 10L, moveDy = 8f))
+        assertNull(exitAt(366f, 139f, msSinceLastMove = 80L, moveDy = 1f))
+        // 底边容差不放行下滑：擦出底边 12px 内且向下趋势仍拦截
+        assertNull(exitAt(945f, 145f, msSinceLastMove = 10L, moveDy = 6f))
+        assertTrue(srTrackSlidingDownOut(152f, 0f, 139f, msSinceLastMove = 10L, moveDy = 8f))
+    }
+
+    @Test
+    fun `底边停稳原地抬手上屏 不误杀`() {
+        // 停稳在候选字底边、无紧跟向下 Move：y=139 照常触发
+        assertEquals("cand:2", exitAt(366f, 139f)?.key)
+        assertEquals("cand:2", exitAt(366f, 139f, msSinceLastMove = 1500L, moveDy = 8f)?.key)
+        assertEquals("cand:2", exitAt(366f, 139f, msSinceLastMove = 81L, moveDy = 8f)?.key)
+        // 中上部带一点下漂不拦截（落点不在下部15%）
+        assertEquals("cand:1", exitAt(160f, 70f, msSinceLastMove = 10L, moveDy = 5f)?.key)
+        assertEquals("cand:2", exitAt(366f, 110f, msSinceLastMove = 10L, moveDy = 8f)?.key)
+        // 向上/无方向贴底边不拦截
+        assertEquals("cand:2", exitAt(366f, 139f, msSinceLastMove = 10L, moveDy = -5f)?.key)
+        assertEquals("cand:2", exitAt(366f, 139f, msSinceLastMove = 10L, moveDy = 0f)?.key)
+        assertFalse(srTrackSlidingDownOut(139f, 0f, 139f, msSinceLastMove = 1500L, moveDy = 8f))
     }
 
     @Test

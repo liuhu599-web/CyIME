@@ -31,15 +31,18 @@ import com.kingzcheung.xime.util.FileLogger
  *   点击共用同一去重闸（150ms、按格），防双触发/双上屏。
  * - 展开格放行右边缘抬手（滑到最右、擦出右界一点抬手必展开）；上下滑出
  *   轨道不触发。识别链路与其它触摸区（字母/全屏/工具栏/编辑）不动。
- * - 上下容差只给 Exit 结算（真机日志：栏高 139px、停稳展开后抬手
- *   y=151/158 下偏 12~19px 被零容差吞掉）：抬手落点在顶边上 12px 到
- *   底边下 28px 内仍算当前格；Enter/Move 仍严卡边界，滑进下面键盘
- *   不靠容差误触发。但手不抬往上滑进编辑框时 Exit 坐标卡顶边 y=0，
- *   顶边容差不能放行：Exit 紧跟向上 Move 且落点在轨道上部时判正在
- *   往上滑出、不上屏（编辑框不在输入法窗口、不会有新键接管当前键，
- *   旧版 srImmediateExitCommits 的方向判断单轨此前漏了）；停稳在顶边
- *   原地抬手（无紧跟向上 Move）照常立即上屏。趋势窗只是方向判定、
- *   不等待、不延迟，零停稳红线不变。
+ * - 上下容差只给 Exit 结算且上下对称各 12px：抬手落点擦出顶/底边
+ *   12px 内仍算当前格；Enter/Move 仍严卡边界。底边曾放宽到 28px 救
+ *   停稳下偏抬手，真机日志证伪：手不抬往下滑进字母区必经底边下
+ *   y=151~162（栏高 139px），28px 容差把下滑全算成轨内误上屏，
+ *   且 Exit 先于字母键 Enter、当前键还没被接管。去大容差并与顶边
+ *   对称加趋势拦截：手不抬往上滑进编辑框 Exit 坐标卡顶边 y=0、
+ *   往下滑进字母区 Exit 落底边附近，Exit 紧跟朝外 Move 且落点在
+ *   轨道上/下部时判正在往外滑出、不上屏（编辑框不在输入法窗口
+ *   不会有新键接管，字母键接管又晚于轨道 Exit，旧版
+ *   srImmediateExitCommits 的方向判断单轨此前只补了上滑一半）；
+ *   停稳原地抬手（无紧跟朝外 Move）照常立即上屏。趋势窗只是方向
+ *   判定、不等待、不延迟，零停稳红线不变。
  */
 
 /** 单轨一格的实际排版范围（根坐标像素）。[order] 候选为栏内序号，展开为 [EXPAND_ORDER]。 */
@@ -135,24 +138,26 @@ internal const val SR_TRACK_EDGE_TOLERANCE_PX = 16f
  *  正在往上滑出时由 [srTrackSlidingUpOut] 先拦截，容差不放行滑进编辑框。 */
 internal const val SR_TRACK_EXIT_TOP_TOLERANCE_PX = 12f
 
-/** Exit 底边抬手容差（像素）：真机栏高 139px、停稳抬手下偏 12~19px
- *  （y=151/158）被吞，28px 覆盖该漂移；再往下判滑出不触发。 */
-internal const val SR_TRACK_EXIT_BOTTOM_TOLERANCE_PX = 28f
+/** Exit 底边抬手容差（像素）：与顶边对称 12px。曾放宽到 28px，真机
+ *  日志下滑进字母区 Exit 全落在底边下 12~23px（y=151~162、栏高
+ *  139px）被误上屏，去大容差；下滑趋势另由 [srTrackSlidingDownOut]
+ *  拦截，容差只救停稳原地抬手的轻微下偏。 */
+internal const val SR_TRACK_EXIT_BOTTOM_TOLERANCE_PX = 12f
 
-/** 上滑趋势窗（毫秒）：Exit 紧跟向上 Move 在此窗内才算正在往上滑；
+/** 上/下滑趋势窗（毫秒）：Exit 紧跟朝外 Move 在此窗内才算正在往外滑；
  *  停稳后抬手（距上次 Move 超过此窗）不受影响。只判方向、不等待。 */
-internal const val SR_TRACK_SLIDE_UP_WINDOW_MS = 80L
+internal const val SR_TRACK_SLIDE_OUT_WINDOW_MS = 80L
 
-/** 上滑拦截落点上限（轨道高占比）：落点在上部 15%（栏高 139px 约 21px，
- *  覆盖 Exit 卡顶边 y=0 与贴顶边）且紧跟向上 Move 才拦截；中下部
- *  左右滑带一点上漂、停住抬手照常上屏，不误杀。 */
-internal const val SR_TRACK_SLIDE_UP_TOP_FRACTION = 0.15f
+/** 上/下滑拦截落点范围（轨道高占比）：落点在上部/下部 15%（栏高
+ *  139px 约 21px，覆盖 Exit 卡顶边 y=0、贴顶边与底边附近）且紧跟
+ *  朝外 Move 才拦截；中部左右滑带一点上下漂、停住抬手照常上屏。 */
+internal const val SR_TRACK_SLIDE_OUT_EDGE_FRACTION = 0.15f
 
 /**
  * 是否正在往上滑出候选区（纯函数）：手没抬往上滑进编辑框时 Exit 坐标
- * 卡在顶边（y=0），光看落点在轨内会误上屏；Exit 前 [SR_TRACK_SLIDE_UP_WINDOW_MS]
- * 内有向上 Move（[moveDy] < 0）且落点在轨道上部，判滑出不上屏。
- * 无紧跟向上 Move（停稳原地抬手、左右直线滑）不拦截。
+ * 卡在顶边（y=0），光看落点在轨内会误上屏；Exit 前
+ * [SR_TRACK_SLIDE_OUT_WINDOW_MS] 内有向上 Move（[moveDy] < 0）且落点
+ * 在轨道上部，判滑出不上屏。无紧跟向上 Move 不拦截。
  */
 internal fun srTrackSlidingUpOut(
     yPx: Float,
@@ -161,17 +166,40 @@ internal fun srTrackSlidingUpOut(
     msSinceLastMove: Long,
     moveDy: Float,
 ): Boolean {
-    if (msSinceLastMove !in 0..SR_TRACK_SLIDE_UP_WINDOW_MS) return false
+    if (msSinceLastMove !in 0..SR_TRACK_SLIDE_OUT_WINDOW_MS) return false
     if (moveDy >= 0f) return false
     val height = trackBottomPx - trackTopPx
     if (height <= 0f) return false
-    return yPx <= trackTopPx + height * SR_TRACK_SLIDE_UP_TOP_FRACTION
+    return yPx <= trackTopPx + height * SR_TRACK_SLIDE_OUT_EDGE_FRACTION
 }
 
 /**
- * Exit 结算落点格（纯函数）：先拦往上滑进编辑框（[srTrackSlidingUpOut]，
- * 顶边容差不放行），其余按顶 12px/底 28px 抬手容差判定当前格；
- * 超出容差（明显上下滑出）不触发。立即判定、无延迟，零停稳不变。
+ * 是否正在往下滑出候选区（纯函数，与上滑对称）：手没抬往下滑进字母区
+ * 时轨道 Exit 先于字母键 Enter，当前键还没被接管，光看落点贴底边会
+ * 误上屏（真机日志下滑 Exit y=151~162、sinceMove 7~15ms、moveDy>0
+ * 全误上屏）；Exit 前 [SR_TRACK_SLIDE_OUT_WINDOW_MS] 内有向下 Move
+ * （[moveDy] > 0）且落点在轨道下部或已越底边，判滑出不上屏。
+ * 无紧跟向下 Move（停稳原地抬手、左右直线滑）不拦截。
+ */
+internal fun srTrackSlidingDownOut(
+    yPx: Float,
+    trackTopPx: Float,
+    trackBottomPx: Float,
+    msSinceLastMove: Long,
+    moveDy: Float,
+): Boolean {
+    if (msSinceLastMove !in 0..SR_TRACK_SLIDE_OUT_WINDOW_MS) return false
+    if (moveDy <= 0f) return false
+    val height = trackBottomPx - trackTopPx
+    if (height <= 0f) return false
+    return yPx >= trackBottomPx - height * SR_TRACK_SLIDE_OUT_EDGE_FRACTION
+}
+
+/**
+ * Exit 结算落点格（纯函数）：先拦往上滑进编辑框与往下滑进字母区
+ * （[srTrackSlidingUpOut]/[srTrackSlidingDownOut]，上下容差不放行），
+ * 其余按顶/底各 12px 抬手容差判定当前格；超出容差（明显上下滑出）
+ * 不触发。立即判定、无延迟，零停稳不变。
  */
 internal fun srTrackExitCellAt(
     partition: List<SrTrackPartitionCell>,
@@ -183,6 +211,7 @@ internal fun srTrackExitCellAt(
     moveDy: Float = 0f,
 ): SrTrackPartitionCell? {
     if (srTrackSlidingUpOut(yPx, trackTopPx, trackBottomPx, msSinceLastMove, moveDy)) return null
+    if (srTrackSlidingDownOut(yPx, trackTopPx, trackBottomPx, msSinceLastMove, moveDy)) return null
     return srTrackCellAt(
         partition, xPx, yPx, trackTopPx, trackBottomPx,
         topTolerancePx = SR_TRACK_EXIT_TOP_TOLERANCE_PX,
@@ -255,9 +284,9 @@ internal const val SR_TRACK_EXPAND_KEY = "expand"
  * Enter/Move 按 x 分区换格：换格立即轻震+摸键音，朗读靠语义焦点；
  * 落点在该格语义框外（展开上下 2dp、空白区跨格等）时补念同一标签，
  * 同格不重念。Enter/Move 严卡上下边界；Move 只记方向/时刻给 Exit
- * 判上滑趋势（不重置任何计时）。Exit 按落点格结算：仍是全键盘当前键
- * 且落点在轨道内（含左右边缘与顶 12px/底 28px 抬手容差）才触发，
- * 往上滑进编辑框（紧跟向上 Move、落点贴顶边）、明显滑出上下、
+ * 判上下滑趋势（不重置任何计时）。Exit 按落点格结算：仍是全键盘当前键
+ * 且落点在轨道内（含左右边缘与顶/底各 12px 抬手容差）才触发，
+ * 往上滑进编辑框/往下滑进字母区（紧跟朝外 Move、落点贴上下边）、明显滑出上下、
  * 跨区到别的键都不触发。
  * 语音上滑取消候选态中只报手指 y、推进抬手判定，不触发任何格（不动语音取消）。
  * 诊断日志只记格序号与坐标数字，不记候选文字。
@@ -274,8 +303,8 @@ internal fun Modifier.srCandidateTrack(controller: SrCandidateTrackController): 
         .pointerInput(controller) {
             awaitPointerEventScope {
                 var currentKey: String? = null
-                // 上滑趋势跟踪（同旧版 srImmediateExitCommits 路径）：只记
-                // 上次 Move 时刻/位置与位移方向，Exit 判是否正往上滑出。
+                // 上下滑趋势跟踪（同旧版 srImmediateExitCommits 路径）：只记
+                // 上次 Move 时刻/位置与位移方向，Exit 判是否正往外滑出。
                 var lastMoveAt = 0L
                 var lastMovePos: androidx.compose.ui.geometry.Offset? = null
                 var moveDx = 0f
@@ -320,7 +349,7 @@ internal fun Modifier.srCandidateTrack(controller: SrCandidateTrackController): 
                         PointerEventType.Move -> {
                             SrLift.voiceCancelFingerY(rootY)
                             // 零停稳：移动不重置任何计时，只记方向给 Exit
-                            // 上滑拦截（往上滑向编辑框 vs 停稳/左右滑抬手）。
+                            // 上下滑拦截（往上滑向编辑框/往下滑向字母区 vs 停稳/左右滑抬手）。
                             lastMovePos?.let { prev ->
                                 moveDx = change.position.x - prev.x
                                 moveDy = change.position.y - prev.y
@@ -336,6 +365,8 @@ internal fun Modifier.srCandidateTrack(controller: SrCandidateTrackController): 
                                 else change.uptimeMillis - lastMoveAt
                             val slidingUp = srTrackSlidingUpOut(
                                 rootY, origin[1], origin[1] + size.height, sinceMove, moveDy)
+                            val slidingDown = srTrackSlidingDownOut(
+                                rootY, origin[1], origin[1] + size.height, sinceMove, moveDy)
                             val partition = controller.partition(origin[0], origin[0] + size.width)
                             val cell = srTrackExitCellAt(
                                 partition, rootX, rootY, origin[1], origin[1] + size.height,
@@ -347,7 +378,7 @@ internal fun Modifier.srCandidateTrack(controller: SrCandidateTrackController): 
                                     "event=settle voiceCancel=1 x=${rootX.toInt()} y=${rootY.toInt()}")
                             } else {
                                 // 跨区滑到别的键时当前键已换人，迟到 Exit 不触发；
-                                // 上滑进编辑框/明显上下滑出时落点格为空，不触发；
+                                // 上滑进编辑框/下滑进字母区/明显上下滑出时落点格为空，不触发；
                                 // 只认最后抬手格。日志只记序号坐标与趋势数字。
                                 val stillCurrent = SrHover.exited(hoverId)
                                 val committed = stillCurrent && cell != null &&
@@ -357,7 +388,8 @@ internal fun Modifier.srCandidateTrack(controller: SrCandidateTrackController): 
                                         "x=${rootX.toInt()} y=${rootY.toInt()} committed=$committed " +
                                         "sinceMove=${if (sinceMove == Long.MAX_VALUE) -1 else sinceMove} " +
                                         "moveDx=${moveDx.toInt()} moveDy=${moveDy.toInt()} " +
-                                        "slidingUp=${if (slidingUp) 1 else 0}")
+                                        "slidingUp=${if (slidingUp) 1 else 0} " +
+                                        "slidingDown=${if (slidingDown) 1 else 0}")
                                 if (committed && cell != null) {
                                     srVibrate(view, light = false)
                                     playSrSound(view.context, SrSound.KEY_PRESSED)
