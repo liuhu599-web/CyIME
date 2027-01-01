@@ -242,7 +242,6 @@ internal fun InstalledPluginsList(
                 }
             } else {
                 val activeAsrPluginId = SettingsPreferences.getSttOnlinePluginId(context)
-                val activeClipboardSyncPluginId = SettingsPreferences.getClipboardSyncPluginId(context)
                 items(uiState.extensions, key = { it.id }) { extension ->
                     ExtensionItem(
                         extension = extension,
@@ -253,8 +252,6 @@ internal fun InstalledPluginsList(
                         isActive = when (extension.category) {
                             PluginCategory.ASR ->
                                 extension.id == activeAsrPluginId
-                            PluginCategory.CLIPBOARD_SYNC ->
-                                extension.id == activeClipboardSyncPluginId
                             else -> false
                         },
                         onActivate = when (extension.category) {

@@ -685,7 +685,7 @@ object SchemaManifestManager {
     internal fun isImportableUserConfig(relPath: String): Boolean =
         (relPath.endsWith(".custom.yaml") && relPath != "default.custom.yaml") || relPath.startsWith("themes/")
 
-    internal val bundledAssetRoots = listOf("rime", "rime_chinese", "rime_japanese", "rime_letters", "rime_ice")
+    internal val bundledAssetRoots = listOf("rime", "rime_chinese", "rime_letters", "rime_ice")
 
     internal fun matchesBundledAsset(context: Context, path: String, file: File): Boolean {
         val currentHash = fileSha256(file) ?: return false

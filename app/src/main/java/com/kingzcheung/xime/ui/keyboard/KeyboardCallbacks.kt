@@ -225,7 +225,6 @@ data class KeyboardCallbacks(
     val onToolPanelFocusChange: ((Boolean) -> Unit)? get() = toolPanel.onToolPanelFocusChange
     val onToolPanelTextChange: ((String) -> Unit)? get() = toolPanel.onToolPanelTextChange
     val onShowQuickSendForm: (() -> Unit)? get() = toolPanel.onShowQuickSendForm
-    val onReviewOcrText: ((String) -> Unit)? get() = toolPanel.onReviewOcrText
     val onHideQuickSendForm: (() -> Unit)? get() = toolPanel.onHideQuickSendForm
     val onQuickSendEditItem: ((Long, String, String) -> Unit)? get() = toolPanel.onQuickSendEditItem
     val onQuickSendFormFocusChange: ((Boolean) -> Unit)? get() = toolPanel.onQuickSendFormFocusChange
@@ -478,7 +477,6 @@ data class ToolPanelCallbacks(
     /** 翻译栏（display: live）里的字变了。 */
     val onToolPanelTextChange: ((String) -> Unit)? = null,
     val onShowQuickSendForm: (() -> Unit)? = null,
-    val onReviewOcrText: ((String) -> Unit)? = null,
     val onHideQuickSendForm: (() -> Unit)? = null,
     val onQuickSendEditItem: ((Long, String, String) -> Unit)? = null,
     val onQuickSendFormFocusChange: ((Boolean) -> Unit)? = null,

@@ -26,7 +26,7 @@ import org.junit.Test
 
 class MenuLayoutRegressionTest {
     @get:Rule val rule = createComposeRule()
-    private val firstPage = listOf(com.kingzcheung.xime.keyboard.ToolbarButton.FLOAT, com.kingzcheung.xime.keyboard.ToolbarButton.OCR,
+    private val firstPage = listOf(com.kingzcheung.xime.keyboard.ToolbarButton.FLOAT, com.kingzcheung.xime.keyboard.ToolbarButton.CLIPBOARD,
         com.kingzcheung.xime.keyboard.ToolbarButton.ARRANGE, com.kingzcheung.xime.keyboard.ToolbarButton.SETTINGS)
 
     @Test fun compactPortraitGridDoesNotClipOrOverlapAndSettingsRemainReachable() {

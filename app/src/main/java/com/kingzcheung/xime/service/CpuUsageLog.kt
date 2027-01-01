@@ -196,7 +196,7 @@ internal object CpuUsageLog {
         runCatching { Os.sysconf(OsConstants._SC_CLK_TCK) }.getOrDefault(100L).takeIf { it > 0 } ?: 100L
     }
 
-    private val childNames = listOf(":asr", ":inference", ":ocr")
+    private val childNames = listOf(":asr", ":inference")
 
     private fun pidFile(context: Context, suffix: String) =
         File(context.cacheDir, "cpu-" + suffix.drop(1) + ".pid")

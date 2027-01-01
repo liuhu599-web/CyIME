@@ -122,7 +122,6 @@ data class KeyboardUiState(
     val t9RightCandidateSelectedCount: Long = 0L,
     val t9SelectedCandidatePinyin: String = "",
     val showQuickSendForm: Boolean = false,
-    val ocrDraft: Boolean = false,
     val quickSendFormFocused: Boolean = false,
     val quickSendEditingItemId: Long? = null,
     val quickSendEditingItemText: String = "",
@@ -152,7 +151,6 @@ data class KeyboardUiState(
     val toolPanelUiNodes: List<com.kingzcheung.xime.plugin.core.config.UiNode>? = null,
     /** 翻译栏里正在下载的离线模型进度（0..1），没有在下载时为 null。 */
     val toolPanelDownloadProgress: Float? = null,
-    val clipboardSyncEnabled: Boolean = false,
 ) {
     val inputProfile: com.kingzcheung.xime.settings.InputProfile get() {
         val entry = schemas.firstOrNull { it.schemaId == currentSchemaId }
@@ -790,14 +788,14 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         remembered: com.kingzcheung.xime.keyboard.RememberedPage? = null,
     ) {
         if (restarting && !handwriting) return
-        // The picker or the user may already have opened OCR while the engine was preparing.
+        // The user may already have opened a tool panel while the engine was preparing.
         // Snapshot NOW, not when the background work started, so cancel/other tools also win.
         val visiblePage = _page.value
         // 输入框要数字键盘时照输入框；否则回到这个应用上次停的数字/符号页（KeyboardPageMemory）。
         val restore = remembered.takeUnless { forceNumberPanel }
         if (handwriting) switchMain(MainType.HANDWRITING)
         else resetKeyboard(isAsciiMode, schemaId, forceNumberPanel)
-        // 数字/常用符号面板放在准备好的键盘上；准备时开着的工具页（OCR 等）照旧盖在上面，关掉回到这页。
+        // 数字/常用符号面板放在准备好的键盘上；准备时开着的工具页照旧盖在上面，关掉回到这页。
         if (restore != null && restore != com.kingzcheung.xime.keyboard.RememberedPage.SYMBOL) restoreRememberedPage(restore)
         _page.value = visiblePage.afterEditorPreparation(_page.value)
         // A delayed engine preparation must not reintroduce handwriting beneath an open clipboard.
@@ -838,7 +836,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * 同一个输入框收起再弹出：放回收起时的页（数字页、常用符号页、符号面板）和大写锁定。
-     * - 开着别的工具页（准备时用户点开了 OCR 等）、在语音页：不动页。
+     * - 开着别的工具页（准备时用户点开了工具页）、在语音页：不动页。
      * - 文字键盘已经不是收起时那个（「打开键盘时退出英文」、换了方案）：只放回页，不放大写锁定，
      *   大写锁定只对收起时那个键盘有意义；[capsLock] 为 false 时也不放（调用处知道马上要退出英文）。
      * - 主键盘类型（手写、笔画）不在这里换：收起不会换它们，手写全屏另有 restoreHandwritingFullscreen。

@@ -262,10 +262,8 @@ object ExtensionManager {
     }
 
     fun getEnabledClipboardSyncPlugins(context: Context): List<Pair<String, ClipboardSyncPlugin>> {
-        val native = com.kingzcheung.xime.clipboard.sync.WindowsDevices
-        // 网盘只走跨网络同步（ClipboardRelayChannel：加密、和电脑互通）；内置 WebDAV 的明文剪贴板传输不再列出（11-27）。
-        val builtIn = if (native.paired.value != null) listOf(native.ID to native.transport) else emptyList()
-        return builtIn + getClipboardSyncPlugins().mapNotNull { plugin ->
+        // 内置剪贴板同步（电脑配对/网盘中继）已删；这里只剩插件声明的同步能力清单，宿主不再启动同步引擎。
+        return getClipboardSyncPlugins().mapNotNull { plugin ->
             val pluginId = getPluginId(plugin)
             if (pluginId.isNotEmpty() && SettingsPreferences.isPluginEnabled(context, pluginId)) {
                 Pair(pluginId, plugin)

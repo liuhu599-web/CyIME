@@ -24,22 +24,4 @@ class VerificationCodeReceiveStatusTest {
             verificationCodeReceiveStatus(true, SmsCodeInbox.Status(9, 4), fmt))
     }
 
-    @Test fun sendStatusShowsDeliveryResultOrReason() {
-        val relay = com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.DeliveryStatus(9, false, "不在同一网段")
-        assertTrue(verificationCodeSendStatus(false, true, true, relay, fmt).isEmpty())
-        assertTrue(verificationCodeSendStatus(true, false, true, relay, fmt).isEmpty())
-        assertTrue(verificationCodeSendStatus(true, true, false, relay, fmt).isEmpty())
-        assertEquals(
-            listOf("开启后还没有发送过验证码（仅通过局域网直连发送，不经网盘）。"),
-            verificationCodeSendStatus(true, true, true, com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.DeliveryStatus(), fmt),
-        )
-        assertEquals(
-            listOf("最近发送验证码：T9，已发到其他设备"),
-            verificationCodeSendStatus(true, true, true, com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.DeliveryStatus(9, true), fmt),
-        )
-        assertEquals(
-            listOf("最近发送验证码失败（T9）：不在同一网段"),
-            verificationCodeSendStatus(true, true, true, relay, fmt),
-        )
-    }
 }

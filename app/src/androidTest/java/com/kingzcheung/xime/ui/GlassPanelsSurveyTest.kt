@@ -119,9 +119,9 @@ class GlassPanelsSurveyTest {
             "menu" to { vm.closeOverlay(); vm.showOverlay(OverlayRoute.Menu) },
             "schemes" to { vm.closeOverlay(); vm.showOverlay(OverlayRoute.SchemaList) },
             "number" to { vm.closeOverlay(); vm.enterPanel(PanelType.NUMBER) },
-            "ocr-editor" to { vm.exitPanel(); state.value = state.value.copy(showQuickSendForm = true, ocrDraft = true,
-                quickSendEditingItemText = "识别出的示例文字") },
-            "handwriting" to { state.value = state.value.copy(showQuickSendForm = false, ocrDraft = false, isHandwritingMode = true)
+            "quick-send-editor" to { vm.exitPanel(); state.value = state.value.copy(showQuickSendForm = true,
+                quickSendEditingItemText = "示例文字") },
+            "handwriting" to { state.value = state.value.copy(showQuickSendForm = false, isHandwritingMode = true)
                 vm.switchMain(MainType.HANDWRITING) },
             "handwriting-full" to { state.value = state.value.copy(handwritingExpanded = true) },
         )

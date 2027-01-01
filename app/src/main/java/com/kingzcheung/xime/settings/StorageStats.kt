@@ -31,7 +31,6 @@ object StorageStats {
     const val ID_PLUGINS = "plugins"
     const val ID_SCHEMAS = "schemas"
     const val ID_MARKET_PACKAGES = "market_packages"
-    const val ID_OCR_MODELS = "ocr_models"
     const val ID_SPEAKER = "speaker"
     const val ID_SPEECH_TUNING = "speech_tuning"
     const val ID_PERSONAL_HANDWRITING = "personal_handwriting"
@@ -143,7 +142,6 @@ object StorageStats {
         val counter = SizeCounter()
         // 顺序决定硬链接归属：模型在前，rime/ 里指向同一份模型的链接不再计入方案。
         val modelsSize = counter.count(modelsDir(context)) + counter.count(legacyAsrModelsDir(context))
-        val ocrSize = counter.count(context.noBackupFilesDir)
         val speakerSize = counter.count(speakerDir(context))
         val buildSize = rimeBuildDirs(context).sumOf { counter.count(it) } + counter.count(rimeLogsDir(context))
         val builtinMarketSize = counter.count(File(marketDir(context), BUILTIN_PACKAGE_ID))
@@ -274,13 +272,6 @@ object StorageStats {
                     clearable = true,
                 ),
                 Category(
-                    id = ID_OCR_MODELS,
-                    title = "文字识别模型",
-                    description = "随包解出的本地文字识别引擎资源",
-                    sizeBytes = ocrSize,
-                    clearable = false,
-                ),
-                Category(
                     id = ID_OTHER,
                     title = "其他数据",
                     description = "设置、联想词频和数据库",
@@ -328,7 +319,7 @@ object StorageStats {
             ID_PERSONAL_HANDWRITING -> clearFileTargets(personalHandwritingDirs(context))
             ID_HANDWRITING_SAMPLES -> clearFileTargets(handwritingSampleDirs(context))
             ID_SAVED_CAPTIONS -> savedCaptionsDir(context)?.let(::deleteContents) ?: true
-            ID_TRANSCRIPTIONS -> com.kingzcheung.xime.transcribe.TranscribeStore.clearAll(context)
+            ID_TRANSCRIPTIONS -> deleteContents(transcriptionsDir(context)) // 录音转文字已删，旧记录仍可在这里清
             ID_DEV_EXPORTS -> clearDevExports(context.getExternalFilesDir(null))
             else -> false
         }

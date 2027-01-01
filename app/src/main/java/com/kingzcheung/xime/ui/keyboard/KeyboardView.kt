@@ -1310,12 +1310,6 @@ fun KeyboardView(
         }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
-        // 中文全拼、双拼 26 键：菜单里的「滑行输入」开关的是「中文滑行输入」（其他中文键盘不滑行，不出现）。
-        val chineseGlideMenu = !state.isAsciiMode &&
-            com.kingzcheung.xime.glide.chineseGlideSupported(state.inputProfile, state.currentSchemaId,
-                inputPreferences.externalGlideEncodings)
-        // 九键：菜单里的「滑行输入」开关「九键滑行」（用户 11-09：开了以后键盘上找不到地方关）。
-        val nineGlideMenu = state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9
         val traditionalSwitchApplies = !state.isAsciiMode && !state.isHandwritingMode &&
             state.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.CHINESE &&
             state.inputProfile.scheme in setOf(com.kingzcheung.xime.settings.InputScheme.PINYIN,
@@ -1337,10 +1331,6 @@ fun KeyboardView(
                     ToolbarButton.PHRASES -> ({
                         // 打开时落在排在最前的分组（没有分组就是「全部」）；常用语开着时点它收起，剪贴板开着时点它切到常用语（#874）。
                         viewModel.toggleOverlay(OverlayRoute.Clipboard(0, phrases = true))
-                    })
-                    ToolbarButton.OCR -> ({
-                        com.kingzcheung.xime.ocr.OcrGallerySelection.uri.value = null
-                        viewModel.toggleOverlay(OverlayRoute.Ocr)
                     })
                     ToolbarButton.SCHEMA -> ({ viewModel.toggleOverlay(OverlayRoute.SchemaList) })
                     ToolbarButton.SYMBOL -> ({ viewModel.toggleOverlay(OverlayRoute.Symbol) })
@@ -1431,22 +1421,14 @@ fun KeyboardView(
                         fullscreenToolbarShown = false
                         callbacks.onSettings?.invoke(); viewModel.closeOverlay()
                     })
-                    // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
-                    ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))
-                        ({ viewModel.closeOverlay(); com.kingzcheung.xime.ui.caption.CaptionActivity.open(quickContext) }) else return null
-                    ToolbarButton.TRANSCRIBE -> if (com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext))
-                        ({ viewModel.closeOverlay(); com.kingzcheung.xime.transcribe.TranscribeActivity.open(quickContext) }) else return null
                     ToolbarButton.ARRANGE -> ({ viewModel.showOverlay(OverlayRoute.ToolbarCustomize) })
                     ToolbarButton.TYPO_REPORT -> ({ viewModel.closeOverlay(); callbacks.onTypoReport?.invoke() })
                     ToolbarButton.FEEDBACK_LOG -> ({ viewModel.closeOverlay(); callbacks.onFeedbackLog?.invoke() })
                     // 布局手势开关只在适用的布局出现；排列页用同一规则（[quickAction] 为 null 即不列出）。
-                    ToolbarButton.GLIDE, ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
+                    ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
                     ToolbarButton.KANA_HINTS, ToolbarButton.FLICK_DISC ->
-                        if (item.button.appliesTo(state.inputProfile.layout.kind) &&
-                            // 滑行开关：英文 26 键开关英文滑行，中文全拼、双拼 26 键开关中文滑行，九键开关九键滑行；
-                            // 12-13：点它就是把当前键盘的「键上滑动」换成滑行（关掉退回角标），不再因别的滑动被占而隐藏。
-                            (item.button != ToolbarButton.GLIDE || nineGlideMenu || state.isAsciiMode || chineseGlideMenu))
-                            ({ item.button.flipGesture(quickContext, inputPreferences, chineseGlideMenu, nineGlideMenu) }) else return null
+                        if (item.button.appliesTo(state.inputProfile.layout.kind))
+                            ({ item.button.flipGesture(quickContext, inputPreferences) }) else return null
                     ToolbarButton.SOUND -> ({
                         SettingsPreferences.setSoundAndVibrationEnabled(quickContext, !(quickToggles.sound || quickToggles.vibration))
                     })
@@ -1523,7 +1505,6 @@ fun KeyboardView(
                 ToolbarButton.EMOJI -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Emoji
                 ToolbarButton.CLIPBOARD -> ((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == false
                 ToolbarButton.PHRASES -> ((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == true
-                ToolbarButton.OCR -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Ocr
                 ToolbarButton.SYMBOL -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Symbol
                 ToolbarButton.SCHEMA -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.SchemaList
                 // 表情、剪贴板等面板盖住手写板时只亮面板那个按钮（#185）
@@ -1537,7 +1518,7 @@ fun KeyboardView(
                 ToolbarButton.GLASS -> inputPreferences.frostedGlass.enabled
                 ToolbarButton.DAY_NIGHT -> state.isDarkTheme
                 ToolbarButton.INCOGNITO -> quickToggles.incognito
-                in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences, chineseGlideMenu, nineGlideMenu)
+                in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences)
                 ToolbarButton.FULL_SHAPE -> widthSwitch?.let { it.states.getOrNull(it.currentIndex) == "全角" } == true
                 ToolbarButton.TRADITIONAL -> inputPreferences.traditionalOutput
                 ToolbarButton.FULLSCREEN -> fullscreenMode
@@ -1714,20 +1695,7 @@ fun KeyboardView(
                 }
             }
 
-            if (state.showQuickSendForm && state.ocrDraft) {
-                val ocrContext = LocalContext.current
-                com.kingzcheung.xime.ocr.OcrReviewEditor(
-                    text = state.quickSendEditingItemText, textColor = keyTextColor, background = keyBgColor, accent = accentColor,
-                    onFocus = { callbacks.onQuickSendFormFocusChange?.invoke(it) },
-                    onSave = { text ->
-                        val result = com.kingzcheung.xime.ocr.saveOcrDraft(ocrContext, text)
-                        if (result == ClipboardDraftSaveResult.ACCEPTED) callbacks.onHideQuickSendForm?.invoke()
-                        else QuickSendFormEditTextHolder.editText?.error = result.errorMessage
-                    },
-                    onCancel = { callbacks.onHideQuickSendForm?.invoke(); viewModel.closeOverlay() },
-                    onRetake = { callbacks.onHideQuickSendForm?.invoke(); viewModel.showOverlay(OverlayRoute.Ocr) },
-                )
-            } else if (state.showQuickSendForm && state.kaomojiDraft) {
+            if (state.showQuickSendForm && state.kaomojiDraft) {
                 val kaomojiContext = LocalContext.current
                 QuickSendFormArea(
                     title = "添加颜文字",
@@ -3637,13 +3605,6 @@ fun KeyboardView(
                         hiddenActions = unusedQuickActions,
                         modifier = panelMaterial.fillMaxWidth().fillMaxHeight(),
                     )
-                    is OverlayRoute.Ocr -> com.kingzcheung.xime.ocr.OcrCameraPanel(
-                        active = (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Ocr,
-                        background = keyboardBgColor, textColor = keyTextColor, accent = accentColor,
-                        onClose = { viewModel.closeOverlay(); com.kingzcheung.xime.ocr.DocumentOcrActivity.finishHost() },
-                        onConfirmed = { callbacks.onReviewOcrText?.invoke(it) },
-                        modifier = Modifier.fillMaxSize().padding(bottom = renderedBottomPaddingDp.dp),
-                    )
                     is OverlayRoute.SchemaList -> SchemaListView(
                         availableSchemas = state.schemas,
                         schemas = com.kingzcheung.xime.settings.InputModes.inCurrentLanguage(state.schemas,
@@ -3701,7 +3662,6 @@ fun KeyboardView(
                         imagesExpanded = state.clipboardImagesExpanded,
                         onExpandImages = callbacks.onExpandClipboardImages,
                         onCollapseImages = callbacks.onCollapseClipboardImages,
-                        onRecognizeDocument = { viewModel.showOverlay(OverlayRoute.Ocr) },
                         phrases = p.route.phrases,
                         onFeedback = toolbarFeedback,
                     )

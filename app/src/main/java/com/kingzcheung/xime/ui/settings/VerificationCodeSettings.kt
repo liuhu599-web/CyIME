@@ -101,25 +101,8 @@ internal const val NOTIFICATION_ACCESS_GUIDE = "还差一步：点下面「通�
     "选「允许受限设置」，再回来打开。"
 
 /** 「验证码发到其他设备」要先有验证码、先连着设备同步；缺哪个就锁住并说明。 */
-internal fun verificationCodeSendLock(smsCodeOn: Boolean, syncOn: Boolean): String? = when {
-    !smsCodeOn -> "需先打开「验证码自动获取」"
-    !syncOn -> "需先在「剪贴板同步」里打开同步"
-    else -> null
-}
-
-internal fun verificationCodeSendStatus(
-    smsCodeOn: Boolean,
-    sendOn: Boolean,
-    syncOn: Boolean,
-    delivery: com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.DeliveryStatus,
-    format: (Long) -> String = { java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) },
-): List<String> {
-    if (!smsCodeOn || !sendOn || !syncOn) return emptyList()
-    if (delivery.at <= 0L) return listOf("开启后还没有发送过验证码（仅通过局域网直连发送，不经网盘）。")
-    return if (delivery.delivered) listOf("最近发送验证码：${format(delivery.at)}，已发到其他设备")
-    else listOf("最近发送验证码失败（${format(delivery.at)}）：${delivery.reason.ifBlank { "未能连上对端设备" }}")
-}
-
+internal 
+internal 
 @Composable
 internal fun VerificationCodeSettingsCard(checked: Boolean, notificationAccess: Boolean = false,
     showGuide: Boolean = false, announcement: String? = null,
@@ -127,7 +110,6 @@ internal fun VerificationCodeSettingsCard(checked: Boolean, notificationAccess: 
     onOpenNotificationAccess: () -> Unit = {},
     inSection: Boolean = true,
     onToggle: (Boolean) -> Unit) {
-    // 「验证码发到其他设备」第二十七版已删入口，读取处强制关（SettingsPreferences.isSmsCodeSyncEnabled）。
     if (inSection) SettingsSection(title = "验证码", content = {
         VerificationCodeRows(checked, notificationAccess, showGuide, announcement, receiveStatus,
             onOpenNotificationAccess, onToggle)

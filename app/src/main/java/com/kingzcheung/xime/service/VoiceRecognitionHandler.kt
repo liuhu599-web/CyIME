@@ -74,12 +74,6 @@ class VoiceRecognitionHandler(
     companion object {
         private const val TAG = "VoiceRecognition"
 
-        /**
-         * 松手后等待 ASR 引擎最终结果的超时。在线插件 stop() 只发送结束信号
-         * （finish-task/最后一包标记），服务端处理完尾点才经 WebSocket 异步回调
-         * 最终结果，通常 1~2s；超时仍未收到则回退提交已收到的部分结果。
-         */
-        private const val FINISH_TIMEOUT_MS = 3000L
     }
 
     private lateinit var speechRecognitionManager: SpeechRecognitionManager
@@ -129,9 +123,8 @@ class VoiceRecognitionHandler(
 
     private val delayedPreStartRunnable = Runnable {
         val language = getState().voiceKeyboardLanguages.recognitionLanguage
-        if (::speechRecognitionManager.isInitialized && language != InputLanguage.UNSPECIFIED &&
-            (language == InputLanguage.CHINESE || SettingsPreferences.isSttUseLocal(context) ||
-                com.kingzcheung.xime.speech.OnlineSpeechPlugin.supports(context, language))) {
+        // 本地识别焊死开（isSttUseLocal 恒 true）：除未标注语言外都可预启动。
+        if (::speechRecognitionManager.isInitialized && language != InputLanguage.UNSPECIFIED) {
             speechRecognitionManager.startPreStart()
         }
     }
@@ -255,8 +248,6 @@ class VoiceRecognitionHandler(
             val localName = AsrBackendFactory.getLocalName()
             if (localName != null) return localName
         }
-        if (com.kingzcheung.xime.speech.OnlineSpeechApi.isSelected(context) &&
-            com.kingzcheung.xime.speech.OnlineSpeechApi.isConfigured(context)) return "在线语音"
         val enabledPlugins = ExtensionManager.getEnabledAsrPlugins(context)
         if (enabledPlugins.isNotEmpty()) {
             val selectedId = SettingsPreferences.getSttOnlinePluginId(context)
@@ -552,7 +543,7 @@ class VoiceRecognitionHandler(
     /**
      * 松手/点按结束语音的收尾入口：停止送音后等待引擎最终结果，而不是立即提交
      * 部分结果——在线 ASR 需 1~2s 处理尾点，立即提交会把未处理完的语音截断。
-     * 收到最终结果正常提交；超时（[FINISH_TIMEOUT_MS]）才回退提交部分结果。
+     * 收到最终结果正常提交；超时才回退提交部分结果。
      * 完成路径（最终结果/超时/错误）统一经 onVoiceComplete 通知宿主恢复键盘。
      */
     fun finishRecognition() {
@@ -583,8 +574,8 @@ class VoiceRecognitionHandler(
         // 收尾期间保持"正在识别..."显示：引擎 stop 过程中的 IDLE 状态由
         // handleSpeechStateChange 过滤，直到最终结果/超时才结束
         onStateChanged(getState().copy(voiceRecognitionState = RecognitionState.PROCESSING))
-        val finishBudgetMs = if (SettingsPreferences.isSttUseLocal(context) || com.kingzcheung.xime.speech.OnlineSpeechPlugin.isBatch(context))
-            speechRecognitionManager.finishTimeoutMs + 500 else FINISH_TIMEOUT_MS
+        // 本地识别焊死开：收尾预算恒按本地引擎的 finishTimeoutMs。
+        val finishBudgetMs = speechRecognitionManager.finishTimeoutMs + 500
         finishDeadlineMs = clockMs() + finishBudgetMs
         mainHandler.removeCallbacks(finishTimeoutRunnable)
         mainHandler.postDelayed(finishTimeoutRunnable, finishBudgetMs)

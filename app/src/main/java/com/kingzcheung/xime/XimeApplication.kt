@@ -184,7 +184,6 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 // 第二十六版插件/字幕已删：不安装、不加载插件。
                 // 日语不再是插件（12-14，和别的语言一样在「语言与方案」开关）：装着的日语插件收掉一次，日语开关和词库不动。
                 com.kingzcheung.xime.settings.JapanesePlugin.retireOnce(this@XimeApplication)
-                com.kingzcheung.xime.transcribe.TranscribePlugin.sync(this@XimeApplication)
             }
         }
         // 模型运行时（内存压力回调登记）：首帧前没有模型加载，晚登记无影响。
@@ -226,12 +225,11 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 }
             }
         }
-        // WindowsDevices/ExtensionManager 与首帧无关。ExtensionManager 依赖
+        // ExtensionManager 与首帧无关。ExtensionManager 依赖
         // PluginManager 已初始化：上面 PluginManager 任务在门队列里排在前面、
         // 同步执行完才轮到这里 launch，顺序有保证。
         gate.runAfterFirstFrame {
             applicationScope.launch {
-                com.kingzcheung.xime.clipboard.sync.WindowsDevices.initialize(this@XimeApplication)
                 ExtensionManager.initialize(this@XimeApplication)
             }
         }

@@ -29,29 +29,12 @@ class LayoutGestureMenuItemsTest {
         assertEquals(listOf("flick_direction_disc_v2", "flick_direction_disc"), ToolbarButton.FLICK_DISC.gestureKeys())
     }
 
-    /** 用户 11-08：中文 26 键菜单里也要有滑行开关。中文键盘上它开关「中文滑行输入」，与英文滑行各管各的。 */
-    @Test fun glideToggleOnChineseKeyboardsFollowsChineseGlide() {
-        val english = prefs.copy(glideTyping = true, chineseGlideTyping = false)
-        assertTrue(ToolbarButton.GLIDE.gestureOn(english))
-        assertEquals(false, ToolbarButton.GLIDE.gestureOn(english, chinese = true))
-        assertTrue(ToolbarButton.GLIDE.gestureOn(english.copy(glideTyping = false, chineseGlideTyping = true), chinese = true))
-    }
 
-    /** 用户 11-09：开了九键滑行，九键菜单里找不到地方关。九键上「滑行输入」开关的是「九键滑行」，不碰 26 键的两个。 */
-    @Test fun glideToggleOnNineKeyFollowsNineKeyGlide() {
-        val nine = prefs.copy(glideTyping = false, chineseGlideTyping = false, t9GlideTyping = true)
-        assertTrue(ToolbarButton.GLIDE.gestureOn(nine, nine = true))
-        assertEquals(false, ToolbarButton.GLIDE.gestureOn(nine.copy(t9GlideTyping = false, glideTyping = true), nine = true))
-    }
 
     @Test fun nineKeyGlideOwnsDirectionalDragsAndRestoresPreviousFlickSetting() {
         val glide = prefs.copy(t9GlideTyping = true, cursorGesture = CursorGestureMode.NONE)
         assertEquals(false, ToolbarButton.T9_FLICK.gestureOn(glide))
         assertEquals(SlideKeyboard.T9 to KeySlide.KEY_LETTERS, ToolbarButton.T9_FLICK.keySlideTarget())
-        assertEquals(SlideKeyboard.CHINESE_LETTERS to KeySlide.GLIDE, ToolbarButton.GLIDE.keySlideTarget(chinese = true))
-        assertEquals(SlideKeyboard.T9 to KeySlide.GLIDE, ToolbarButton.GLIDE.keySlideTarget(chinese = true, nine = true))
-        assertEquals(SlideKeyboard.OTHER_LETTERS to KeySlide.GLIDE, ToolbarButton.GLIDE.keySlideTarget())
-        assertTrue(ToolbarButton.GLIDE.gestureKeys().isEmpty())
         assertTrue(ToolbarButton.T9_FLICK.gestureOn(glide.copy(t9GlideTyping = false)))
     }
 

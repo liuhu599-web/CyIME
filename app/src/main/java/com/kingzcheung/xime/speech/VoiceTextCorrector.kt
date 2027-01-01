@@ -38,12 +38,20 @@ interface VoiceTextCorrector {
     ): () -> Unit
 }
 
+private val URL_IN_TEXT = Regex("(?i)(?:https?|wss?)://[^\\s•·，。、；;,\"'<>()（）]+")
+
+/** 地址栏只取第一个网址（连说明文字一起粘进来时不把说明拼进请求地址）；没有网址时去掉首尾空白。 */
+internal fun cleanUrl(raw: String): String = URL_IN_TEXT.find(raw)?.value ?: raw.trim()
+
+/** 密钥、模型里不会有空白：粘贴带进来的换行、空格、零宽字符去掉。 */
+internal fun cleanToken(raw: String): String = raw.filterNot { it.isWhitespace() || it in "\u200B\u200C\u200D\uFEFF" }
+
 /**
  * 混合语音「本地识别 + 在线文本校正」的接口配置与 HTTP 客户端管理。
  *
  * 隐私与安全边界：
  * - 独立存储在 `voice_text_correction`（不在 [com.kingzcheung.xime.settings.BackupManager] 备份白名单内，API Key 只留本机）。
- * - 与 [OnlineSpeechApi] 的语音转写地址、密钥、模型完全独立。
+ * - 地址、密钥、模型独立保存。
  * - 强制 HTTPS、无自动重试、不跟随重定向、限制请求与响应长度、严禁将语音文本/密钥/请求响应写入任何日志。
  * - 离线构建（`BuildConfig.BUILD_TYPE == "offline"`）硬性禁用。
  */
@@ -113,31 +121,31 @@ object VoiceTextCorrectionApi {
     fun config(context: Context): Config = prefs(context).let { sp ->
         Config(
             baseUrl = sp?.getString(KEY_BASE_URL, null)
-                ?.let(OnlineSpeechApi::cleanUrl)
+                ?.let(::cleanUrl)
                 ?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL,
-            apiKey = OnlineSpeechApi.cleanToken(sp?.getString(KEY_API_KEY, "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty()),
+            apiKey = cleanToken(sp?.getString(KEY_API_KEY, "")?.let { v -> com.kingzcheung.xime.plugin.SecureValueCipher.decrypt(v) }.orEmpty()),
             model = sp?.getString(KEY_MODEL, null)
-                ?.let(OnlineSpeechApi::cleanToken)
+                ?.let(::cleanToken)
                 ?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL,
         )
     }
 
     fun save(context: Context, config: Config) {
         prefs(context)?.edit()
-            ?.putString(KEY_BASE_URL, OnlineSpeechApi.cleanUrl(config.baseUrl))
-            ?.putString(KEY_API_KEY, if (config.apiKey.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(OnlineSpeechApi.cleanToken(config.apiKey)))
-            ?.putString(KEY_MODEL, OnlineSpeechApi.cleanToken(config.model))
+            ?.putString(KEY_BASE_URL, cleanUrl(config.baseUrl))
+            ?.putString(KEY_API_KEY, if (config.apiKey.isBlank()) "" else com.kingzcheung.xime.plugin.SecureValueCipher.encrypt(cleanToken(config.apiKey)))
+            ?.putString(KEY_MODEL, cleanToken(config.model))
             ?.remove(KEY_STATUS)
             ?.apply()
     }
 
     internal fun isValidApiKey(raw: String): Boolean {
-        val cleaned = OnlineSpeechApi.cleanToken(raw)
+        val cleaned = cleanToken(raw)
         return cleaned.isNotEmpty() && cleaned.length <= 512 && cleaned.all { it in '!'..'~' }
     }
 
     internal fun resolveEndpointUrl(baseUrl: String): String? {
-        val cleaned = OnlineSpeechApi.cleanUrl(baseUrl).trim().trimEnd('/')
+        val cleaned = cleanUrl(baseUrl).trim().trimEnd('/')
         if (!cleaned.lowercase(Locale.ROOT).startsWith("https://")) return null
         val parsed = cleaned.toHttpUrlOrNull() ?: return null
         if (parsed.scheme != "https" || parsed.host.isBlank()) return null
@@ -389,7 +397,7 @@ class HttpVoiceTextCorrector(
 
         val httpRequest = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer ${OnlineSpeechApi.cleanToken(apiKey)}")
+            .header("Authorization", "Bearer ${cleanToken(apiKey)}")
             .header("Accept", "application/json")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()

@@ -739,8 +739,8 @@ class SpeechRecognitionLanguageSessionTest {
         whenever(prefs.getBoolean(any(), any())).thenAnswer { it.getArgument(1) }
         whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_USE_LOCAL), any())).thenReturn(true)
         whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_ONLINE_CORRECTION), any())).thenReturn(true)
-        whenever(prefs.getString(eq(SettingsPreferences.KEY_STT_ONLINE_PLUGIN_ID), any())).thenReturn(OnlineSpeechApi.BUILTIN_ID)
-        // Configure OnlineSpeechApi credentials so an accidental fallback WOULD find a configured online ASR backend!
+        whenever(prefs.getString(eq(SettingsPreferences.KEY_STT_ONLINE_PLUGIN_ID), any())).thenReturn("builtin:online_speech")
+        // Old online-speech credentials remain in prefs: an accidental fallback WOULD find them!
         whenever(onlinePrefs.getBoolean(eq("plugin_migrated"), any())).thenReturn(true)
         whenever(onlinePrefs.getString(eq("base_url"), any())).thenReturn("https://api.openai.com/v1")
         whenever(onlinePrefs.getString(eq("api_key"), any())).thenReturn("sk-should-never-receive-audio")

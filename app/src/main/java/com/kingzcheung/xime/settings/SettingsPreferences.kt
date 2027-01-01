@@ -10,11 +10,7 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean("sms_code_enabled", enabled).apply()
     }
     /** 第二十七版：「验证码发到其他设备」入口删（剪贴板同步已删），旧值强制关，验证码不出本机。 */
-    fun isSmsCodeSyncEnabled(context: Context): Boolean = false
-    fun setSmsCodeSyncEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean("sms_code_sync_enabled", enabled).apply()
-    }
-    private const val PREFS_NAME = "kime_settings"
+        private const val PREFS_NAME = "kime_settings"
     const val KEY_ROUNDED_KEYBOARD_BOTTOM = "rounded_keyboard_bottom"
     fun roundedKeyboardBottom(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_ROUNDED_KEYBOARD_BOTTOM, false)
@@ -142,7 +138,6 @@ object SettingsPreferences {
     private const val KEY_SETUP_COMPLETED = "setup_completed"
     private const val KEY_DARK_MODE = "dark_mode"
     private const val KEY_VERBOSE_LOGGING = "verbose_logging"
-    private const val KEY_LAUNCH_AD_EGG = "launch_ad_easter_egg"
     
     private const val KEY_SOUND_ENABLED = "sound_enabled"
     private const val KEY_SOUND_VOLUME = "sound_volume"
@@ -180,7 +175,6 @@ object SettingsPreferences {
     const val KEY_STT_CORRECTIONS = "stt_corrections"
     const val KEY_STT_CORRECTIONS_TEXT = "stt_corrections_text"
     const val KEY_STT_PILL_RESUME = "stt_pill_resume"
-    const val KEY_STT_REMOTE_TYPING = "stt_remote_typing"
     const val KEY_STT_OTHER_AUDIO = "stt_other_audio"
     private const val KEY_STT_MUSIC_MUTED_BY_VOICE = "stt_music_muted_by_voice"
     private const val KEY_STT_MUSIC_VOLUME_BEFORE_VOICE = "stt_music_volume_before_voice"
@@ -531,13 +525,12 @@ object SettingsPreferences {
      */
     fun forgetUninstalledPlugin(context: Context, pluginId: String, buttonIds: Collection<String>) {
         if (getSttOnlinePluginId(context) == pluginId) setSttOnlinePluginId(context, "")
-        if (getClipboardSyncPluginId(context) == pluginId) setClipboardSyncPluginId(context, "")
         val prefs = getPrefs(context)
         val editor = prefs.edit()
         com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.clear(context, pluginId)
         // 字幕插件的按钮是内置的 caption：卸载时一起拿掉，再装上时放回菜单「排列」前。
-        val caption = pluginId == com.kingzcheung.xime.ui.caption.CaptionPlugin.ID
-        val gone = buttonIds.toSet() + listOfNotNull(com.kingzcheung.xime.ui.caption.CaptionPlugin.BUTTON_ID.takeIf { caption })
+        val caption = pluginId == "com.kingzcheung.xime.plugin.caption"
+        val gone = buttonIds.toSet() + listOfNotNull("caption".takeIf { caption })
         for (key in listOf(KEY_TOOLBAR_BUTTONS, KEY_MENU_BUTTONS, KEY_BOTTOM_ROW_BUTTONS, KEY_PLUGIN_BUTTONS_PLACED)) {
             val raw = prefs.getString(key, null) ?: continue
             val ids = raw.split(",").filter { it.isNotEmpty() }
@@ -545,8 +538,7 @@ object SettingsPreferences {
             if (kept.size != ids.size) editor.putString(key, kept.joinToString(","))
         }
         editor.apply()
-        if (caption) com.kingzcheung.xime.ui.caption.CaptionPlugin.sync(context)
-        if (pluginId == com.kingzcheung.xime.transcribe.TranscribePlugin.ID) com.kingzcheung.xime.transcribe.TranscribePlugin.onUninstalled(context)
+        if (pluginId == "com.cyletix.cyime.plugin.transcribe") setTranscribeActive(context, false)
     }
 
     /** 插件按钮现在在哪：设置里「用法」那一行照这个写。 */
@@ -1033,14 +1025,6 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_VERBOSE_LOGGING, enabled).apply()
     }
 
-    /** 启动广告彩蛋（「关于 CyIME」）：开着时每次打开设置先放一页假广告。默认关。 */
-    // 第二十七版：开屏广告入口删（视觉彩蛋），旧值强制关。
-    fun isLaunchAdEggEnabled(context: Context): Boolean = false
-
-    fun setLaunchAdEggEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_LAUNCH_AD_EGG, enabled).apply()
-    }
-
     fun isSetupCompleted(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SETUP_COMPLETED, false)
     }
@@ -1253,9 +1237,6 @@ object SettingsPreferences {
 
     fun setPluginEnabled(context: Context, pluginId: String, enabled: Boolean) {
         com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.setEnabled(context, pluginId, enabled)
-        // 字幕插件：开关一拨，键盘菜单、下拉快捷开关、桌面图标、设置里的字幕跟着出现或收起。
-        if (pluginId == com.kingzcheung.xime.ui.caption.CaptionPlugin.ID) com.kingzcheung.xime.ui.caption.CaptionPlugin.sync(context)
-        if (pluginId == com.kingzcheung.xime.transcribe.TranscribePlugin.ID) com.kingzcheung.xime.transcribe.TranscribePlugin.sync(context)
         // 通讯录插件：关掉立刻丢掉内存里的通讯录，打开（已授权）就后台读入。
         if (com.kingzcheung.xime.contacts.ContactSuggestions.isContactsPlugin(pluginId)) {
             val app = context.applicationContext
@@ -1561,14 +1542,8 @@ object SettingsPreferences {
      * 隔空输入（用户 2026-11-02 要的，参照微信输入法）：说完的话经剪贴板同步的连接发到电脑光标处，
      * 手机输入框只做预览不上屏。默认关；见 RemoteTyping。
      */
-    fun isSttRemoteTyping(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_STT_REMOTE_TYPING, false)
-    }
-
-    fun setSttRemoteTyping(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_STT_REMOTE_TYPING, enabled).apply()
-    }
-
+    
+    
     /**
      * 屏蔽外放音（用户 2026-11-04 要的，参照他截图的「压低音量 / 暂停播放 / 不屏蔽」，默认压低音量）：
      * 语音开麦时把正在放的音乐、视频压低或暂停，关麦恢复。开关麦各一次系统调用，没有可测的性能开销，不登记；见 VoiceAudioFocus。
@@ -2182,44 +2157,13 @@ object SettingsPreferences {
         }
     }
 
-    const val KEY_CLIPBOARD_SYNC_ENABLED = "clipboard_sync_enabled"
-    const val KEY_CLIPBOARD_SYNC_PLUGIN_ID = "clipboard_sync_plugin_id"
 
-    // 第二十七版：剪贴板同步入口及子项全删，旧值强制关，同步引擎（电脑/网盘/插件）不再启动。
-    // WebDAV 账号与云端备份不读这个值，不受影响。
-    fun isClipboardSyncEnabled(context: Context): Boolean = false
+    
+    
+    
 
-    fun setClipboardSyncEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_SYNC_ENABLED, enabled).apply()
-    }
-
-    fun getClipboardSyncPluginId(context: Context): String {
-        return getPrefs(context).getString(KEY_CLIPBOARD_SYNC_PLUGIN_ID, "") ?: ""
-    }
-
-    fun setClipboardSyncPluginId(context: Context, pluginId: String) {
-        getPrefs(context).edit().putString(KEY_CLIPBOARD_SYNC_PLUGIN_ID, pluginId).apply()
-    }
-
-    /** 其他同步服务（WebDAV 等）的自动拉取间隔，秒（#45）。默认 30，和以前一样。 */
-    const val KEY_CLIPBOARD_SYNC_PULL_INTERVAL_S = "clipboard_sync_pull_interval_s"
-    /** 键盘开着时按上面的间隔一直拉取（#45），默认关。 */
-    const val KEY_CLIPBOARD_SYNC_KEEP_PULLING = "clipboard_sync_keep_pulling"
-
-    fun getClipboardSyncPullIntervalS(context: Context): Int =
-        getPrefs(context).getInt(KEY_CLIPBOARD_SYNC_PULL_INTERVAL_S, 30).coerceIn(5, 60)
-
-    fun setClipboardSyncPullIntervalS(context: Context, seconds: Int) {
-        getPrefs(context).edit().putInt(KEY_CLIPBOARD_SYNC_PULL_INTERVAL_S, seconds.coerceIn(5, 60)).apply()
-    }
-
-    fun isClipboardSyncKeepPulling(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_CLIPBOARD_SYNC_KEEP_PULLING, false)
-
-    fun setClipboardSyncKeepPulling(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_CLIPBOARD_SYNC_KEEP_PULLING, enabled).apply()
-    }
-
+    
+    
     /** 日语假名输入直出（默认关）：开启后假名键与 26 键罗马音直接输出平/片假名，不经过汉字转换（类似 MOJi 查词输入）。 */
     const val KEY_JAPANESE_DIRECT_KANA = "japanese_direct_kana"
     /** 假名输入直出时默认输出片假名（默认关，输出平假名）。 */

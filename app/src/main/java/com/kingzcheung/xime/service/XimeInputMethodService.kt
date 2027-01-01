@@ -112,7 +112,6 @@ import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import com.kingzcheung.xime.association.AssociationService
 import com.kingzcheung.xime.clipboard.ClipboardManager
-import com.kingzcheung.xime.clipboard.sync.ClipboardSyncBridge
 import com.kingzcheung.xime.plugin.ExtensionManager
 import com.kingzcheung.xime.plugin.core.api.TOOL_PANEL_SETTINGS_ACTION
 import com.kingzcheung.xime.plugin.core.api.TOOL_PANEL_EDIT_ACTION
@@ -297,8 +296,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     internal lateinit var clipboardManager: ClipboardManager
 
-    internal var clipboardSyncBridge: ClipboardSyncBridge? = null
-    
     internal lateinit var keyboardContainer: VoiceKeyboardContainer
     
     internal val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -610,7 +607,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 Intent.ACTION_SCREEN_OFF -> false
                 else -> return
             }
-            clipboardSyncBridge?.setKeyboardVisible(on)
             if (::clipboardManager.isInitialized) clipboardManager.images.setKeyboardVisible(on)
         }
     }
@@ -1314,34 +1310,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         },
         // 写进键盘自己的框时，应用输入框里没有语音的组合区，也不发到电脑。
         onComposingWritten = { if (!voiceTarget.internal) markInputBoxComposing() },
-        remoteTyping = { if (voiceTarget.internal) null else remoteTypingSink() },
         traditionalConverter = { if (traditionalChineseOutput()) rimeEngine::toTraditional else null },
         onSessionStart = { voiceTarget.begin() },
     )
-
-    /** 隔空输入开着、存过电脑时：说完的话发到电脑（RemoteTyping），开始说话时提示一次发到哪。 */
-    private fun remoteTypingSink(): ((String) -> Unit)? {
-        if (!SettingsPreferences.isSttRemoteTyping(this) || !com.kingzcheung.xime.clipboard.sync.RemoteTyping.available()) return null
-        voiceRecognitionHandler.showVoiceNotice("隔空输入：说的话发到" +
-            (com.kingzcheung.xime.clipboard.sync.RemoteTyping.knownComputer()?.let { " $it" } ?: "电脑"))
-        return { text -> com.kingzcheung.xime.clipboard.sync.RemoteTyping.send(text, ::onRemoteTyped) }
-    }
-
-    private fun onRemoteTyped(text: String, result: com.kingzcheung.xime.clipboard.sync.RemoteTypingSender.Result) {
-        when {
-            result.typed -> Unit
-            result.copied -> voiceRecognitionHandler.showVoiceNotice(
-                "${result.computer ?: "电脑"} 上当前不是 CyIME 输入框，已放到电脑剪贴板，按 Ctrl+V 粘贴")
-            else -> {
-                // 没发出去的话不能丢：放到手机剪贴板。
-                runCatching {
-                    (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("离线输入法", text))
-                }
-                voiceRecognitionHandler.showVoiceNotice("没发到电脑：${result.error ?: "连不上电脑"}。这句已复制到手机剪贴板")
-            }
-        }
-    }
 
     /**
      * 结束语音会话的统一出口：停止预启动并进入收尾——等待引擎最终结果后提交，
@@ -1878,19 +1849,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 SettingsPreferences.KEY_SMART_PREDICTION_ENABLED -> {
                     onPredictionSettingChanged()
                     keyRouter.refreshDirectWordCompletion()
-                }
-                SettingsPreferences.KEY_CLIPBOARD_SYNC_ENABLED -> updateClipboardSync()
-                SettingsPreferences.KEY_CLIPBOARD_SYNC_PLUGIN_ID -> {
-                    stopClipboardSync()
-                    updateClipboardSync()
-                }
-                // 拉取间隔在建同步时定下，改了就重建；电脑同步不用这两个设置，不必重连。
-                SettingsPreferences.KEY_CLIPBOARD_SYNC_PULL_INTERVAL_S, SettingsPreferences.KEY_CLIPBOARD_SYNC_KEEP_PULLING -> {
-                    if (clipboardSyncBridge != null &&
-                        clipboardSyncBridge?.pluginId != com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID) {
-                        stopClipboardSync()
-                        updateClipboardSync()
-                    }
                 }
             }
         }
@@ -2475,9 +2433,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
             }
             serviceScope.launch {
-                startClipboardSyncIfEnabled()
                 PluginManager.pluginInstancesFlow.collect {
-                    updateClipboardSync()
                     refreshToolbarPluginButtons()
                     closeToolPanelIfPluginGone()
                 }
@@ -2488,87 +2444,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    private fun startClipboardSyncIfEnabled() {
-        if (clipboardSyncBridge != null) return
-        try {
-            if (!SettingsPreferences.isClipboardSyncEnabled(this)) {
-                Log.d(TAG, "Clipboard sync disabled in settings")
-                return
-            }
-            val enabled = ExtensionManager.getEnabledClipboardSyncPlugins(this)
-            if (enabled.isEmpty()) return
-            val preferredId = SettingsPreferences.getClipboardSyncPluginId(this)
-            val selected = enabled.firstOrNull { it.first == preferredId } ?: enabled.first()
-            val nativeWindows = selected.first == com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID
-            val nativeWebDav = selected.first == com.kingzcheung.xime.webdav.WebDav.ID
-            // 能力声明校验：未声明同步协议的插件不启动（manifest.capabilities.clipboard_sync.protocols）；内置的两种不用声明。
-            val syncCapabilities = ExtensionManager.getAllInstalledPlugins()
-                .firstOrNull { it.id == selected.first }
-                ?.capabilities?.clipboardSync
-            if (!nativeWindows && !nativeWebDav && syncCapabilities?.protocols.isNullOrEmpty()) {
-                FileLogger.w(TAG, "Clipboard sync plugin ${selected.first} 未声明同步协议，拒绝启动")
-                return
-            }
-            val plugin = selected.second
-            val bridge = ClipboardSyncBridge(
-                this,
-                clipboardManager,
-                plugin,
-                pluginId = selected.first,
-                foregroundPollIntervalMs = if (nativeWindows) 2000 else syncCapabilities?.foregroundPollIntervalMs ?: 0,
-                maxTextBytes = if (nativeWindows) 65536 else if (nativeWebDav) com.kingzcheung.xime.webdav.WebDavClipboardTransport.MAX_TEXT_BYTES
-                    else syncCapabilities?.maxTextBytes ?: 0,
-                pullIntervalMs = SettingsPreferences.getClipboardSyncPullIntervalS(this) * 1_000L,
-                keepPulling = SettingsPreferences.isClipboardSyncKeepPulling(this),
-            )
-            // 启动到一半出错时不留下半开的同步：以前它留在这里，看着开着却不收不发，之后也不会再重建。
-            try { bridge.start() } catch (e: Exception) { bridge.release(); throw e }
-            clipboardSyncBridge = bridge
-            // 电脑同步只在键盘显示时找电脑、查连接：键盘正显示时下一行立刻连上，收起时不在后台跑。
-            bridge.setKeyboardVisible(isInputViewShown)
-            uiState.value = uiState.value.copy(clipboardSyncEnabled = true)
-            FileLogger.w(TAG, "Clipboard sync started: ${selected.first}")
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "Failed to start clipboard sync", e)
-        }
-    }
-
-    private fun stopClipboardSync() {
-        if (clipboardSyncBridge?.pluginId == com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID) {
-            com.kingzcheung.xime.clipboard.sync.WindowsDevices.stopIfUnused()
-        }
-        clipboardSyncBridge?.release()
-        clipboardSyncBridge = null
-        uiState.value = uiState.value.copy(clipboardSyncEnabled = false)
-    }
-
+    private 
+    private 
     /** 剪贴板同步设置或插件状态变化时调用，按条件动态启停。 */
-    private fun updateClipboardSync() {
-        if (!::clipboardManager.isInitialized) return
-        if (clipboardSyncBridge == null) {
-            startClipboardSyncIfEnabled()
-            return
-        }
-        if (
-            !SettingsPreferences.isClipboardSyncEnabled(this) ||
-            ExtensionManager.getEnabledClipboardSyncPlugins(this).isEmpty()
-        ) {
-            stopClipboardSync()
-            return
-        }
-        // 当前 bridge 使用的插件与偏好选中的插件不一致时，重启切换到偏好插件
-        val enabled = ExtensionManager.getEnabledClipboardSyncPlugins(this)
-        val preferredId = SettingsPreferences.getClipboardSyncPluginId(this)
-        val shouldUse = (if (preferredId.isNotEmpty()) {
-            enabled.firstOrNull { it.first == preferredId }
-        } else null) ?: enabled.first()
-        if (shouldUse.first != clipboardSyncBridge?.pluginId ||
-            !clipboardSyncBridge!!.usesPlugin(shouldUse.second)) {
-            stopClipboardSync()
-            startClipboardSyncIfEnabled()
-        }
-    }
-
+    private 
     /**
      * 刷新已启用插件声明的工具栏按钮到 uiState（插件启用/加载/卸载变化时调用）。
      * 两层显示控制的第一层：只有启用插件的按钮进入候选池；toolbar_buttons 偏好决定最终显示。
@@ -4089,7 +3968,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     t9RightCandidateSelectedCount = state.t9RightCandidateSelectedCount,
                                     t9SelectedCandidatePinyin = state.t9SelectedCandidatePinyin,
                                     showQuickSendForm = state.showQuickSendForm,
-                                    ocrDraft = state.ocrDraft,
                                     quickSendFormFocused = state.quickSendFormFocused,
                                     quickSendEditingItemId = state.quickSendEditingItemId,
                                     quickSendEditingItemText = state.quickSendEditingItemText,
@@ -4112,7 +3990,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     toolPanelDisplay = state.toolPanelDisplay,
                                     toolPanelUiNodes = state.toolPanelUiNodes,
                                     toolPanelDownloadProgress = state.toolPanelDownloadProgress,
-                                    clipboardSyncEnabled = state.clipboardSyncEnabled,
                                 )
                             }
                             val hapticView = LocalView.current
@@ -6145,7 +6022,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 切回同一个窗口可能不再走 onWindowShown，卡片尺寸相同也要重算应用避让位置。
         if (::keyboardContainer.isInitialized) keyboardContainer.requestLayout()
         requestHardwareCursorUpdates()
-        openPendingOcrPanel()
         openPendingKeyboardPanel()
         // 第三十版：释义词典/辅助码/通讯录都不是键盘首帧必需，推迟到首帧画完再准备，
         // 不和第一次 Compose 组合绘制抢主线程（装包后首开曾卡约 1 秒）。行为不变，只是晚一帧。
@@ -6915,12 +6791,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 收起动画放完、收起时要清的界面状态重组完，再让界面停下（见 [quietHiddenKeyboard]）。
         mainHandler.removeCallbacks(quietHiddenKeyboard)
         mainHandler.postDelayed(quietHiddenKeyboard, HIDDEN_QUIET_DELAY_MS)
-        com.kingzcheung.xime.ocr.DocumentOcrActivity.finishHiddenHost()
         clearHardwareSurfaceBounds()
         if (::clipboardManager.isInitialized) clipboardManager.images.dismissPresentedPreview()
         if (::clipboardManager.isInitialized) clipboardManager.images.setKeyboardVisible(false)
         runtimeObserver?.stop()
-        clipboardSyncBridge?.setKeyboardVisible(false)
         cancelKeyboardResize()
         if (!keepVoice) clearInputState()
         // 手动切到的数字面板只算这一次输入：收起键盘就回到主键盘，下次弹出（同一个框或别的框）不再停在数字面板（#334）。
@@ -7011,7 +6885,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         mainHandler.removeCallbacks(hideGlassBlurWindows)
         glassWindowVisible = true
         glassBlurWindows.values.forEach { it.setVisible(true) }
-        openPendingOcrPanel()
         startVoiceAfterPermission()
         // 收起期间模型可能被空闲卸载、设置里换了模型：语音图标重查一次是否「按下就能说」（后台查，不拉起语音进程）。
         com.kingzcheung.xime.speech.VoiceModelResidency.refresh(this, uiState.value.voiceKeyboardLanguages.recognitionLanguage)
@@ -7020,7 +6893,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 键盘弹出时对比系统取色与缓存的动态主题色，壁纸取色变化则重建主题并热更新 UI。
         // 每次弹出只做两次资源读取对比，取色未变时零成本。
         KeyboardThemes.refreshDynamicSchemes(this)
-        clipboardSyncBridge?.setKeyboardVisible(true)
         // 短信弹窗里点「复制」时键盘被盖住，回来时输入框没变、不走 onStartInput，键盘重新显示时补读那一条。
         if (::clipboardManager.isInitialized) runCatching { clipboardManager.readMissedCopy() }
         if (::clipboardManager.isInitialized) clipboardManager.images.setKeyboardVisible(true)
@@ -7043,13 +6915,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    private fun openPendingOcrPanel() {
-        if (settingsPreviewEditor) return
-        if (com.kingzcheung.xime.ocr.DocumentOcrActivity.takePending()) {
-            showScreenKeyboardFromHardware(OverlayRoute.Ocr)
-            keyboardViewModel.showOverlay(OverlayRoute.Ocr)
-        }
-    }
 
     /** 设置页要求打开的键盘调节／排列面板：只在本应用的输入框里打开，与菜单入口走同一条路。 */
     private fun openPendingKeyboardPanel() {
@@ -7737,7 +7602,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             SettingsPreferences.getPrefsPublic(this).unregisterOnSharedPreferenceChangeListener(it)
         }
         RimeEngine.setDeploymentCallback { _, _ -> }
-        stopClipboardSync()
         if (::clipboardManager.isInitialized) {
             clipboardManager.release()
         }

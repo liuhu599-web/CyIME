@@ -61,22 +61,19 @@ object DeviceDefaults {
      * The elder package (BuildConfig.ELDER, docs/development/elder-pack-spec.md). Fresh
      * installs only; existing settings are never changed:
      * - 九键拼音 as the keyboard, with 手写 one tap away on the toolbar;
-     * - toolbar 语音、手写、字幕、拍照识别、表情、剪贴板、输入方式 (no cursor editing tools);
-     * - the separate 字幕 home-screen icon on (the 字幕 plugin itself is installed by CaptionPlugin.migrateOnce,
-     *   which treats the elder package as a caption user);
+     * - toolbar 语音、手写、表情、剪贴板、输入方式 (no cursor editing tools);
      * - larger candidates (24 sp) and a taller keyboard (40 % of the long screen side);
      * - the high-contrast 黑白 theme, which is already the default.
      */
     private fun applyElderDefaults(context: Context) {
         SettingsPreferences.setToolbarButtons(context,
-            listOf(ToolbarButton.VOICE, ToolbarButton.HANDWRITING_LOOKUP, ToolbarButton.CAPTION,
+            listOf(ToolbarButton.VOICE, ToolbarButton.HANDWRITING_LOOKUP,
                 ToolbarButton.EMOJI, ToolbarButton.CLIPBOARD, ToolbarButton.SCHEMA).map { it.id })
         SettingsPreferences.setCurrentSchema(context, "t9_pinyin")
         SettingsPreferences.setCandidateTextSize(context, ELDER_CANDIDATE_SP)
         val config = context.resources.configuration
         SettingsPreferences.setKeyboardHeightDp(context, maxOf(config.screenWidthDp, config.screenHeightDp) * ELDER_HEIGHT_PERCENT / 100)
         SettingsPreferences.setKeyboardTheme(context, com.kingzcheung.xime.ui.theme.PureBlackTheme.ID)
-        runCatching { com.kingzcheung.xime.ui.caption.CaptionLauncherIcon.setEnabled(context, true) }
     }
 
     private const val ELDER_CANDIDATE_SP = 24

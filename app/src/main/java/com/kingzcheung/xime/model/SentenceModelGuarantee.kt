@@ -37,6 +37,8 @@ import kotlin.coroutines.coroutineContext
 object SentenceModelGuarantee {
     private const val TAG = "SentenceModel"
 
+    private fun mbText(bytes: Long): String = "${(bytes + 524_288) / 1_048_576} MB"
+
     sealed interface Status {
         /** 已经有一档整句模型（或完整版，不需要）。 */
         data object Ready : Status
@@ -116,12 +118,12 @@ object SentenceModelGuarantee {
         Status.Ready -> null
         is Status.Downloading -> {
             val percent = if (status.total > 0) " ${(status.done * 100 / status.total).coerceIn(0, 99)}%" else ""
-            val size = if (status.total > 0) SetupGuidePlanner.mbText(status.total) else ""
+            val size = if (status.total > 0) mbText(status.total) else ""
             val network = if (status.metered) "用移动数据下载，共 $size" else "共 $size"
             "正在下载整句模型$percent（$network）。下完长句才打得准，不用管它，下完自动生效。"
         }
         is Status.Retrying -> {
-            val size = if (status.total > 0) "（${SetupGuidePlanner.mbText(status.total)}）" else ""
+            val size = if (status.total > 0) "（${mbText(status.total)}）" else ""
             when {
                 status.offline -> "整句模型还没装好$size：联网后自动下载。没装好前长句不准。"
                 status.waitingWifi -> "整句模型用移动数据没下成$size：连上 Wi-Fi 后自动接着下。没装好前长句不准。"

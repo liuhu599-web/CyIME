@@ -24,7 +24,6 @@ class FeedbackLogGuardTest {
 
     /** 文件名:表达式 → 为什么不是文字。 */
     private val allowed = mapOf(
-        "SetupGuide.kt:plan.input" to "推荐设置里选的打字方式（枚举），不是打的字",
         "ImeSessionController.kt:candidates" to "T9DigitPreeditLog.note 的候选个数（Int）",
     )
 

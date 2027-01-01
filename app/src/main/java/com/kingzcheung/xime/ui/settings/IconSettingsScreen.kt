@@ -65,10 +65,6 @@ internal fun IconSettingsContent(onBack: () -> Unit, onChanged: () -> Unit) {
                     }, style = MaterialTheme.typography.bodySmall)
                     Text("桌面图标可能稍后才更新，位置可能会变。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    // 字幕的桌面图标开关在字幕插件页（和字幕的其他设置在一起），这里只指路，不放第二个开关；没装字幕插件不提。
-                    if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(androidx.compose.ui.platform.LocalContext.current))
-                        SettingsNote("字幕的桌面图标在「字幕 › 桌面显示“字幕”图标」。",
-                            jumps = listOf("字幕 › 桌面显示“字幕”图标"))
                 }
             }
             // 跟随主题色时是固定的带底板图标，底板和样式不起作用，那两组就不显示。

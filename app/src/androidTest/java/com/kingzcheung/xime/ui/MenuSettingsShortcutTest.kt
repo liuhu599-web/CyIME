@@ -23,22 +23,6 @@ import org.junit.Test
 class MenuSettingsShortcutTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun documentOcrAndSettingsAreOnTheFirstPage() {
-        val opened = mutableListOf<ToolbarButton>()
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                Box(Modifier.requiredSize(320.dp, 144.dp).testTag("menu-host")) {
-                    MenuBar(MenuBarState(true, true, backgroundColor = Color.Black),
-                        quickActions(ToolbarButton.DEFAULT_MENU) { opened += it })
-                }
-            }
-        }
-        rule.onNodeWithTag("menu-item:ocr").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("menu-item:settings").assertIsDisplayed().performClick()
-        rule.runOnIdle { assertEquals(listOf(ToolbarButton.OCR, ToolbarButton.SETTINGS), opened) }
-        rule.assertGeometry("menu-host", "OCR 首屏入口")
-    }
-
     @Test fun eightDefaultItemsFitOnePageAtMinimumNormalFontHeight() {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {

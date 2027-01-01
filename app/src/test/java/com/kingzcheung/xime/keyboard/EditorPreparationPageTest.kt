@@ -5,24 +5,24 @@ import org.junit.Test
 
 class EditorPreparationPageTest {
     private val keyboard = KeyboardPage.Main(MainType.FULL)
-    private fun ocr() = KeyboardPage.Overlay(OverlayRoute.Ocr, emptyList(), keyboard)
+    private fun tool() = KeyboardPage.Overlay(OverlayRoute.Clipboard(0), emptyList(), keyboard)
 
-    @Test fun galleryReturnSurvivesEnginePreparationCompletingAfterPanelOpened() {
+    @Test fun toolSurvivesEnginePreparationCompletingAfterPanelOpened() {
         var page: KeyboardPage = keyboard // onStartInput resets the previous editor
-        page = ocr() // picker returns and onStartInputView opens the image preview
+        page = tool() // user opens a tool panel
         page = page.afterEditorPreparation(keyboard) // delayed FIFO preparation completes
-        assertEquals(OverlayRoute.Ocr, (page as KeyboardPage.Overlay).route)
+        assertEquals(OverlayRoute.Clipboard(0), (page as KeyboardPage.Overlay).route)
         assertEquals(keyboard, page.behind)
     }
 
-    @Test fun closingOcrBeforePreparationCompletesDoesNotReopenIt() {
-        var page: KeyboardPage = ocr()
+    @Test fun closingToolBeforePreparationCompletesDoesNotReopenIt() {
+        var page: KeyboardPage = tool()
         page = (page as KeyboardPage.Overlay).behind
         page = page.afterEditorPreparation(keyboard)
         assertEquals(keyboard, page)
     }
 
-    @Test fun switchingToAnotherToolWinsOverAnEarlierGalleryRequest() {
+    @Test fun switchingToAnotherToolWinsOverAnEarlierRequest() {
         val current = KeyboardPage.Overlay(OverlayRoute.Clipboard(0), emptyList(), keyboard)
         val result = current.afterEditorPreparation(keyboard) as KeyboardPage.Overlay
         assertEquals(OverlayRoute.Clipboard(0), result.route)
@@ -31,8 +31,8 @@ class EditorPreparationPageTest {
     @Test fun preparedHandwritingAndNumberLayoutsRemainBehindTheVisibleTool() {
         for (prepared in listOf(KeyboardPage.Main(MainType.HANDWRITING),
                 KeyboardPage.Panel(PanelType.NUMBER, MainType.FULL))) {
-            val result = ocr().afterEditorPreparation(prepared) as KeyboardPage.Overlay
-            assertEquals(OverlayRoute.Ocr, result.route)
+            val result = tool().afterEditorPreparation(prepared) as KeyboardPage.Overlay
+            assertEquals(OverlayRoute.Clipboard(0), result.route)
             assertEquals(prepared, result.behind)
         }
     }
@@ -47,7 +47,7 @@ class EditorPreparationPageTest {
         assertEquals(keyboard, result.behind)
     }
 
-    @Test fun aNewEditorKeepsItsOwnDefaultInsteadOfThePreviousEditorsOcr() {
+    @Test fun aNewEditorKeepsItsOwnDefaultInsteadOfThePreviousEditorsTool() {
         // The synchronous onStartInput reset is deliberately unchanged; no old overlay survives it.
         val newEditor = keyboard
         val numberKeyboard = KeyboardPage.Panel(PanelType.NUMBER, MainType.FULL)

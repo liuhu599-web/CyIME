@@ -72,7 +72,6 @@ object Credits {
                 "https://github.com/modelscope/FunASR"),
             CreditItem("3D-Speaker CAM++", "阿里巴巴 3D-Speaker", "字幕区分说话人", "Apache-2.0",
                 "https://github.com/modelscope/3D-Speaker"),
-            CreditItem("PP-OCRv5", "PaddlePaddle；RapidAI", "拍照识字", "Apache-2.0", "https://github.com/PaddlePaddle/PaddleOCR"),
             CreditItem("ochwpro", "bikeand(ModelScope)", "中文手写识别",
                 "MIT", "https://www.modelscope.cn/models/bikeand/ochwpro"),
         ),

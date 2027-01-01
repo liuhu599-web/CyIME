@@ -92,7 +92,6 @@ data class InputUIState(
     val editorBounds: HardwareCursorAnchor? = null,
     val cursorAnchor: HardwareCursorAnchor? = null,
     val showQuickSendForm: Boolean = false,
-    val ocrDraft: Boolean = false,
     val quickSendFormFocused: Boolean = false,
     /** 快捷发送表单内焦点是否在"触发编码"输入框（false=在文本输入框）；决定按键输入路由目标。 */
     val quickSendCodeFocused: Boolean = false,
@@ -127,7 +126,6 @@ data class InputUIState(
     val toolPanelUiNodes: List<com.kingzcheung.xime.plugin.core.config.UiNode>? = null,
     /** live 栏开着时模型下载进度 0~1（栏里输入框底下画一条进度线）；没在下载是 null。 */
     val toolPanelDownloadProgress: Float? = null,
-    val clipboardSyncEnabled: Boolean = false,
     /** 英文单词方案会替换母语方案，只记切入时的布局类型，旋转后按新窗口重新算高度。 */
     val englishWordSourceLayout: LayoutKind? = null,
 ) {

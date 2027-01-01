@@ -57,8 +57,6 @@ object VerificationCodeIntake {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(clip)
         }.onFailure { Log.w(TAG, "Could not copy verification code", it) }
-        // 「验证码发到其他设备」开着才发，只发给已配对的设备，见 VerificationCodeRelay。
-        com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.send(context, code, arrivedAt)
         announce(context)
     }
 

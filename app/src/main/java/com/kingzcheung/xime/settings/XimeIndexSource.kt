@@ -147,9 +147,11 @@ object XimeIndexSource {
     internal val RETIRED_PLUGIN_IDS = setOf(
         "online_asr", "typing_stats", "ai_translate", "translate", "ai_write", "kaomoji", "meme_bunny", "quick_send_demo",
         "funasr_asr", "tencent_asr", "volc_asr", "webdav_backup", "webdav_clipboard_sync", "ximed_sync",
-        // 日语是语言，不是插件（12-14）：开关只在「语言与方案」，词库在「模型 › 语言」。已装的启动时收掉（JapanesePlugin.retireOnce）。
+        // 日语是语言，不是插件（12-14）。已装的启动时收掉（JapanesePlugin.retireOnce）。
         "japanese",
-    ).mapTo(HashSet()) { "com.kingzcheung.xime.plugin.$it" }
+        // 字幕、录音转文字宿主已删：随包目录不再带，线上旧索引列了也隐藏、不自动放按钮。
+        "caption",
+    ).mapTo(HashSet()) { "com.kingzcheung.xime.plugin.$it" } + "com.cyletix.cyime.plugin.transcribe"
 
     /** 已下架的插件；老包的 manifest 里也有只写短 id（如 ai_translate）的。 */
     internal fun isRetiredPlugin(pluginId: String): Boolean =

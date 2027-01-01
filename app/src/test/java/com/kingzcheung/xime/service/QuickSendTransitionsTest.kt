@@ -11,7 +11,7 @@ class QuickSendTransitionsTest {
         for (state in listOf(
             QuickSendTransitions.open(InputUIState()),
             QuickSendTransitions.open(InputUIState(), itemId = 7, text = "地址", code = "dz"),
-            QuickSendTransitions.open(InputUIState(), text = "识别结果", ocr = true),
+            QuickSendTransitions.open(InputUIState(), text = "识别结果"),
         )) {
             assertTrue(state.showQuickSendForm)
             assertEquals(InputTarget.QuickSend(code = false), state.inputTarget)
@@ -20,19 +20,18 @@ class QuickSendTransitionsTest {
         val edit = QuickSendTransitions.open(InputUIState(), itemId = 7, text = "地址", code = "dz")
         assertEquals(7L, edit.quickSendEditingItemId)
         assertEquals("dz", edit.quickSendEditingItemCode)
-        assertFalse(edit.ocrDraft)
     }
 
-    /** Closing an OCR draft or an edit leaves nothing of it for the next opening. */
+    /** Closing a draft or an edit leaves nothing of it for the next opening. */
     @Test fun closingLeavesTheSameStateWhateverWasOpen() {
-        val fromOcr = QuickSendTransitions.close(
-            QuickSendTransitions.codeFocus(QuickSendTransitions.open(InputUIState(), text = "x", ocr = true), true), "搜索")
+        val fromDraft = QuickSendTransitions.close(
+            QuickSendTransitions.codeFocus(QuickSendTransitions.open(InputUIState(), text = "x"), true), "搜索")
         val fromEdit = QuickSendTransitions.close(QuickSendTransitions.open(InputUIState(), 3, "a", "b"), "搜索")
-        assertEquals(fromOcr, fromEdit)
-        assertEquals(InputTarget.Host, fromOcr.inputTarget)
-        assertFalse(fromOcr.showQuickSendForm || fromOcr.ocrDraft)
-        assertNull(fromOcr.quickSendEditingItemId)
-        assertEquals("搜索", fromOcr.enterKeyText)
+        assertEquals(fromDraft, fromEdit)
+        assertEquals(InputTarget.Host, fromDraft.inputTarget)
+        assertFalse(fromDraft.showQuickSendForm)
+        assertNull(fromDraft.quickSendEditingItemId)
+        assertEquals("搜索", fromDraft.enterKeyText)
     }
 
     @Test fun focusMovesBetweenTextAndCode() {

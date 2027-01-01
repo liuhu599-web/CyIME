@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.clipboard.ClipboardItem
-import com.kingzcheung.xime.ui.menubar.ClearClipboardConfirmOverlay
 import com.kingzcheung.xime.ui.menubar.ClipboardView
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
@@ -50,63 +49,7 @@ class LayoutGeometryGateTest {
         assertTrue(rule.geometryIssues("overlap-fixture").any { it.contains("相互遮挡") })
     }
 
-    @Test fun clearConfirmationMatrixKeepsActionsReadableAndClickable() {
-        data class Viewport(val width: Int, val height: Int, val font: Float)
-        val viewport = mutableStateOf(Viewport(280, 120, 1f))
-        var cancelled = 0
-        var confirmed = 0
-        rule.setContent {
-            val v = viewport.value
-            CompositionLocalProvider(LocalDensity provides Density(1f, v.font)) {
-                MaterialTheme { Box(Modifier.requiredSize(v.width.dp, v.height.dp).testTag("confirmation-host")) {
-                    key(v) { ClearClipboardConfirmOverlay(12345, Color.LightGray, Color.White,
-                        Color.Black, Color.DarkGray, { cancelled++ }, { confirmed++ }) }
-                } }
-            }
-        }
-        for (width in listOf(240, 360, 800)) for (height in listOf(104, 140, 220, 360)) for (font in listOf(1f, 1.3f, 2f)) {
-            val v = Viewport(width, height, font)
-            rule.runOnIdle { viewport.value = v }
-            val issues = rule.geometryIssues("confirmation-host", allowViewportClipping = false)
-            assertTrue("$v\n${issues.joinToString("\n")}", issues.isEmpty())
-            for (tag in listOf("clipboard-clear-cancel", "clipboard-clear-confirm")) {
-                val action = rule.onNodeWithTag(tag)
-                val rect = action.fetchSemanticsNode().boundsInRoot
-                assertTrue("$v $tag 应至少 48dp 高: $rect", rect.height >= 47f)
-                action.assertIsDisplayed().performClick()
-            }
-        }
-        assertEquals(36, cancelled)
-        assertEquals(36, confirmed)
-    }
 
-    @Test fun actualClipboardRouteUsesWholePanelForConfirmationAndCancelPreservesItems() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = KeyboardViewModel(app)
-        val size = mutableStateOf(280 to 140)
-        rule.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
-            MaterialTheme { Box(Modifier.requiredSize(size.value.first.dp, size.value.second.dp).testTag("clipboard-host")) {
-                ClipboardView(listOf(ClipboardItem(1, "保留的内容")), emptyList(), 0,
-                    Color.LightGray, Color.Black, Color.White, vm, { _, _ -> })
-            } }
-        } }
-        for (v in listOf(280 to 140, 360 to 200, 800 to 180)) {
-            rule.runOnIdle { size.value = v }
-            rule.onNodeWithContentDescription("清空剪贴板").performClick()
-            val issues = rule.geometryIssues("clipboard-clear-overlay", allowViewportClipping = false)
-            assertTrue("实际剪贴板 $v\n${issues.joinToString("\n")}", issues.isEmpty())
-            val host = rule.onNodeWithTag("clipboard-host").fetchSemanticsNode().boundsInRoot
-            val overlay = rule.onNodeWithTag("clipboard-clear-overlay").fetchSemanticsNode().boundsInRoot
-            assertEquals(host, overlay)
-            val folder = java.io.File(app.getExternalFilesDir(null), "layout-gate").apply { mkdirs() }
-            java.io.File(folder, "clipboard-${v.first}-${v.second}.png").outputStream().use {
-                rule.onNodeWithTag("clipboard-host").captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
-            rule.onNodeWithTag("clipboard-clear-cancel").performClick()
-            rule.onNodeWithText("保留的内容").assertExists()
-            rule.onNodeWithTag("clipboard-clear-overlay").assertDoesNotExist()
-        }
-    }
 
     @Test fun clipboardPreviewPillShrinksForShortTextAndScrollsLongText() {
         data class Scenario(val width: Int, val font: Float, val dark: Boolean, val text: String)
