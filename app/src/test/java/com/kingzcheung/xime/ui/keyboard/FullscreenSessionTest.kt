@@ -85,6 +85,46 @@ class FullscreenSessionTest {
         assertTrue(fullscreenStepAllowed(nowMs = 1280, lastStepAtMs = 1000))
     }
 
+    @Test fun cursorStepPacerSpacesFastDragStepsWithoutDropping() {
+        // 快滑步进间隔最短 24ms 会互相打断播报：第一步立即走，后续步排队按 50ms
+        // 间隔依次发出，一步不丢（丢步光标会少走），顺序不乱。
+        val pacer = FullscreenCursorStepPacer()
+        val steps = listOf(
+            FullscreenCursorStep(1, "event=single-cursor"),
+            FullscreenCursorStep(1, "event=single-cursor"),
+            FullscreenCursorStep(-1, "event=single-cursor src=up-finish"),
+        )
+        assertEquals(listOf(steps[0]), pacer.offer(steps, nowMs = 1000))
+        assertEquals(2, pacer.pendingCount)
+        assertEquals(26L, pacer.nextDelayMs(nowMs = 1024))
+        assertEquals(emptyList<FullscreenCursorStep>(), pacer.drain(nowMs = 1049))
+        assertEquals(listOf(steps[1]), pacer.drain(nowMs = 1050))
+        // 间隔内新到的步继续排队，不插队、不丢弃。
+        assertEquals(emptyList<FullscreenCursorStep>(),
+            pacer.offer(listOf(FullscreenCursorStep(1, "event=single-cursor")), nowMs = 1074))
+        assertEquals(listOf(steps[2]), pacer.drain(nowMs = 1100))
+        assertEquals(1, pacer.pendingCount)
+        assertEquals(listOf(FullscreenCursorStep(1, "event=single-cursor")),
+            pacer.drain(nowMs = 1150))
+        assertEquals(0, pacer.pendingCount)
+        assertEquals(null, pacer.nextDelayMs(nowMs = 1200))
+    }
+
+    @Test fun cursorStepPacerClearDropsPendingButKeepsSpacing() {
+        // 新一轮手势/上屏清掉排队步防串扰；上一句播报时刻保留，紧接着的新步
+        // 仍隔满 50ms 才发，不被上一句打断。
+        val pacer = FullscreenCursorStepPacer()
+        val first = FullscreenCursorStep(1, "event=hover-cursor")
+        assertEquals(listOf(first), pacer.offer(
+            listOf(first, FullscreenCursorStep(1, "event=hover-cursor")), nowMs = 2000))
+        pacer.clear()
+        assertEquals(0, pacer.pendingCount)
+        assertEquals(emptyList<FullscreenCursorStep>(), pacer.drain(nowMs = 2100))
+        val next = FullscreenCursorStep(-1, "event=hover-cursor")
+        assertEquals(emptyList<FullscreenCursorStep>(), pacer.offer(listOf(next), nowMs = 2024))
+        assertEquals(listOf(next), pacer.drain(nowMs = 2050))
+    }
+
     @Test fun twoFingerQuickVsDragClassification() {
         // 300ms 内抬起横移满 80dp：快速右滑收键盘、快速左滑删一字。
         assertEquals(TwoFingerGesture.QUICK_RIGHT_HIDE,

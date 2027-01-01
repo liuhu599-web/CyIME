@@ -173,6 +173,56 @@ internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 120L
 internal fun fullscreenStepAllowed(nowMs: Long, lastStepAtMs: Long): Boolean =
     nowMs - lastStepAtMs >= FULLSCREEN_STEP_MIN_INTERVAL_MS
 
+/** 全屏单指拖光标轻节流间隔：快滑实测步进间隔最短 24ms，连续播报会被读屏打断吞字。 */
+internal const val FULLSCREEN_CURSOR_STEP_MIN_INTERVAL_MS = 50L
+
+/** 待发出的拖光标一步：方向加日志来源（只记来源不记文字）。 */
+internal data class FullscreenCursorStep(val dir: Int, val source: String)
+
+/**
+ * 拖光标步进节流器（纯逻辑单测）：第一步立即发出，后续步至少隔 50ms 依次发出。
+ * 与选字节流不同，这里不丢步——每步对应光标走一字，丢步会让光标少走、抬手也补不回；
+ * 快滑多出的步先排队，手指停下或抬起后继续按间隔走完，每字都有机会朗读。
+ */
+internal class FullscreenCursorStepPacer(
+    private val minIntervalMs: Long = FULLSCREEN_CURSOR_STEP_MIN_INTERVAL_MS,
+) {
+    private val pending = ArrayDeque<FullscreenCursorStep>()
+    private var lastEmittedAtMs: Long? = null
+
+    val pendingCount: Int get() = pending.size
+
+    /** 新步入队并尝试发出一步；返回本次实际发出的步（0 或 1 步）。 */
+    fun offer(steps: List<FullscreenCursorStep>, nowMs: Long): List<FullscreenCursorStep> {
+        pending.addAll(steps)
+        return drain(nowMs)
+    }
+
+    /** 到间隔才发出队首一步；没到间隔或队列为空返回空。 */
+    fun drain(nowMs: Long): List<FullscreenCursorStep> {
+        if (pending.isEmpty()) return emptyList()
+        val last = lastEmittedAtMs
+        if (last != null && nowMs - last < minIntervalMs) return emptyList()
+        lastEmittedAtMs = nowMs
+        return listOf(pending.removeFirst())
+    }
+
+    /** 下一步还要等多久；队列为空返回 null（不用再排定时器）。 */
+    fun nextDelayMs(nowMs: Long): Long? {
+        if (pending.isEmpty()) return null
+        val last = lastEmittedAtMs ?: return 0L
+        return (minIntervalMs - (nowMs - last)).coerceAtLeast(0L)
+    }
+
+    /**
+     * 清掉还没发出的步（新一轮手势/双指/上屏/回半屏/窗口摘除时防旧步串扰）。
+     * 上次发出时刻保留：紧接着的新步仍与上一句播报隔开，不被打断。
+     */
+    fun clear() {
+        pending.clear()
+    }
+}
+
 internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommitAtMs: Long): Boolean =
     nowMs - lastSlideAtMs > FULLSCREEN_SLIDE_CLICK_GUARD_MS &&
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
@@ -481,6 +531,14 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var hoverDragMode = false
     private var hoverHorizontalLocked = false
     private val hoverCursorSlide = FullscreenSlideTracker(stepPx)
+    // 拖光标轻节流：raw 与 hover 两条路共用一个节流器，步不丢、按 50ms 间隔依次发出。
+    private val singleCursorPacer = FullscreenCursorStepPacer()
+    private var singleCursorDrainScheduled = false
+    private val drainSingleCursorSteps = Runnable {
+        singleCursorDrainScheduled = false
+        emitSingleCursorSteps(singleCursorPacer.drain(System.currentTimeMillis()))
+        scheduleSingleCursorDrain()
+    }
     private val enterSingleDragMode = Runnable {
         if (singleDragMode || twoFingerActive) return@Runnable
         singleDragMode = true
@@ -530,6 +588,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
             "event=commit source=$source allowed=$allowed sinceSlideMs=${now - lastSlideAtMs}")
         if (!allowed) return
         lastCommitAtMs = now
+        // 真上屏/跳开头结尾前清掉排队中的拖光标步，防上屏后旧步再挪光标。
+        clearPendingSingleCursorSteps()
         // 没有候选（含联想）时双击不空上屏，改跳光标开头/结尾切换。
         if (hasCandidates) onCommit() else {
             FileLogger.diagnostic("FullscreenSelect", "event=double-tap-no-candidate source=$source")
@@ -547,6 +607,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         val now = System.currentTimeMillis()
         if (now - lastCommitAtMs <= FULLSCREEN_COMMIT_DEDUPE_MS) return
         lastCommitAtMs = now
+        clearPendingSingleCursorSteps()
         FileLogger.diagnostic("FullscreenSelect", "event=single-swipe-up-commit source=$source")
         onCommit()
     }
@@ -579,12 +640,57 @@ private class FullscreenGestureView(context: Context) : View(context) {
     }
 
     /**
+     * 拖光标步进轻节流入口：步先入队，第一步立即移光标朗读，后续步按 50ms 间隔
+     * 依次发出（不丢步、光标不短走）；快滑排队的步在停下/抬手后继续走完。
+     * [source] 是日志片段（如 event=single-cursor），发出时才记日志与轻震。
+     */
+    private fun enqueueSingleCursorSteps(dirs: List<Int>, source: String) {
+        if (dirs.isEmpty()) return
+        val steps = dirs.map { FullscreenCursorStep(it, source) }
+        emitSingleCursorSteps(singleCursorPacer.offer(steps, System.currentTimeMillis()))
+        if (singleCursorPacer.pendingCount > 0) {
+            FileLogger.diagnostic("FullscreenSelect",
+                "event=cursor-step-queued pending=${singleCursorPacer.pendingCount}")
+        }
+        scheduleSingleCursorDrain()
+    }
+
+    private fun emitSingleCursorSteps(steps: List<FullscreenCursorStep>) {
+        for (step in steps) {
+            FileLogger.diagnostic("FullscreenSelect", "${step.source} dir=${step.dir}")
+            // 全屏单指拖光标每移一字轻震（第43版重打用户定），与发出时机同步。
+            srFullscreenTick(this)
+            onSingleCursorStep(step.dir)
+        }
+    }
+
+    private fun scheduleSingleCursorDrain() {
+        if (singleCursorDrainScheduled) return
+        val delayMs = singleCursorPacer.nextDelayMs(System.currentTimeMillis()) ?: return
+        singleCursorDrainScheduled = true
+        handler.postDelayed(drainSingleCursorSteps, delayMs)
+    }
+
+    /** 清掉还没发出的拖光标步：新一轮手势/双指/上屏/回半屏/摘除时防旧步串扰。 */
+    private fun clearPendingSingleCursorSteps() {
+        if (singleCursorPacer.pendingCount > 0) {
+            FileLogger.diagnostic("FullscreenSelect",
+                "event=cursor-step-cleared pending=${singleCursorPacer.pendingCount}")
+        }
+        singleCursorPacer.clear()
+        handler.removeCallbacks(drainSingleCursorSteps)
+        singleCursorDrainScheduled = false
+    }
+
+    /**
      * 读屏触摸探索的主路：单指拖动产生 hover Enter/Move/Exit（与字母区零停稳同一机制）。
      * Enter 记锚点，Move 每满 40dp 选一个并朗读解释（onMove 里），Exit 清锚点。
      */
     override fun onHoverEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER -> {
+                // 新一轮手势开始：上一轮排队没走完的拖光标步作废，不与新动作串扰。
+                clearPendingSingleCursorSteps()
                 hoverSlide.enter(event.x)
                 hoverMoves = 0
                 hoverSteps = 0
@@ -629,12 +735,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     FileLogger.diagnostic("FullscreenSelect", "event=hover-drag-cursor-mode")
                 }
                 if (hoverDragMode) {
-                    for (dir in hoverCursorSlide.move(event.x)) {
-                        FileLogger.diagnostic("FullscreenSelect", "event=hover-cursor dir=$dir")
-                        // 全屏单指拖光标每移一字轻震（第43版重打用户定）。
-                        srFullscreenTick(this)
-                        onSingleCursorStep(dir)
-                    }
+                    enqueueSingleCursorSteps(hoverCursorSlide.move(event.x), "event=hover-cursor")
                 }
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
@@ -647,15 +748,13 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 } else if (fullscreenSingleSwipeDown(event.x - hoverDownX, event.y - hoverDownY,
                         fullscreenSwipeDownThresholdPx(height))) {
                     FileLogger.diagnostic("FullscreenSelect", "event=single-swipe kind=down-exit source=hover")
+                    clearPendingSingleCursorSteps()
                     onSwipeDownExit()
                 } else if (hoverDragMode) {
-                    // 抬手补没走完的移光标步数：无候选快滑 move 稀疏时也不丢步。
-                    for (dir in hoverCursorSlide.finish(event.x)) {
-                        FileLogger.diagnostic("FullscreenSelect",
-                            "event=hover-cursor dir=$dir src=exit-finish")
-                        srFullscreenTick(this)
-                        onSingleCursorStep(dir)
-                    }
+                    // 抬手补没走完的移光标步数：无候选快滑 move 稀疏时也不丢步，
+                    // 补的步同样进节流队列按间隔走完。
+                    enqueueSingleCursorSteps(hoverCursorSlide.finish(event.x),
+                        "event=hover-cursor src=exit-finish")
                 } else if (hoverSteps == 0 &&
                     (classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
                     SingleFingerGesture.QUICK_SELECT ||
@@ -715,6 +814,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         onDeleteDragEnd()
+        clearPendingSingleCursorSteps()
         handler.removeCallbacks(enterDragMode)
         handler.removeCallbacks(enterSingleDragMode)
         super.onDetachedFromWindow()
@@ -727,6 +827,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=raw-touch action=down pointers=${event.pointerCount}")
                 if (event.pointerCount == 1) {
+                    // 新一轮手势开始：上一轮排队没走完的拖光标步作废。
+                    clearPendingSingleCursorSteps()
                     touchSlide.enter(event.x)
                     rawDownAtMs = event.eventTime
                     rawLastX = event.x
@@ -750,6 +852,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     "event=raw-touch action=pointer-down pointers=${event.pointerCount}")
                 if (event.pointerCount == 2) {
                     handler.removeCallbacks(enterSingleDragMode)
+                    // 双指接管：单指排队中的拖光标步作废，防与删字/移光标串扰。
+                    clearPendingSingleCursorSteps()
                     singleDragMode = false
                     twoFingerActive = true
                     twoFingerDragMode = false
@@ -837,12 +941,8 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         singleCursorSlide.enter(event.x)
                     } else if (singleDragMode &&
                         rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
-                        for (dir in singleCursorSlide.move(event.x)) {
-                            FileLogger.diagnostic("FullscreenSelect", "event=single-cursor dir=$dir")
-                            // 全屏单指拖光标每移一字轻震（第43版重打用户定）。
-                            srFullscreenTick(this)
-                            onSingleCursorStep(dir)
-                        }
+                        enqueueSingleCursorSteps(singleCursorSlide.move(event.x),
+                            "event=single-cursor")
                     }
                     // 按下 60ms 内进的无候选移光标先不步进也不重置锚点：
                     // 防合成跳变只延迟判定，已滑距离保留，满 60ms 后累计步进不丢。
@@ -914,6 +1014,10 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 // 单指快速左右滑抬起选一个候选（300ms 内、横移满一步、横向为主）；
                 // 按住拖动已移光标不再选字；下滑回半屏优先（满上半屏一半）。
                 handler.removeCallbacks(enterSingleDragMode)
+                // 系统取消手势：排队中的拖光标步作废，不在取消后继续挪光标。
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    clearPendingSingleCursorSteps()
+                }
                 if (event.actionMasked == MotionEvent.ACTION_UP && !singleSwipeFired) {
                     val thresholdPx = fullscreenSwipeDownThresholdPx(height)
                     val duration = event.eventTime - rawDownAtMs
@@ -923,19 +1027,16 @@ private class FullscreenGestureView(context: Context) : View(context) {
                             fullscreenSingleSwipeDown(event.x - rawDownX, event.y - rawDownY, thresholdPx) -> {
                             FileLogger.diagnostic("FullscreenSelect",
                                 "event=single-swipe kind=down-exit source=raw-up")
+                            clearPendingSingleCursorSteps()
                             onSwipeDownExit()
                         }
                         fullscreenSingleSwipeUpCommit(event.x - swipeUpStartX, event.y - swipeUpStartY,
                             FULLSCREEN_SWIPE_UP_THRESHOLD_DP * density) -> trySwipeUpCommit("raw-swipe-up")
                         singleDragMode -> {
                             // 抬手补没走完的移光标步数：无候选快滑按下 60ms 内抬手、
-                            // 或 move 稀疏时也不丢步，补的每步照样移光标念解释。
-                            for (dir in singleCursorSlide.finish(event.x)) {
-                                FileLogger.diagnostic("FullscreenSelect",
-                                    "event=single-cursor dir=$dir src=up-finish")
-                                srFullscreenTick(this)
-                                onSingleCursorStep(dir)
-                            }
+                            // 或 move 稀疏时也不丢步，补的步进节流队列按间隔走完念解释。
+                            enqueueSingleCursorSteps(singleCursorSlide.finish(event.x),
+                                "event=single-cursor src=up-finish")
                         }
                         rawStepsEmitted == 0 &&
                             (classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
