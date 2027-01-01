@@ -48,6 +48,8 @@ internal fun KeyboardToolbarButton(
     /** 左侧并入的热区宽（最小修复）：候选与展开之间原 8dp 无语义死区改算展开的，
      *  图标位置不变（内容靠右排原格宽），手指越过候选右边缘立刻进展开、零死区。 */
     leadingHotZone: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 候选单轨生效时屏蔽自身悬停抬手：抬手只走外层轨道，clickable 语义落点保留。 */
+    srLiftSuppressed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // 双路共用一个去重闸（审核测试版展开误触）：screenReaderLiftOnly 抬手与 clickable
@@ -74,7 +76,7 @@ internal fun KeyboardToolbarButton(
         val shape = cornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: CircleShape
         Box(modifier.width(slotWidth + leadingHotZone)
             .height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp)
-            .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
+            .then(if (srLiftSuppressed) Modifier else Modifier.screenReaderLiftOnly(guardedClick, allowRightEdgeCommit))
             .clickable(source, indication = null, onClick = guardedClick),
             contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.width(slotWidth).height(if (LocalScreenReaderTyping.current) 48.dp else 40.dp),
@@ -89,7 +91,7 @@ internal fun KeyboardToolbarButton(
     }
     val side = if (LocalScreenReaderTyping.current) 52.dp else 40.dp
     Box(modifier.width(side + leadingHotZone).height(side).clip(CircleShape)
-        .screenReaderLiftOnly(guardedClick, allowRightEdgeCommit)
+        .then(if (srLiftSuppressed) Modifier else Modifier.screenReaderLiftOnly(guardedClick, allowRightEdgeCommit))
         .clickable(source, indication = null, onClick = guardedClick),
         contentAlignment = Alignment.CenterEnd) {
         Box(Modifier.width(side).height(side), contentAlignment = Alignment.Center) {

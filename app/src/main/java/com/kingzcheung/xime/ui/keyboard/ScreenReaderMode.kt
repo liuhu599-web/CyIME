@@ -243,7 +243,7 @@ internal fun resolveSrHoverExit(
     }
 }
 
-private object SrLift {
+internal object SrLift {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pending: Job? = null
 
@@ -418,7 +418,7 @@ private object SrFeedbackCache {
     }
 }
 
-private fun srVibrate(view: android.view.View, light: Boolean) {
+internal fun srVibrate(view: android.view.View, light: Boolean) {
     val cache = SrFeedbackCache.get(view.context)
     if (cache.hapticMode == "disabled") return
     if (cache.hapticMode != "enabled" && !cache.systemHapticOn) return

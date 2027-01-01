@@ -746,6 +746,21 @@ fun CandidateBar(
         val splitOuterX = splitGap?.outerX?.takeIf { joining?.joined != true }
         val outerInsets = if (splitOuterX == null) 0f to 0f
             else splitBarOuterInsets(splitOuterX, barView.liveWindowPosition(barRootOrigin, barWindowLoc).x, barWidthPx.toFloat())
+        // 候选单轨（审核测试版，用户下令彻底单轨）：只在读屏打字、有打字候选、展开按钮
+        // 在最右且中间没有辅助码/清空联想等其它格子时启用——整条候选行外层统一分区
+        // 结算抬手，子控件屏蔽自身悬停防双挂。明眼人模式、空闲工具栏、纯联想、辅助码、
+        // 清空、分体、滑行预览、笔画/整句编辑形态保持原样不回归。
+        val srTrackController = remember { SrCandidateTrackController() }
+        val srRightClearShown = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
+            callbacks.onClearAssociation != null && callbacks.onCancelInput == null
+        val srCandidateTrackEnabled = LocalScreenReaderTyping.current &&
+            state is CandidateBarState.ChineseCandidates && displayCandidates.isNotEmpty() &&
+            !isGlidePreview && splitGapX == null &&
+            strokeFilterLabel.isEmpty() && editCancelLabel.isEmpty() &&
+            !(auxCodeShown && onAuxCode != null) && !srRightClearShown &&
+            (if (candidatePageExpanded) callbacks.onBack != null
+            else hasAnyMore && callbacks.onShowMoreCandidates != null)
+        val srTrack = if (srCandidateTrackEnabled) srTrackController else null
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCandidateRowHeight provides candidateRowHeight,
             LocalArrangingToolbar provides ((page as? KeyboardPage.Overlay)?.route == OverlayRoute.ToolbarCustomize),
@@ -758,6 +773,8 @@ fun CandidateBar(
                 })
                 // 让开留白之后的宽：空闲工具栏每格、两端「<」「^」的宽都按它算（[idleToolbarCell]、[edgeSlot]）。
                 .onSizeChanged { toolbarRowWidth = with(rowDensity) { it.width.toDp() } }
+                // 单轨外层统一悬停分区（候选区+展开同一条轨道）；未启用时不挂，原样。
+                .then(if (srTrack != null) Modifier.srCandidateTrack(srTrack) else Modifier)
                 // 工具栏和候选互换（开始打字、上屏回到空闲）时新内容快速淡入，和键盘换页同一套；
                 // 只淡这一行的图标和字，不淡栏底色，候选从第一帧起就能点。
                 // 「候选出现动效」默认关（他 12-13 嫌晃）：关着时直接换。
@@ -876,6 +893,7 @@ fun CandidateBar(
                     onNearEnd = callbacks.onCandidateStripNearEnd,
                     scrollKey = (state as? CandidateBarState.ChineseCandidates)?.let { it.inputText to it.candidates.firstOrNull() },
                     itemPadding = candidateItemPadding,
+                    srTrack = srTrack,
                 )
                 }
             } else if (state !is CandidateBarState.Idle) PullToExpandCandidates(pullExpands, { pullExpand?.invoke() },
@@ -1130,7 +1148,8 @@ fun CandidateBar(
                             expanded = candidatePageExpanded, rotation = expansionRotation, restingFill = edgeButtonFill,
                             slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true,
                             allowRightEdgeCommit = true, commitDedupeMs = 150L,
-                            leadingHotZone = if (srExpandMergesGap) 8.dp else 0.dp)
+                            leadingHotZone = if (srExpandMergesGap) 8.dp else 0.dp,
+                            srTrack = srTrack)
                     }
                 }
             } else if ((rightCloses || rightHides) &&
@@ -1789,8 +1808,12 @@ fun CandidateItem(
     /** 比整条还宽的长候选缩小后的字号／两行，见 [CandidateFit]；平常为空。 */
     fit: CandidateFit? = null,
     allowSingleCharacterEdit: Boolean = false,
+    /** 候选单轨（审核测试版）：非空且读屏模式时本格登记进外层轨道、屏蔽自身悬停抬手，
+     *  只留语义节点与双击 onClick（与轨道抬手共用去重闸）。 */
+    srTrack: SrCandidateTrackController? = null,
 ) {
     val candidateContext = androidx.compose.ui.platform.LocalContext.current
+    val candidateView = LocalView.current
     // 解释标签缓存（审核测试版）：重组不重查解释表，滑过候选播报更跟手。
     val explainLabel = remember(text, reading, comment) {
         CharExplain.explain(candidateContext, text, reading = reading.ifEmpty { comment })
@@ -1800,6 +1823,9 @@ fun CandidateItem(
     val dropBounds = remember(dragSpace) { CandidateHitBounds(dragSpace::bounds) }
     val currentClick by rememberUpdatedState(onClick)
     val currentLongClick by rememberUpdatedState(onLongClick)
+    val currentExplainLabel by rememberUpdatedState(explainLabel)
+    val srTrackActive = srTrack != null && interactive && LocalScreenReaderTyping.current
+    val srTrackKey = srTrackCandidateKey(index)
     DisposableEffect(dropBounds, interactive) {
         if (interactive) CandidateDropTargets.shared.register(dropBounds, dropBounds::read) { currentClick() }
         onDispose {
@@ -1812,7 +1838,10 @@ fun CandidateItem(
             .then(if (interactive) Modifier.onGloballyPositioned(dropBounds::placed) else Modifier)
             // 手柄：从键盘第一行往上走进候选栏，A 上屏（1.16）。藏在栏边的那个不登记，走到边时栏先滑一格。
             .then(if (interactive) gamepadTarget(GamepadTargetKind.CANDIDATE) else Modifier)
-            .height(if (fit?.twoLines == true) maxOf(candidateItemHeight(fontSize), LocalCandidateRowHeight.current - 4.dp)
+            // 单轨时语义框铺满栏高：手指横滑时上下漂移不掉出候选语义框、焦点不落回首选；
+            // 分区仍按 x 判定，视觉上只有选中底色随之铺满栏高（仅读屏单轨形态）。
+            .height(if (srTrackActive) LocalCandidateRowHeight.current
+                else if (fit?.twoLines == true) maxOf(candidateItemHeight(fontSize), LocalCandidateRowHeight.current - 4.dp)
                 else candidateItemHeight(fontSize))
             .then(when {
                 !isSelected -> Modifier
@@ -1826,7 +1855,26 @@ fun CandidateItem(
             // 栏边藏起来的候选（interactive=false）不挂悬停（审核测试版）：旧版无条件挂
             // screenReaderLift，alpha(0)+clearAndSetSemantics 只清语义、pointerInput 还活着，
             // 展开断触后迟到焦点/Exit 落回隐藏首选会误上屏。
-            .then(if (interactive) Modifier.screenReaderLift(explainLabel, onClick, commitDedupeMs = 150L) else Modifier)
+            .then(when {
+                // 单轨生效：屏蔽子控件悬停抬手防与外层轨道双挂重复触发；保留语义节点与
+                // 双击 onClick 落点，语义点击与轨道抬手共用同一去重闸。
+                srTrackActive -> Modifier
+                    .clearAndSetSemantics {
+                        contentDescription = explainLabel
+                        role = Role.Button
+                        onClick {
+                            if (srTrack!!.tryCommit(srTrackKey)) {
+                                srVibrate(candidateView, light = false)
+                                currentClick()
+                            }
+                            true
+                        }
+                    }
+                    .srTrackRegister(srTrack!!, srTrackKey, index, isExpand = false,
+                        label = { currentExplainLabel }, action = { currentClick() })
+                interactive -> Modifier.screenReaderLift(explainLabel, onClick, commitDedupeMs = 150L)
+                else -> Modifier
+            })
             // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
             .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             // 读屏模式只留 screenReaderLift 一条入口（审核测试版）：不再叠 combinedClickable
@@ -2053,15 +2101,28 @@ private fun CandidateExpansionButton(
     allowRightEdgeCommit: Boolean = false,
     commitDedupeMs: Long = 0L,
     leadingHotZone: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 候选单轨（审核测试版）：非空时展开格登记进外层轨道、屏蔽自身悬停抬手，
+     *  语义点击与轨道抬手共用同一去重闸。 */
+    srTrack: SrCandidateTrackController? = null,
 ) {
     // 第37版展开/收起与全键盘同一零停稳：滑过不触发、抬手落在它上面才展开或收起，
     // 不再已展开时停留 300ms。
-    KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentExpanded by rememberUpdatedState(expanded)
+    val gatedClick: () -> Unit = {
+        if (srTrack == null || srTrack.tryCommit(SR_TRACK_EXPAND_KEY)) currentOnClick()
+    }
+    KeyboardToolbarButton(gatedClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill, allowRightEdgeCommit = allowRightEdgeCommit,
-        commitDedupeMs = commitDedupeMs, leadingHotZone = leadingHotZone,
+        commitDedupeMs = if (srTrack != null) 0L else commitDedupeMs, leadingHotZone = leadingHotZone,
+        srLiftSuppressed = srTrack != null,
         modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
-            .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {
+            .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))
+            .then(if (srTrack != null) Modifier.srTrackRegister(srTrack, SR_TRACK_EXPAND_KEY,
+                SrTrackCellSpan.EXPAND_ORDER, isExpand = true,
+                label = { if (currentExpanded) "返回键盘" else "展开候选词" },
+                action = { currentOnClick() }) else Modifier)) {
         Icon(CANDIDATE_EXPANSION_ARROW,
             contentDescription = if (expanded) "返回键盘" else "展开候选词",
             tint = foreground, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current).rotate(rotation))
@@ -2897,6 +2958,8 @@ internal fun FixedCandidateStrip(
      * 露全它就滑到头了；一屏没排满时调 [onNearEnd] 接上后面的。
      */
     firstScreenOnly: Boolean = false,
+    /** 候选单轨登记表（审核测试版）：非空时可见候选登记进外层轨道。 */
+    srTrack: SrCandidateTrackController? = null,
 ) {
     // 候选边界无缝（审核测试版）：读屏模式把候选间 4dp 间距并入每项左右内边距，
     // 相邻候选命中区相连无死区，手指滑过边界直接进下一候选；总宽不变、字位不变。
@@ -3126,6 +3189,7 @@ internal fun FixedCandidateStrip(
                 readings = comments,
                 corrections = correctedCandidates,
                 selectionFill = itemDrawsFill,
+                srTrack = srTrack,
                 onFocusedBounds = { focusedBounds = it; focusedOnScreen = true },
                 onFocusedGone = { focusedOnScreen = false },
                 firstScreenOnly = firstScreenOnly)
@@ -3166,7 +3230,8 @@ internal fun FixedCandidateStrip(
                     onSentenceSelectionEnd = callbacks.onSentenceSelectionEnd.takeIf { index == 0 && !showNumberLabels },
                     learned = index < candidates.size && all[index] in learnedCandidates,
                     correction = if (index < candidates.size) correctedCandidates[all[index]].orEmpty() else "",
-                    selectionFill = itemDrawsFill, horizontalPadding = effectiveItemPadding, fit = window.fits[index])
+                    selectionFill = itemDrawsFill, horizontalPadding = effectiveItemPadding, fit = window.fits[index],
+                    srTrack = srTrack)
                 }
             }
         }
@@ -3197,6 +3262,7 @@ private fun ScrollableCandidateRow(
     onFocusedBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
     onFocusedGone: () -> Unit,
     firstScreenOnly: Boolean = false,
+    srTrack: SrCandidateTrackController? = null,
 ) {
     val start = shown.first.takeUnless { shown.isEmpty() } ?: 0
     val showDividers = candidateDividersShown(itemSpacing, itemPadding)
@@ -3341,7 +3407,8 @@ private fun ScrollableCandidateRow(
                 learned = numbered && all[index] in LocalLearnedCandidates.current,
                 correction = if (numbered) corrections[all[index]].orEmpty() else "",
                 selectionFill = selectionFill,
-                interactive = !hidden, horizontalPadding = itemPadding, fit = fits[index])
+                interactive = !hidden, horizontalPadding = itemPadding, fit = fits[index],
+                srTrack = srTrack)
         }
     }
 }
