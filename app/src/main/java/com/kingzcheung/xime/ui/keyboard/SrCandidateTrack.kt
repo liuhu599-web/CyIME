@@ -126,7 +126,7 @@ internal const val SR_TRACK_COMMIT_DEDUPE_MS = 150L
  * 最新登记分区结算。标签/动作走回调读最新值，槽位复用不拿旧候选上屏。
  * 去重闸按格共用：轨道抬手与语义双击同一次手势只放行一次。
  */
-internal class SrCandidateTrackController {
+class SrCandidateTrackController {
     internal class Cell(
         val key: String,
         val order: Int,
@@ -139,7 +139,7 @@ internal class SrCandidateTrackController {
     private val cells = LinkedHashMap<String, Cell>()
     private val lastCommitAtMs = HashMap<String, Long>()
 
-    fun register(key: String, order: Int, isExpand: Boolean, bounds: Rect,
+    internal fun register(key: String, order: Int, isExpand: Boolean, bounds: Rect,
                  label: () -> String, action: () -> Unit) {
         val existing = cells[key]
         if (existing == null) {
@@ -151,11 +151,11 @@ internal class SrCandidateTrackController {
         }
     }
 
-    fun unregister(key: String) { cells.remove(key) }
+    internal fun unregister(key: String) { cells.remove(key) }
 
-    fun cell(key: String): Cell? = cells[key]
+    internal fun cell(key: String): Cell? = cells[key]
 
-    fun partition(trackLeftPx: Float, trackRightPx: Float): List<SrTrackPartitionCell> =
+    internal fun partition(trackLeftPx: Float, trackRightPx: Float): List<SrTrackPartitionCell> =
         srTrackPartition(
             cells.values.map {
                 SrTrackCellSpan(it.key, it.order, it.bounds.left, it.bounds.right, it.isExpand)
