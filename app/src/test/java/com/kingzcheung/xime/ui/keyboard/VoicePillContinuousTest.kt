@@ -46,6 +46,7 @@ class VoicePillContinuousTest {
     }
 
     @Test fun `tapping the switch flips continuous voice and shows the new state`() {
+        AppFonts.initialize(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
         val changes = mutableListOf<Boolean>()
         var on by mutableStateOf(false)
         rule.setContent {

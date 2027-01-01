@@ -538,7 +538,6 @@ object SettingsPreferences {
             if (kept.size != ids.size) editor.putString(key, kept.joinToString(","))
         }
         editor.apply()
-        if (pluginId == "com.cyletix.cyime.plugin.transcribe") setTranscribeActive(context, false)
     }
 
     /** 插件按钮现在在哪：设置里「用法」那一行照这个写。 */
@@ -1227,14 +1226,6 @@ object SettingsPreferences {
         return com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.isEnabled(context, pluginId, installed?.enabled ?: true)
     }
 
-    fun isTranscribeActive(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_TRANSCRIBE_ACTIVE, false)
-
-    fun setTranscribeActive(context: Context, active: Boolean) =
-        getPrefs(context).edit().putBoolean(KEY_TRANSCRIBE_ACTIVE, active).apply()
-
-    private const val KEY_TRANSCRIBE_ACTIVE = "transcribe_plugin_active"
-
     fun setPluginEnabled(context: Context, pluginId: String, enabled: Boolean) {
         com.kingzcheung.xime.plugin.core.config.PluginEnablementStore.setEnabled(context, pluginId, enabled)
         // 通讯录插件：关掉立刻丢掉内存里的通讯录，打开（已授权）就后台读入。
@@ -1243,7 +1234,7 @@ object SettingsPreferences {
             android.os.Handler(android.os.Looper.getMainLooper()).post { com.kingzcheung.xime.contacts.ContactSuggestions.sync(app) }
         }
     }
-    
+
     fun isSmartPredictionEnabled(context: Context): Boolean {
         val prefs = getPrefs(context)
         return if (prefs.contains(KEY_CHINESE_PREDICTION)) prefs.getBoolean(KEY_CHINESE_PREDICTION, true)
