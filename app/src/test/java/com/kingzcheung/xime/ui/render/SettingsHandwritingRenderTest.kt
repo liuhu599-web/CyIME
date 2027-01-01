@@ -57,7 +57,7 @@ class SettingsHandwritingRenderTest {
         "home" -> SettingsMainContent(onNavigateToSchema = {}, onNavigateToTheme = {}, onNavigateToKeyEffect = {},
             onNavigateToLayoutDisplay = {}, onNavigateToDictionary = {}, onNavigateToPlugins = {},
             onNavigateToSmartPrediction = {}, onNavigateToSpeechToText = {}, onNavigateToAbout = {})
-        "handwriting" -> HandwritingSettingsContent(onBack = {}, devTools = true)
+        "handwriting" -> HandwritingSettingsContent(onBack = {})
         "gestures" -> com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent(onBack = {}, initialPage = "gestures")
         "clipboard" -> com.kingzcheung.xime.ui.settings.ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {})
         "clipboard-groups" -> com.kingzcheung.xime.ui.settings.ClipboardGroupSettingsContent(onBack = {})

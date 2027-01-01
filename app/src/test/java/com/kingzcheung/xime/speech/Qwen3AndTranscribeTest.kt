@@ -92,10 +92,6 @@ class Qwen3AndTranscribeTest {
     }
 
     @Test
-    
-    @Test
-    
-    @Test
     fun `qwen3 text is cut at the first end marker so made up text after it never reaches the transcript`() {
         // sherpa-onnx 1.13.8 decodes past <|endoftext|> (k2-fsa/sherpa-onnx#4294)
         assertEquals("我们下周一开会。", cleanQwen3Text("我们下周一开会。<|endoftext|> Yeni Yeni Yeni"))
@@ -184,6 +180,4 @@ class Qwen3AndTranscribeTest {
         assertEquals("Thank you.", gate.refine("Thank you.", "").text)
         assertFalse(ThirdPassGate.isNoiseWord("Claude说的"))
     }
-
-    @Test
-    }
+}
