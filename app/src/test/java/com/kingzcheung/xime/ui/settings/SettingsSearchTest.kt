@@ -208,7 +208,7 @@ class SettingsJumpIndexTest {
             "左右滑展开距离", "自动保存字幕", "字幕", "按键音色",
         )
         assertFalse(SettingsSearchIndex.any { it.target == SEARCH_TARGET_CUSTOM_LAYOUT })
-        assertFalse(SettingsSearchIndex.any { it.target == LayoutInputCategory.Glide.route })
+        assertFalse(SettingsSearchIndex.any { it.target == "layout_input_glide" })
         assertFalse(SettingsSearchIndex.any { it.target == SettingsRoutes.MarketPlugins })
         assertFalse(SettingsSearchIndex.any { it.section == "时长与距离" })
     }

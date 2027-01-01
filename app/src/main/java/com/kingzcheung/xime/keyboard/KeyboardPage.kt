@@ -37,7 +37,6 @@ enum class PanelType {
 
 sealed interface OverlayRoute {
     data object Menu : OverlayRoute
-    data object Ocr : OverlayRoute
     data object SchemaList : OverlayRoute
     data class Clipboard(val tab: Int = 0, val phrases: Boolean = false) : OverlayRoute
     data object ToolbarCustomize : OverlayRoute

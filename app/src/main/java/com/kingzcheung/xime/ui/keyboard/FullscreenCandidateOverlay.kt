@@ -90,9 +90,33 @@ internal fun fullscreenSwipeDownThresholdPx(overlayHeightPx: Int): Float = overl
 internal fun fullscreenSingleSwipeDown(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx >= thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
-/** 单指上滑所选字上屏判定：上移满 80dp 且纵向为主，抬手才激活（滑过滑回不触发）。 */
+/** 单指上滑上屏距离（审核测试版 80→60dp）：单手快拨常只有 55–70dp，80 太严静默失效。 */
+internal const val FULLSCREEN_SWIPE_UP_THRESHOLD_DP = 60f
+
+/** 单指上滑所选字上屏判定：上移满阈值且纵向为主（斜度放宽 1.5→1.2，拇指自然斜推也算），
+ *  抬手才激活（滑过滑回不触发）。 */
 internal fun fullscreenSingleSwipeUpCommit(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
-    dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
+    dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.2f
+
+/** 横移锁定选候选判定（审核测试版抬高门槛）：旧 stepPx*0.5+1.5 倍，斜上滑起步带横移
+ *  先锁死横滑误切一个字再上滑上屏第二个；现 >0.8 步且横移 > 纵移 1.8 倍才锁。 */
+internal fun fullscreenHorizontalLock(dxPx: Float, dyPx: Float, stepPx: Float): Boolean =
+    abs(dxPx) > stepPx * 0.8f && abs(dxPx) > abs(dyPx) * 1.8f
+
+enum class SingleHorizontalAction { SELECT_CANDIDATE, DRAG_CURSOR, NONE }
+
+/**
+ * 单指横移锁定后干什么（纯逻辑单测）：有候选锁定选字（快滑选字照旧）；
+ * 无候选（候选与联想都空、只有编辑框文字）横滑直接进移光标，不等按住 300ms，
+ * 也不被横锁抢去空选字（旧版按下 300ms 内横滑只震动、光标不动还不朗读）。
+ * 横移没明显为主返回 NONE，继续等上滑/下滑/按住拖光标判定。
+ */
+internal fun fullscreenSingleHorizontalAction(hasCandidates: Boolean, dxPx: Float, dyPx: Float,
+    stepPx: Float): SingleHorizontalAction = when {
+    !fullscreenHorizontalLock(dxPx, dyPx, stepPx) -> SingleHorizontalAction.NONE
+    hasCandidates -> SingleHorizontalAction.SELECT_CANDIDATE
+    else -> SingleHorizontalAction.DRAG_CURSOR
+}
 
 /**
  * 下滑回半屏防读屏合成坐标跳变：按下 60ms 内不判定（合成点击），
@@ -140,8 +164,11 @@ internal fun classifyTwoFinger(durationMs: Long, dxPx: Float, dyPx: Float,
 internal fun fullscreenTwoFingerSwipeUp(dxPx: Float, dyPx: Float, thresholdPx: Float): Boolean =
     dyPx <= -thresholdPx && abs(dyPx) > abs(dxPx) * 1.5f
 
-/** 选字步进最小间隔：快速滑多步合并会逐个打断朗读听着像跳字，节流到朗读跟得上。 */
-internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 280L
+/**
+ * 选字步进最小间隔（审核测试版 280→120）：280 会吞掉正常快滑（实测间隔约 250ms
+ * 划两下丢一下）；120 允许新词打断上一句播报，手势不丢优先。
+ */
+internal const val FULLSCREEN_STEP_MIN_INTERVAL_MS = 120L
 
 internal fun fullscreenStepAllowed(nowMs: Long, lastStepAtMs: Long): Boolean =
     nowMs - lastStepAtMs >= FULLSCREEN_STEP_MIN_INTERVAL_MS
@@ -149,6 +176,21 @@ internal fun fullscreenStepAllowed(nowMs: Long, lastStepAtMs: Long): Boolean =
 internal fun fullscreenClickAllowed(nowMs: Long, lastSlideAtMs: Long, lastCommitAtMs: Long): Boolean =
     nowMs - lastSlideAtMs > FULLSCREEN_SLIDE_CLICK_GUARD_MS &&
         nowMs - lastCommitAtMs > FULLSCREEN_COMMIT_DEDUPE_MS
+
+/**
+ * 全屏当前选中索引（纯逻辑单测）：新音节/新联想列表刚到、归零还没落状态时
+ * （resetPending）按第 1 个算；否则用状态里的索引，夹到列表范围内。
+ * 调用方必须无条件读索引状态再传进来：旧写法只在归零判定不成立时才读状态，
+ * 新联想列表首帧没读到状态，滑动写索引不触发重组，onMove 闭包一直拿着
+ * 第 1 个算下一步，滑来滑去永远只到第 2 个（2027-01-01 真机实锤）。
+ */
+internal fun fullscreenEffectiveIndex(currentIndex: Int, size: Int, resetPending: Boolean): Int =
+    (if (resetPending) 0 else currentIndex).coerceIn(0, (size - 1).coerceAtLeast(0))
+
+/** 全屏滑动下一步索引：从实时索引出发（不靠闭包捕获的旧索引），到头停住不绕回。 */
+internal fun fullscreenNextIndex(currentIndex: Int, delta: Int, size: Int, resetPending: Boolean): Int =
+    (fullscreenEffectiveIndex(currentIndex, size, resetPending) + delta)
+        .coerceIn(0, (size - 1).coerceAtLeast(0))
 
 /**
  * 全屏选字测试版：键盘上方盖一层手势窗口。单指快速左右滑选字、按住拖动移光标、
@@ -407,6 +449,13 @@ private class FullscreenGestureView(context: Context) : View(context) {
     }
     private var rawDownX = 0f
     private var rawDownY = 0f
+    /** 按下原点（不随防跳变校准重置）：横移锁定按它算，免得头 60ms 锚点跟随吃掉横移量、锁定迟到。 */
+    private var rawStartX = 0f
+    private var rawStartY = 0f
+    /** 上滑上屏独立起点（审核测试版）：只在 ACTION_DOWN 记，不被下滑防跳变的 60ms
+     *  锚点覆盖吃掉快上滑前半段距离（旧版 rawDownY 被覆盖、上滑整次失效）。 */
+    private var swipeUpStartX = 0f
+    private var swipeUpStartY = 0f
     private var singleSwipeFired = false
     private var rawStepsEmitted = 0
     private var twoFingerDownAtMs = 0L
@@ -423,11 +472,14 @@ private class FullscreenGestureView(context: Context) : View(context) {
     private var hoverSteps = 0
     // 单指新分工：300ms 内快速左右滑选候选；按住超过 300ms 进拖动移光标（左右都移）。
     private var singleDragMode = false
+    // 横移已明显为主：取消移光标定时器并锁定选候选，滑慢一点不误进移光标（审核测试版）。
+    private var singleHorizontalLocked = false
     private val singleCursorSlide = FullscreenSlideTracker(stepPx)
     private var hoverDownAtMs = 0L
     private var hoverDownX = 0f
     private var hoverDownY = 0f
     private var hoverDragMode = false
+    private var hoverHorizontalLocked = false
     private val hoverCursorSlide = FullscreenSlideTracker(stepPx)
     private val enterSingleDragMode = Runnable {
         if (singleDragMode || twoFingerActive) return@Runnable
@@ -451,7 +503,7 @@ private class FullscreenGestureView(context: Context) : View(context) {
         isFocusableInTouchMode = false
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "全屏选字，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标"
+        contentDescription = "全屏选字，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选左右滑移光标念字、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标"
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -505,8 +557,13 @@ private class FullscreenGestureView(context: Context) : View(context) {
         return true
     }
 
-    /** 步进节流：280ms 内只走一个候选，多余步数丢弃并由调用方重锚，逐个不跳、朗读不被打断。 */
+    /** 步进节流：120ms 内只走一个候选，多余步数丢弃。无候选不空选字、不震动。 */
     private fun slideStep(dir: Int, source: String): Boolean {
+        if (!hasCandidates) {
+            FileLogger.diagnostic("FullscreenSelect",
+                "event=slide-no-candidate-skip source=$source dir=$dir")
+            return false
+        }
         val now = System.currentTimeMillis()
         if (!fullscreenStepAllowed(now, lastStepAtMs)) {
             FileLogger.diagnostic("FullscreenSelect", "event=slide-throttled source=$source dir=$dir")
@@ -535,13 +592,38 @@ private class FullscreenGestureView(context: Context) : View(context) {
                 hoverDownX = event.x
                 hoverDownY = event.y
                 hoverDragMode = false
+                hoverHorizontalLocked = false
                 FileLogger.diagnostic("FullscreenSelect", "event=hover-enter")
                 onHoverWhileFullscreen()
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
                 hoverMoves++
                 val elapsed = event.eventTime - hoverDownAtMs
-                if (!hoverDragMode && elapsed > SINGLE_FINGER_QUICK_MS) {
+                // 横移明显为主先锁定（审核测试版）：有候选锁定选字、不因超过 300ms
+                // 误进移光标，滑动中实时步进；无候选直接进移光标（锚点记按下原点，
+                // 已滑的距离不丢），不等按住 300ms、不空选字。
+                if (!hoverDragMode && !hoverHorizontalLocked) {
+                    when (fullscreenSingleHorizontalAction(hasCandidates,
+                        event.x - hoverDownX, event.y - hoverDownY, stepPx)) {
+                        SingleHorizontalAction.SELECT_CANDIDATE -> {
+                            hoverHorizontalLocked = true
+                            FileLogger.diagnostic("FullscreenSelect", "event=hover-horizontal-lock")
+                        }
+                        SingleHorizontalAction.DRAG_CURSOR -> {
+                            hoverDragMode = true
+                            hoverCursorSlide.enter(hoverDownX)
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=hover-drag-cursor-mode src=no-candidate-horizontal")
+                        }
+                        SingleHorizontalAction.NONE -> Unit
+                    }
+                }
+                if (!hoverDragMode && hoverHorizontalLocked) {
+                    for (dir in hoverSlide.move(event.x)) {
+                        if (slideStep(dir, "hover-slide")) hoverSteps++
+                    }
+                }
+                if (!hoverDragMode && !hoverHorizontalLocked && elapsed > SINGLE_FINGER_QUICK_MS) {
                     hoverDragMode = true
                     hoverCursorSlide.enter(event.x)
                     FileLogger.diagnostic("FullscreenSelect", "event=hover-drag-cursor-mode")
@@ -557,23 +639,34 @@ private class FullscreenGestureView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_HOVER_EXIT -> {
                 val duration = event.eventTime - hoverDownAtMs
-                // 抬手激活：上滑满 80dp 纵向为主上屏所选字；下滑满上半屏一半回半屏；
+                // 抬手激活：上滑满 60dp 纵向为主上屏所选字；下滑满上半屏一半回半屏；
                 // 滑动中不触发、滑过滑回（抬起位移不够）不触发。
                 if (fullscreenSingleSwipeUpCommit(event.x - hoverDownX,
-                        event.y - hoverDownY, 80f * density)) {
+                        event.y - hoverDownY, FULLSCREEN_SWIPE_UP_THRESHOLD_DP * density)) {
                     trySwipeUpCommit("hover-swipe-up")
                 } else if (fullscreenSingleSwipeDown(event.x - hoverDownX, event.y - hoverDownY,
                         fullscreenSwipeDownThresholdPx(height))) {
                     FileLogger.diagnostic("FullscreenSelect", "event=single-swipe kind=down-exit source=hover")
                     onSwipeDownExit()
-                } else if (!hoverDragMode &&
-                    classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
-                    SingleFingerGesture.QUICK_SELECT) {
+                } else if (hoverDragMode) {
+                    // 抬手补没走完的移光标步数：无候选快滑 move 稀疏时也不丢步。
+                    for (dir in hoverCursorSlide.finish(event.x)) {
+                        FileLogger.diagnostic("FullscreenSelect",
+                            "event=hover-cursor dir=$dir src=exit-finish")
+                        srFullscreenTick(this)
+                        onSingleCursorStep(dir)
+                    }
+                } else if (hoverSteps == 0 &&
+                    (classifySingleFinger(duration, event.x - hoverDownX, event.y - hoverDownY, stepPx) ==
+                    SingleFingerGesture.QUICK_SELECT ||
+                    (hoverHorizontalLocked && abs(event.x - hoverDownX) >= stepPx &&
+                        abs(event.x - hoverDownX) > abs(event.y - hoverDownY) * 1.5f))) {
                     val dir = if (event.x > hoverDownX) 1 else -1
                     if (slideStep(dir, "hover-quick")) hoverSteps++
                 }
                 hoverSlide.exit()
                 hoverDragMode = false
+                hoverHorizontalLocked = false
                 FileLogger.diagnostic("FullscreenSelect",
                     "event=hover-exit moves=$hoverMoves steps=$hoverSteps durationMs=$duration")
             }
@@ -640,9 +733,14 @@ private class FullscreenGestureView(context: Context) : View(context) {
                     rawLastY = event.y
                     rawDownX = event.x
                     rawDownY = event.y
+                    rawStartX = event.x
+                    rawStartY = event.y
+                    swipeUpStartX = event.x
+                    swipeUpStartY = event.y
                     rawStepsEmitted = 0
                     singleSwipeFired = false
                     singleDragMode = false
+                    singleHorizontalLocked = false
                     handler.removeCallbacks(enterSingleDragMode)
                     handler.postDelayed(enterSingleDragMode, SINGLE_FINGER_QUICK_MS)
                 }
@@ -695,19 +793,59 @@ private class FullscreenGestureView(context: Context) : View(context) {
                         if (jumpY > thresholdPx * 2.5f) FileLogger.diagnostic("FullscreenSelect",
                             "event=swipe-down-jump-ignored jumpPx=${jumpY.toInt()}")
                     }
+                    // 横移锁定分工：有候选锁选字（快滑选字照旧）；无候选（只有编辑框
+                    // 文字）直接进移光标，不等按住 300ms、不被横锁抢去空选字。
+                    // 移光标锚点记按下原点，已滑的距离不丢，满一步立刻移一字念解释，
+                    // 拖到开头/结尾念开头/结尾（播报在 onSingleCursorStep 下游）。
+                    if (!singleDragMode && !singleHorizontalLocked) {
+                        when (fullscreenSingleHorizontalAction(hasCandidates,
+                            event.x - rawStartX, event.y - rawStartY, stepPx)) {
+                            SingleHorizontalAction.SELECT_CANDIDATE -> {
+                                singleHorizontalLocked = true
+                                handler.removeCallbacks(enterSingleDragMode)
+                                FileLogger.diagnostic("FullscreenSelect",
+                                    "event=single-horizontal-lock")
+                            }
+                            SingleHorizontalAction.DRAG_CURSOR -> {
+                                singleDragMode = true
+                                handler.removeCallbacks(enterSingleDragMode)
+                                singleCursorSlide.enter(rawStartX)
+                                FileLogger.diagnostic("FullscreenSelect",
+                                    "event=single-drag-cursor-mode src=no-candidate-horizontal")
+                            }
+                            SingleHorizontalAction.NONE -> Unit
+                        }
+                    }
+                    // 原始触摸滑动中实时步进（审核测试版真机反馈右往左滑迟钝）：旧版 raw 路
+                    // 只在抬手走一步，步进时机被手势时长拖住；日志左右手势时长同为约 85ms、
+                    // 左滑步进间隔却更长。横移锁定后每满一步立刻选字（同 hover 路），
+                    // 抬手不再重复步进。防合成跳变：按下 60ms 内不步进、单次横跳过大重置锚点。
+                    if (!singleDragMode && singleHorizontalLocked) {
+                        if (jumpX > stepPx * 2.5f) {
+                            touchSlide.enter(event.x)
+                        } else if (rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
+                            for (dir in touchSlide.move(event.x)) {
+                                if (slideStep(dir, "raw-single-slide")) rawStepsEmitted++
+                            }
+                        }
+                    }
                     // 下滑回半屏抬手才激活（见抬起判定），滑动中不触发、滑过滑回不触发。
                     // 按住超过 300ms 的单指拖动移光标（左右都移、念左边字）；
-                    // 快速滑选字在抬起时判定，拖动中不选字。防合成坐标跳变同左右滑口径。
-                    if (singleDragMode && rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
+                    // 快速滑选字滑动中已步进，抬起只补没走完的一步。防合成坐标跳变同左右滑口径。
+                    if (singleDragMode && jumpX > stepPx * 2.5f) {
+                        // 单次横跳过大是合成坐标跳变，重置锚点不移光标。
+                        singleCursorSlide.enter(event.x)
+                    } else if (singleDragMode &&
+                        rawSlideStepAllowed(event.eventTime - rawDownAtMs, jumpX, stepPx)) {
                         for (dir in singleCursorSlide.move(event.x)) {
                             FileLogger.diagnostic("FullscreenSelect", "event=single-cursor dir=$dir")
                             // 全屏单指拖光标每移一字轻震（第43版重打用户定）。
                             srFullscreenTick(this)
                             onSingleCursorStep(dir)
                         }
-                    } else if (singleDragMode) {
-                        singleCursorSlide.enter(event.x)
                     }
+                    // 按下 60ms 内进的无候选移光标先不步进也不重置锚点：
+                    // 防合成跳变只延迟判定，已滑距离保留，满 60ms 后累计步进不丢。
                 }
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -787,17 +925,30 @@ private class FullscreenGestureView(context: Context) : View(context) {
                                 "event=single-swipe kind=down-exit source=raw-up")
                             onSwipeDownExit()
                         }
-                        fullscreenSingleSwipeUpCommit(event.x - rawDownX, event.y - rawDownY,
-                            80f * density) -> trySwipeUpCommit("raw-swipe-up")
-                        !singleDragMode &&
-                            classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
-                            SingleFingerGesture.QUICK_SELECT -> {
+                        fullscreenSingleSwipeUpCommit(event.x - swipeUpStartX, event.y - swipeUpStartY,
+                            FULLSCREEN_SWIPE_UP_THRESHOLD_DP * density) -> trySwipeUpCommit("raw-swipe-up")
+                        singleDragMode -> {
+                            // 抬手补没走完的移光标步数：无候选快滑按下 60ms 内抬手、
+                            // 或 move 稀疏时也不丢步，补的每步照样移光标念解释。
+                            for (dir in singleCursorSlide.finish(event.x)) {
+                                FileLogger.diagnostic("FullscreenSelect",
+                                    "event=single-cursor dir=$dir src=up-finish")
+                                srFullscreenTick(this)
+                                onSingleCursorStep(dir)
+                            }
+                        }
+                        rawStepsEmitted == 0 &&
+                            (classifySingleFinger(duration, event.x - rawDownX, event.y - rawDownY, stepPx) ==
+                            SingleFingerGesture.QUICK_SELECT ||
+                            (singleHorizontalLocked && abs(event.x - rawDownX) >= stepPx &&
+                                abs(event.x - rawDownX) > abs(event.y - rawDownY) * 1.5f)) -> {
                             val dir = if (event.x > rawDownX) 1 else -1
                             if (slideStep(dir, "raw-single-quick")) rawStepsEmitted++
                         }
                     }
                 }
                 singleDragMode = false
+                singleHorizontalLocked = false
                 touchSlide.exit()
             }
         }

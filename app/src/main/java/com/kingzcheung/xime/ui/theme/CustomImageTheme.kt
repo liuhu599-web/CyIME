@@ -181,7 +181,7 @@ object CustomImageTheme {
                 }
             }
         }
-        val bitmap = com.kingzcheung.xime.ocr.loadOcrGalleryImage(context, uri)
+        val bitmap = loadGalleryImage(context, uri)
         // 轮播图片一次选好几张，同一毫秒里也不能重名。
         val name = if (prefix == SLIDE_PREFIX) "$prefix${System.currentTimeMillis()}-${(0..99999).random()}.jpg"
             else "$prefix${System.currentTimeMillis()}.jpg"
@@ -301,5 +301,17 @@ object CustomImageTheme {
             .remove(com.kingzcheung.xime.settings.BackgroundMotionPreferences.KEY_SLIDE_PLACEMENTS).commit()) { "无法保存设置" }
         themesDir(context).listFiles()?.filter { it.name.startsWith(FILE_PREFIX) }?.forEach { it.delete() }
         return base
+    }
+
+    /** 有界解码用户选的背景图（最长边 2048，软件位图），坏图抛异常由调用方处理。 */
+    private fun loadGalleryImage(context: Context, uri: Uri): Bitmap {
+        return android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            val maxSide = maxOf(info.size.width, info.size.height)
+            val ratio = minOf(1f, 2048f / maxSide)
+            decoder.setTargetSize((info.size.width * ratio).toInt().coerceAtLeast(1),
+                (info.size.height * ratio).toInt().coerceAtLeast(1))
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        }
     }
 }

@@ -1,27 +1,19 @@
 package com.kingzcheung.xime.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.Download
 import androidx.compose.material.icons.twotone.Upload
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.kingzcheung.xime.ui.i18n.Text
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,61 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 「剪贴板同步」第二十七版已删（用户定）：入口和子项（扫码连接、跨网络网盘同步、同步服务选择、
- * WebDAV 同步入口、拉取间隔）都不再出现，读取处 SettingsPreferences.isClipboardSyncEnabled 强制关，
- * 同步引擎不再启动。这一页只剩停用说明，防旧搜索词条/路由跳进来时无处可去；
- * 路由与搜索索引在共用文件里，由父级统一清理。
- * WebDAV 账号与云端备份是另一条线（备份与恢复 › WebDAV 同步与备份），不受影响、没有动。
- * 导出/导入剪贴板保留在本文件下方，入口在剪贴板设置页。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ClipboardSyncSettingsContent(
-    onBack: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onNavigateToPlugins: () -> Unit = {},
-    @Suppress("UNUSED_PARAMETER") onOpenWebDav: () -> Unit = {},
-) {
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = { Text("剪贴板同步") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                ),
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
-                .settingsVerticalScroll(),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            SettingsSection(title = "剪贴板同步", content = {
-                Text(
-                    "剪贴板同步已停用，剪贴板只保存在本机。导出、导入在剪贴板设置里；" +
-                        "云备份已停用，备份只留本地，在「备份与恢复」里导出、导入。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            })
-        }
-    }
-}
 
-/**
- * 实际在用的同步插件（旧逻辑，同步已强制关、引擎不再启动）：偏好的插件不可用（或没选）时用第一个已启用的。
- * 保留给现有测试与底层代码，界面上不再出现。
- */
-internal fun <T> effectiveClipboardSyncPlugin(available: List<Pair<String, T>>, preferredId: String): Pair<String, T>? =
-    available.firstOrNull { it.first == preferredId } ?: available.firstOrNull()
+// 剪贴板同步已删；本文件只剩本地剪贴板导出/导入（入口在剪贴板设置页）。
 
 /**
  * 把剪贴板文字记录导出成用户自己保存的文件（TXT / JSON；第二十七版删 Markdown 导出，旧 Markdown 文件仍可导入），经系统的保存窗口；

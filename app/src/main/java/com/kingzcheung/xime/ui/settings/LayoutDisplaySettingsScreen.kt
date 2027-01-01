@@ -70,7 +70,6 @@ private val LayoutInputCategory.icon: androidx.compose.ui.graphics.vector.ImageV
     get() = when (this) {
         LayoutInputCategory.Qwerty -> Icons.TwoTone.Keyboard
         LayoutInputCategory.Nine -> Icons.TwoTone.Dialpad
-        LayoutInputCategory.Glide -> Icons.TwoTone.Gesture
     }
 
 @OptIn(ExperimentalMaterial3Api::class)

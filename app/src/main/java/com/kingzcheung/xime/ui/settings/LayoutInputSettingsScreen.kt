@@ -43,8 +43,6 @@ import com.kingzcheung.xime.ui.keyboard.toggleKeySlide
 internal enum class LayoutInputCategory(val route: String, val title: String, val description: String) {
     Qwerty("layout_input_qwerty", "26 键", "中英混输、字母错位、标点键、分词键"),
     Nine("layout_input_nine", "九键与 14 键", "中英混输、拂动选字母、双字母键、假名提示"),
-    /** 英文、中文 26 键和九键滑行原来分在 26 键、九键两页三个开关（用户 11-09「三个入口太乱」），合到这一页；存的值不变。 */
-    Glide("layout_input_glide", "滑行输入", "英文、中文、九键滑行"),
     ;
 
     /** 没开日语时不提假名提示（那一项不显示，用户 11-22）。 */
@@ -83,7 +81,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
     KeyboardSettingsScaffold(category.title, onBack, preview = true, example = when (category) {
         LayoutInputCategory.Qwerty -> com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Letters
         LayoutInputCategory.Nine -> com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Keypad
-        LayoutInputCategory.Glide -> com.kingzcheung.xime.keyboard.KeyboardPanelLaunch.Example.Letters
     }) { modifier ->
         Column(modifier.settingsVerticalScroll().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -221,44 +218,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     })
                     InputExperienceSettings(setOf(InputExperiencePart.FLICK_DISC, InputExperiencePart.KANA),
                         if (com.kingzcheung.xime.settings.LanguagePreferences.japaneseOn(context)) "拂动与假名提示" else "拂动提示")
-                }
-                LayoutInputCategory.Glide -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                // 三个布局各一行，存的还是原来三个开关（glide_typing_v2、glide_typing_chinese、t9_glide_typing），默认值不变。
-                // 12-13：三行就是三个键盘各自「键上滑动」选「滑行」；开一个只换掉那个键盘原来的滑动，别的键盘不变，没有锁。
-                SettingsSection(title = "布局", content = {
-                    SettingsToggleItem(Icons.TwoTone.Gesture, "英文滑行",
-                        "在英文键盘上划过字母输入整个单词；英文键盘的角标改为长按",
-                        checked = com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE in settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.OTHER_LETTERS], onCheckedChange = {
-                            settings = settings.toggleKeySlide(com.kingzcheung.xime.ui.keyboard.SlideKeyboard.OTHER_LETTERS, com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE, it)
-                            settings.save(context)
-                        },
-                        costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.GLIDE_TYPING)
-                    HorizontalDivider()
-                    SettingsToggleItem(Icons.TwoTone.Gesture, "中文滑行",
-                        "在全拼、双拼 26 键上划过拼音输入词语；这个键盘的角标改为长按，笔画、手写不再在它上面",
-                        checked = com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE in settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.CHINESE_LETTERS], onCheckedChange = {
-                            settings = settings.toggleKeySlide(com.kingzcheung.xime.ui.keyboard.SlideKeyboard.CHINESE_LETTERS, com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE, it)
-                            settings.save(context)
-                        },
-                        costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.CHINESE_GLIDE)
-                    ExternalGlideSchemeItems(settings) { settings = it; it.save(context) }
-                    HorizontalDivider()
-                    SettingsToggleItem(Icons.TwoTone.Gesture, "九键滑行",
-                        "在九键上一笔划过几个键输入词语，2～9 键的角标改为长按输入",
-                        checked = com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE in settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9], onCheckedChange = {
-                            settings = settings.toggleKeySlide(com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9, com.kingzcheung.xime.ui.keyboard.KeySlide.GLIDE, it)
-                            settings.save(context)
-                        },
-                        costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.T9_GLIDE)
-                })
-                SettingsSection(title = "选项", content = {
-                    SettingsToggleItem(Icons.TwoTone.Gesture, "逐字删除中文滑行",
-                        "删除键一次删掉滑行输入的一个字",
-                        checked = settings.deleteChineseGlideCharacter, onCheckedChange = {
-                            settings = settings.copy(deleteChineseGlideCharacter = it); settings.save(context)
-                        })
-                })
-                SettingsSection(title = "贡献", content = { GlidePracticeItem { onNavigate(SettingsRoutes.GlideContribute) } })
                 }
             }
             // 读屏版：底部指路只留还存在的页（滑行/主题字号/自定义按键入口已删）。

@@ -191,9 +191,6 @@ fun SettingsScreen(
             LayoutInputSettingsContent(LayoutInputCategory.Qwerty, onBack = { navController.popBackStack() },
                 onNavigate = { navController.navigate(it) })
         }
-        composable(SettingsRoutes.GlideContribute) {
-            GlideContributeScreen(onBack = { navController.popBackStack() })
-        }
         composable(SettingsRoutes.SmartPrediction) {
             SmartPredictionSettingsContent(onBack = { navController.popBackStack() })
         }
@@ -230,18 +227,11 @@ fun SettingsScreen(
                 onBack = { navController.popBackStack() }
             )
         }
-        composable(SettingsRoutes.ClipboardSync) {
-            ClipboardSyncSettingsContent(
-                onBack = { navController.popBackStack() },
-                onNavigateToPlugins = {}, // 第二十七版插件页已删
-                onOpenWebDav = {}, // 第二十七版云备份/WebDAV 已删，备份只留本地导出/导入
-            )
-        }
         composable(SettingsRoutes.ClipboardPanel) {
             ClipboardPanelSettingsContent(
                 onBack = { navController.popBackStack() },
                 onNavigateToGroups = { navController.navigate(SettingsRoutes.ClipboardGroups) },
-                onNavigateToSync = { navController.navigate(SettingsRoutes.ClipboardSync) },
+                onNavigateToSync = {},
             )
         }
         composable(SettingsRoutes.ClipboardGroups) {
@@ -291,25 +281,7 @@ fun SettingsScreen(
         }
         composable(SettingsRoutes.Handwriting) {
             HandwritingSettingsContent(onBack = { navController.popBackStack() },
-                onOpenModels = { navController.navigate(SettingsRoutes.ModelLocal) },
-                onOpenTraining = { navController.navigate(SettingsRoutes.HandwritingTraining) },
-                onOpenContribute = { navController.navigate(SettingsRoutes.HandwritingContribute) })
-        }
-        composable(SettingsRoutes.HandwritingContribute) {
-            HandwritingTrainingScreen(
-                onBack = { navController.popBackStack() },
-                contribute = true,
-            )
-        }
-        composable(SettingsRoutes.HandwritingTraining) {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            HandwritingTrainingScreen(
-                onBack = { navController.popBackStack() },
-                // 上次停在贡献题就接着写贡献题
-                contribute = androidx.compose.runtime.remember {
-                    com.kingzcheung.xime.handwriting.training.HandwritingContribution.lastOpened(context)
-                },
-            )
+                onOpenModels = { navController.navigate(SettingsRoutes.ModelLocal) })
         }
         composable(SettingsRoutes.Privacy) {
             PrivacyPolicyContent(
@@ -342,10 +314,12 @@ internal fun isBlockedSettingsRoute(route: String): Boolean {
         path.startsWith("plugin_detail/") || path.startsWith("plugin_settings/") ||
         path == SettingsRoutes.PluginSettings ||
         path.startsWith("model_market_detail/") || path.startsWith("schema_market_detail/") ||
-        path == SettingsRoutes.WebDav || // 云备份/WebDAV 已删，旧搜索/深链落首页
+        path == SettingsRoutes.WebDav || path == SettingsRoutes.ClipboardSync || // 云备份/WebDAV/剪贴板同步已删，旧搜索/深链落首页
         // 输入方案分类已删页：辅助码/日语输入/推荐配置引导/导入方案/九键与滑行布局子页，旧搜索跳转落首页不崩。
         path == SettingsRoutes.AuxCode || path == SettingsRoutes.JapaneseInput ||
         path == SettingsRoutes.SetupGuide || path == SettingsRoutes.SchemaImport ||
-        path == LayoutInputCategory.Nine.route || path == LayoutInputCategory.Glide.route ||
+        path == LayoutInputCategory.Nine.route || path == "layout_input_glide" ||
+        path == SettingsRoutes.HandwritingTraining || path == SettingsRoutes.HandwritingContribute ||
+        path == SettingsRoutes.GlideContribute ||
         path == SEARCH_TARGET_CUSTOM_LAYOUT // 布局管理已删，布局固定标准 26 键
 }

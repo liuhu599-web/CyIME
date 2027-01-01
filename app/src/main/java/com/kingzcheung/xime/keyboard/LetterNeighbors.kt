@@ -41,8 +41,35 @@ class NineKeyNeighbors(private val publish: (String) -> Unit) {
     private val keys = mutableMapOf<Char, LetterKeyRect>()
     fun place(digit: Char, rect: LetterKeyRect) {
         if (digit !in NINE_KEY_CODES) return
-        if (keys.put(digit, rect) != rect && keys.size == NINE_KEY_CODES.size)
-            publish(encodeKeyNeighbors(keys.toMap(), NINE_KEY_CODES, ";"))
+        if (keys.put(digit, rect) != rect && keys.size == NINE_KEY_CODES.size) {
+            val snapshot = keys.toMap()
+            NeighborEncodeAsync.submit({ encodeKeyNeighbors(snapshot, NINE_KEY_CODES, ";") }, publish)
+        }
+    }
+}
+
+/**
+ * 邻键表编码移出主线程（审核测试版）：place() 在布局回调（主线程）里量键位，
+ * 编码的距离计算改到单线程后台；只发布最新一代，旧布局结果丢弃不覆盖新表。
+ * publish 只是写 @Volatile 字段（ImeKeyRouter.letterNeighbors），后台线程安全。
+ */
+object NeighborEncodeAsync {
+    private val executor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "neighbor-encode").apply { isDaemon = true }
+    }
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+    fun submit(encode: () -> String, publish: (String) -> Unit) {
+        val gen = generation.incrementAndGet()
+        executor.execute {
+            val encoded = runCatching { encode() }.getOrDefault("")
+            if (generation.get() == gen) publish(encoded)
+        }
+    }
+    /** 单测等后台编码落定。 */
+    internal fun awaitIdle(timeoutMs: Long = 5000) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        executor.execute { latch.countDown() }
+        latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 }
 
@@ -71,14 +98,41 @@ fun encodeKeyNeighbors(keys: Map<Char, LetterKeyRect>, expected: Set<Char>, sepa
     if (keys.keys != expected || keys.values.any {
         !it.x.isFinite() || !it.y.isFinite() || !it.width.isFinite() || !it.height.isFinite() || it.width <= 0f || it.height <= 0f
     }) return ""
-    return keys.toSortedMap().entries.joinToString(separator) { (letter, a) ->
-        val near = keys.entries.asSequence().filter { it.key != letter }.map { (other, b) ->
-            val dx = ((b.x + b.width / 2) - (a.x + a.width / 2)) / ((a.width + b.width) / 2)
-            val dy = ((b.y + b.height / 2) - (a.y + a.height / 2)) / ((a.height + b.height) / 2)
-            other to hypot(dx, dy)
-        }.filter { it.second in 0.01f..1.3f }.sortedWith(compareBy({ it.second }, { it.first })).take(6)
-            .map { it.first }.joinToString("")
-        "$letter:$near"
+    // FloatArray 距离表代替 Sequence+Pair 装箱（审核测试版），排序口径不变：
+    // 距离升序、同距按键码升序、取最近 6 个、距离须在 0.01..1.3。
+    val letters = keys.keys.sorted()
+    val n = letters.size
+    val centersX = FloatArray(n); val centersY = FloatArray(n)
+    val widths = FloatArray(n); val heights = FloatArray(n)
+    for (i in 0 until n) {
+        val r = keys.getValue(letters[i])
+        centersX[i] = r.x + r.width / 2; centersY[i] = r.y + r.height / 2
+        widths[i] = r.width; heights[i] = r.height
+    }
+    val distances = FloatArray(n)
+    val order = IntArray(n)
+    return buildString {
+        for (i in 0 until n) {
+            if (i > 0) append(separator)
+            append(letters[i]); append(':')
+            var count = 0
+            for (j in 0 until n) {
+                if (j == i) continue
+                val dx = (centersX[j] - centersX[i]) / ((widths[i] + widths[j]) / 2)
+                val dy = (centersY[j] - centersY[i]) / ((heights[i] + heights[j]) / 2)
+                val d = hypot(dx, dy)
+                if (d in 0.01f..1.3f) { distances[count] = d; order[count] = j; count++ }
+            }
+            // 插入排序 count 个（最多几十键），同距按键码（letters 已升序即下标）升序。
+            for (a in 1 until count) {
+                val d = distances[a]; val o = order[a]; var b = a - 1
+                while (b >= 0 && (distances[b] > d || (distances[b] == d && order[b] > o))) {
+                    distances[b + 1] = distances[b]; order[b + 1] = order[b]; b--
+                }
+                distances[b + 1] = d; order[b + 1] = o
+            }
+            for (k in 0 until minOf(6, count)) append(letters[order[k]])
+        }
     }
 }
 

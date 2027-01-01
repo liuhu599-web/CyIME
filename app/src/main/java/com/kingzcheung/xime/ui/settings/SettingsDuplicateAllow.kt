@@ -16,17 +16,6 @@ internal object SettingsDuplicateAllow {
 
     /** 主代码里没人调用、只剩测试在用的界面函数：「文件 函数名」→ 理由。 */
     val uncalledComposables: Map<String, String> = mapOf(
-        "ClipboardView.kt ClearClipboardConfirmOverlay" to "待删：旧的清空剪贴板确认层，只剩 LayoutGeometryGateTest 在量它，删时连那条一起删",
-        "KeyboardLayout.kt CompactKeyboardRowWithConfig" to "待删：旧的紧凑键盘行，只剩单测在用",
-        "CaptionPull.kt NewSegmentPull" to "待删：字幕重做前的「下拉开新段」，只剩单测在用",
-        "CaptionScreen.kt StatusRow" to "待删：字幕重做前的状态行，只剩单测在用",
-        // 读屏版语音设置精简（2026-12-20）：这些设置段从语音页隐藏、实现保留，
-        // 以后要恢复入口直接挂回语音页，不用重写。
-        "TranscribeSection.kt TranscribeSettingsEntry" to "读屏版语音设置精简隐藏录音转文字入口，实现保留",
-        "SpeechToTextSettingsScreen.kt VoiceOtherAudioItem" to "读屏版语音设置精简隐藏屏蔽外放音，实现保留",
-        "SpeechToTextSettingsScreen.kt OnlineTextCorrectionSection" to "读屏版语音设置精简隐藏在线文本校正/API 密钥，实现保留",
-        "SpeechToTextSettingsScreen.kt OnlineSpeechApiSection" to "读屏版语音设置精简隐藏在线语音/API 密钥，实现保留",
-        "SpeechCorrectionSettings.kt SpeechCorrectionSettings" to "读屏版语音设置精简隐藏纠错设置，实现保留",
     )
 
     /** 工具栏按钮共用一个图标：图标 → 理由。 */

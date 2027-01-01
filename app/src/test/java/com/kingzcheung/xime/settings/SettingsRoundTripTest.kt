@@ -143,14 +143,6 @@ class SettingsRoundTripTest {
             S.getFloatingOffsetX(context, false), S.getFloatingOffsetY(context, false), S.getFloatingWidthDp(context, false)))
     }
 
-    /** 剪贴板同步页显示的插件 = 后台实际在用的插件：偏好不可用或没选时都是第一个已启用的。 */
-    @Test fun clipboardSyncShowsThePluginTheServiceUses() {
-        val available = listOf("a" to 1, "b" to 2)
-        assertEquals("b", com.kingzcheung.xime.ui.settings.effectiveClipboardSyncPlugin(available, "b")?.first)
-        assertEquals("a", com.kingzcheung.xime.ui.settings.effectiveClipboardSyncPlugin(available, "")?.first)
-        assertEquals("a", com.kingzcheung.xime.ui.settings.effectiveClipboardSyncPlugin(available, "removed")?.first)
-        assertEquals(null, com.kingzcheung.xime.ui.settings.effectiveClipboardSyncPlugin(emptyList<Pair<String, Int>>(), "a"))
-    }
 
     private val context = mock<Context>()
     private val prefs = mock<SharedPreferences>()

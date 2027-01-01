@@ -844,6 +844,10 @@ object KeysConfigHelper {
     /** 英文键长按列表按分类排好的结果；分类或配置变了清掉。值是（排之前的列表, 排好的列表）。 */
     private val englishLongPressCache =
         java.util.concurrent.ConcurrentHashMap<String, Pair<LongPressConfig?, LongPressConfig?>>()
+    /** getKeyGesture 全量缓存（审核测试版）：键含方案/模式/键名/配置版本/角标套装/全角/英文长按分类，
+     *  配置或布局变更都走 _configVersion 递增或上述状态入键，不会读到旧角标。 */
+    private class CachedGesture(val gesture: KeyGestureConfig?)
+    private val keyGestureCache = java.util.concurrent.ConcurrentHashMap<String, CachedGesture>()
 
     /** 分类变了就让键盘重画；没变什么都不做。 */
     fun setEnglishLongPress(groups: Set<EnglishLongPressGroup>) {
@@ -2026,6 +2030,16 @@ object KeysConfigHelper {
      * 勾的是默认（只有西欧字母）时原样，和 xime.yaml 的表一样。
      */
     fun getKeyGesture(key: String, isAsciiMode: Boolean): KeyGestureConfig? {
+        val cacheKey = "$_activeSchemaId|$isAsciiMode|${key.lowercase()}|${_configVersion.value}" +
+            "|$cornerVariant|$cornerFullWidth|${englishLongPressGroups.hashCode()}"
+        keyGestureCache[cacheKey]?.let { return it.gesture }
+        val result = computeKeyGesture(key, isAsciiMode)
+        if (keyGestureCache.size > 1024) keyGestureCache.clear()
+        keyGestureCache[cacheKey] = CachedGesture(result)
+        return result
+    }
+
+    private fun computeKeyGesture(key: String, isAsciiMode: Boolean): KeyGestureConfig? {
         val gesture = keyGestureBeforeEnglishLongPress(key, isAsciiMode)
         val groups = englishLongPressGroups
         if (groups == EnglishLongPress.DEFAULT || gesture == null) return gesture

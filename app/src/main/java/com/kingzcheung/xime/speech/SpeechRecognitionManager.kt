@@ -47,7 +47,7 @@ class SpeechRecognitionManager(
         /**
          * 停止后延迟释放后端的窗口：在线插件 stop() 只发送结束信号，最终结果由
          * 服务端处理完尾点后经 WebSocket 异步回调（1~2s），需比
-         * VoiceRecognitionHandler.FINISH_TIMEOUT_MS 更长，保证回调通道存活。
+         * 收尾预算更长，保证回调通道存活。
          */
         private const val BACKEND_RELEASE_DELAY_MS = 3500L
         // 覆盖按需加载本地模型的等待（实测约 2 秒）再留余量
@@ -135,12 +135,10 @@ class SpeechRecognitionManager(
             FileLogger.w(TAG, "Recognition already running, ignoring start request")
             return
         }
-        if (language == InputLanguage.UNSPECIFIED ||
-            language != InputLanguage.CHINESE && !SettingsPreferences.isSttUseLocal(context) &&
-            !OnlineSpeechPlugin.supports(context, language) && backendFactory == null) {
+        // 本地识别焊死开：只有未标注语言的方案不能识别，其余语言走本机模型。
+        if (language == InputLanguage.UNSPECIFIED) {
             releasePreStart()
-            errorCallback?.invoke(if (language == InputLanguage.UNSPECIFIED) "当前方案未标注语言，请在「已安装的方案」里给它选语言"
-                else "当前在线语音插件不支持${language.displayName}，请改用本机多语言模型", true)
+            errorCallback?.invoke("当前方案未标注语言，请在「已安装的方案」里给它选语言", true)
             setState(RecognitionState.ERROR)
             return
         }

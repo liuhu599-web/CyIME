@@ -23,7 +23,6 @@ import com.kingzcheung.xime.ui.keyboard.*
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.KeysConfigHelper
-import com.kingzcheung.xime.ui.keyboard.CompactKeyboardRowWithConfig
 import com.kingzcheung.xime.ui.keyboard.KeyboardRowConfig
 import com.kingzcheung.xime.ui.keyboard.KeyboardRowWithConfig
 import org.junit.After
@@ -55,14 +54,7 @@ class MergedKeyboardGestureTest {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val rowModifier = Modifier.width(350.dp).height(100.dp)
                 val config = KeyboardRowConfig(Color.White, Color.Black, shadowEnabled = false)
-                if (compact) {
-                    CompactKeyboardRowWithConfig(
-                        keys = KeysConfigHelper.getKeyRows(false).first(),
-                        onKeyPress = { commits += "tap:$it" }, config = config, isShifted = false,
-                        modifier = rowModifier, onCommitText = { commits += "literal:$it" },
-                        onKeyPressDown = { presses++ }, onKeyRelease = { releases++ },
-                    )
-                } else {
+                run {
                     KeyboardRowWithConfig(
                         keys = KeysConfigHelper.getKeyRows(false).first(),
                         onKeyPress = { commits += "tap:$it" }, config = config, isShifted = false,

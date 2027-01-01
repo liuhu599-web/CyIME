@@ -3,12 +3,6 @@ package com.kingzcheung.xime.speech
 import com.kingzcheung.xime.model.DownloadMirrors
 import com.kingzcheung.xime.plugin.core.model.PluginCapabilities
 import com.kingzcheung.xime.plugin.core.runtime.installer.XmlManager
-import com.kingzcheung.xime.transcribe.AudioFileDecoder
-import com.kingzcheung.xime.transcribe.SegmentStage
-import com.kingzcheung.xime.transcribe.TaskPhase
-import com.kingzcheung.xime.transcribe.TranscribeSegment
-import com.kingzcheung.xime.transcribe.TranscribeStore
-import com.kingzcheung.xime.transcribe.TranscribeTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -95,105 +89,6 @@ class Qwen3AndTranscribeTest {
             stage3Raw = "我刚才对比了 Germanymanclo 的识别效果",
         )
         assertTrue(protectedEn.text.contains("Gemini Claude"))
-    }
-
-    @Test
-    fun `streaming wav decoder resamples 48khz stereo splits natural pauses and transcribe store formats srt`() {
-        val tempDir = Files.createTempDirectory("cyime_transcribe_test").toFile()
-        try {
-            // 构造一段 24 秒 48 kHz 双声道 WAV：0-9s 有声 -> 9-10.2s 静音 -> 10.2-20s 有声
-            val sr = 48_000
-            val totalSec = 20
-            val frames = sr * totalSec
-            val pcmBytes = ByteArray(frames * 4)
-            val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-            for (i in 0 until frames) {
-                val sec = i.toDouble() / sr
-                val active = sec < 9.0 || sec >= 10.2
-                val v = if (active) (sin(2.0 * PI * 440.0 * sec) * 12_000).toInt().toShort() else 0.toShort()
-                bb.putShort(v)
-                bb.putShort(v)
-            }
-            val wavOut = ByteArrayOutputStream(44 + pcmBytes.size)
-            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-                put("RIFF".toByteArray(Charsets.US_ASCII))
-                putInt(36 + pcmBytes.size)
-                put("WAVE".toByteArray(Charsets.US_ASCII))
-                put("fmt ".toByteArray(Charsets.US_ASCII))
-                putInt(16)
-                putShort(1)
-                putShort(2) // Stereo
-                putInt(sr)
-                putInt(sr * 4)
-                putShort(4)
-                putShort(16)
-                put("data".toByteArray(Charsets.US_ASCII))
-                putInt(pcmBytes.size)
-            }.array()
-            wavOut.write(header)
-            wavOut.write(pcmBytes)
-
-            val targetWav = File(tempDir, "audio_demo.wav")
-            val segmenter = AudioFileDecoder.StreamingChunkSegmenter()
-            TranscribeStore.Wav16kWriter(targetWav).use { writer ->
-                val ok = AudioFileDecoder.tryDecodeStandardWavStream(
-                    ByteArrayInputStream(wavOut.toByteArray()),
-                    writer,
-                    segmenter,
-                )
-                assertTrue(ok)
-                writer.flushHeader()
-                val chunks = segmenter.finish(writer.totalSamples)
-                assertEquals(20L * 16_000L, writer.totalSamples)
-                assertEquals("应在 9–10.2 秒静音处自然切成 2 段", 2, chunks.size)
-                val firstSlice = TranscribeStore.readWavSlice(targetWav, chunks[0].startSample, chunks[0].endSample)
-                assertTrue(firstSlice.size in (8 * 16_000)..(11 * 16_000))
-            }
-
-            val task = TranscribeTask(
-                id = "t1",
-                title = "会议纪要",
-                sourceKind = "file",
-                createdAt = 1000L,
-                durationMs = 20_000L,
-                phase = TaskPhase.COMPLETED,
-                segments = listOf(
-                    TranscribeSegment(0, 0L, 9_500L, "第一段经 Qwen3 精修", "第一段初稿", SegmentStage.REFINED, "Qwen3-ASR 0.6B"),
-                    TranscribeSegment(1, 10_200L, 20_000L, "第二段用户手改", "第二段初稿", SegmentStage.EDITED, "SenseVoice"),
-                ),
-            )
-            TranscribeStore.saveTaskToDir(tempDir, task)
-            val loaded = TranscribeStore.listTasksInDir(tempDir).single()
-            assertEquals(2, loaded.segments.size)
-            assertEquals(SegmentStage.EDITED, loaded.segments[1].stage)
-            val srt = TranscribeStore.formatSrt(loaded)
-            assertTrue(srt.contains("00:00:00,000 --> 00:00:09,500"))
-            assertTrue(srt.contains("第一段经 Qwen3 精修"))
-        } finally {
-            tempDir.listFiles()?.forEach { it.delete() }
-            tempDir.delete()
-        }
-    }
-
-    @Test
-    fun `transcribe plugin capability and bundled xipk match index digest`() {
-        val cap = PluginCapabilities(transcribe = true)
-        assertTrue(cap.transcribe)
-
-        val repoRoot = listOf(File(".."), File(".")).first { File(it, "store/plugins/index.yaml").isFile }
-        val xipk = File(repoRoot, "store/plugins/packages/transcribe-0.1.1.xipk")
-        assertTrue("随包 transcribe-0.1.1.xipk 不存在", xipk.isFile)
-        java.util.zip.ZipFile(xipk).use { zip ->
-            val manifestEntry = zip.getEntry("manifest.yaml")
-            assertNotNull("transcribe xipk 缺少 manifest.yaml", manifestEntry)
-            val manifestText = zip.getInputStream(manifestEntry).bufferedReader(Charsets.UTF_8).readText()
-            assertTrue(manifestText.contains("id: com.cyletix.cyime.plugin.transcribe"))
-            assertTrue(manifestText.contains("transcribe: true"))
-        }
-        val sha = MessageDigest.getInstance("SHA-256").digest(xipk.readBytes())
-            .joinToString("") { "%02x".format(it) }
-        val indexYaml = File(repoRoot, "store/plugins/index.yaml").readText(Charsets.UTF_8)
-        assertTrue("store/plugins/index.yaml 未包含 transcribe 插件哈希 $sha", indexYaml.contains(sha))
     }
 
     @Test
@@ -284,48 +179,5 @@ class Qwen3AndTranscribeTest {
         assertEquals("好的", gate.refine("好的", "").text)
         assertEquals("Thank you.", gate.refine("Thank you.", "").text)
         assertFalse(ThirdPassGate.isNoiseWord("Claude说的"))
-    }
-
-    @Test
-    fun `file import draft saves preserve already edited segments on disk`() {
-        val dir = Files.createTempDirectory("cyime_transcribe_edit_preserve").toFile()
-        try {
-            val seg0 = TranscribeSegment(index = 0, startMs = 0L, endMs = 5_000L, text = "初稿第一段", stage = SegmentStage.DRAFT)
-            val seg1 = TranscribeSegment(index = 1, startMs = 5_000L, endMs = 10_000L, text = "初稿第二段", stage = SegmentStage.DRAFT)
-            val initial = TranscribeTask(
-                id = "t1",
-                title = "会议录音",
-                sourceKind = "file",
-                createdAt = 1_000L,
-                phase = TaskPhase.DRAFTING,
-                completedDrafts = 1,
-                totalSegments = 2,
-                segments = listOf(seg0),
-            )
-            TranscribeStore.saveTaskPreservingEditsToDir(dir, initial)
-
-            // 用户在初稿仍生成后续段时手改了第一段
-            val edited = TranscribeStore.updateSegmentTextInDir(dir, "t1", 0, "人工校订第一段")
-            assertNotNull(edited)
-            assertEquals(SegmentStage.EDITED, edited!!.segments[0].stage)
-
-            // 后台服务拿着内存里的旧 seg0 + 新 seg1 落盘时，第一段手改内容和 EDITED 标记必须保留
-            val saved = TranscribeStore.saveTaskPreservingEditsToDir(
-                dir,
-                initial.copy(completedDrafts = 2, segments = listOf(seg0, seg1)),
-            )
-            assertEquals(2, saved.segments.size)
-            assertEquals("人工校订第一段", saved.segments[0].text)
-            assertEquals(SegmentStage.EDITED, saved.segments[0].stage)
-            assertEquals("初稿第二段", saved.segments[1].text)
-            assertEquals(SegmentStage.DRAFT, saved.segments[1].stage)
-
-            val reloaded = TranscribeStore.loadTaskFromFile(File(dir, "t1.json"))
-            assertNotNull(reloaded)
-            assertEquals("人工校订第一段", reloaded!!.segments[0].text)
-            assertEquals(SegmentStage.EDITED, reloaded.segments[0].stage)
-        } finally {
-            dir.deleteRecursively()
-        }
     }
 }

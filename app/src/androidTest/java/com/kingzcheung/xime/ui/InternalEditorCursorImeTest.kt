@@ -50,10 +50,9 @@ class InternalEditorCursorImeTest {
         val ime = checkNotNull(service)
         val callbacks = checkNotNull(ime.keyboardCallbacks)
         try {
-            for (ocr in listOf(false, true)) {
+            for (round in listOf(1)) {
                 rule.runOnUiThread {
-                    if (ocr) callbacks.onReviewOcrText!!.invoke("a😀bc\n第二行")
-                    else callbacks.onShowQuickSendForm!!.invoke()
+                    callbacks.onShowQuickSendForm!!.invoke()
                 }
                 rule.waitUntil(5_000) { QuickSendFormEditTextHolder.editText != null }
                 rule.waitForIdle()
@@ -72,7 +71,7 @@ class InternalEditorCursorImeTest {
                     assertTrue("Vertical movement stays in the draft", draft.selectionEnd < 6)
                     assertEquals("a😀bc\n第二行", draft.text.toString())
                     assertEquals(3, host.selectionEnd); assertEquals("host stays here", host.text.toString())
-                    if (!ocr) {
+                    if (round == 1) {
                         val code = QuickSendFormCodeEditTextHolder.editText!!
                         code.requestFocus(); code.setText("code"); code.setSelection(4)
                         callbacks.onCursorMove!!.invoke(-2)

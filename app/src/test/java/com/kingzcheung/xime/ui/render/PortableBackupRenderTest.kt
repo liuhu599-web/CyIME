@@ -17,7 +17,6 @@ import com.kingzcheung.xime.settings.PortableBackup
 import com.kingzcheung.xime.settings.QwertySwipeSymbols
 import com.kingzcheung.xime.ui.settings.PortableMergeDialog
 import com.kingzcheung.xime.ui.settings.QwertySymbolEditor
-import com.kingzcheung.xime.ui.settings.WebDavSettingsContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.settings.BackupSettingsContent
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -81,15 +80,6 @@ class PortableBackupRenderTest {
         rule.runOnIdle { check(selection == plan.select(false, false, true)) }
     }
 
-    @Test fun webDavPageOnlyShowsDisabledNotice() {
-        // 第二十七版 WebDAV 云备份整删：这一页只剩停用说明，没有上传入口。
-        rule.setContent { XimeTheme { WebDavSettingsContent(onBack = {}) } }
-        rule.onNodeWithText("云端备份已停用，备份只保存在本机。导出、导入在「备份与恢复」里。")
-            .assertIsDisplayed()
-        rule.onNodeWithText("上传跨端备份（JSON）").assertDoesNotExist()
-        rule.onNodeWithText("上传 ZIP").assertDoesNotExist()
-        capture("portable-webdav.png")
-    }
 
     @Test fun backupPageHasNoKeySectionAndSymbolEditorUsesPresetLabels() {
         QwertySwipeSymbols.saveVersion(rule.activity, "测试预设", QwertySwipeSymbols.slotIds.associateWith { "★" })

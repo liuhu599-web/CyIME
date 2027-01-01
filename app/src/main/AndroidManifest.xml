@@ -11,21 +11,14 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 「用蓝牙耳机的麦克风」（#309）打开耳机通话声道要用；普通权限，安装时自动给。 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- 悬浮字幕：听手机里放的声音要系统确认后挂一个前台服务；没开通话字幕时字幕条画在「显示在其他应用上层」窗口里 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 通讯录插件：只在打开插件时申请，读到的只在内存里 -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 首次准备词库时的前台服务（PreparationService）：切到系统设置启用、熄屏时系统不冻结、不先杀掉正在编译的进程。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- 录音转文字：长会议锁屏后继续录音（前台服务麦克风类型，Android 14 起必须声明） -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- 应用内更新：把从 GitHub 下载的新版安装包交给系统安装程序（每次由用户确认）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     
@@ -308,139 +301,6 @@
         </activity-alias>
 
         <activity android:name="com.kingzcheung.xime.CustomLayoutActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <!-- 录音转文字（「录音转文字」插件装着并启用才有入口，TranscribePlugin） -->
-        <activity android:name="com.kingzcheung.xime.transcribe.TranscribeActivity"
-            android:exported="false" android:launchMode="singleTask"
-            android:label="录音转文字" android:icon="@mipmap/caption_launcher"
-            android:taskAffinity="com.kingzcheung.xime.transcribe"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|uiMode" />
-        <activity-alias android:name="com.kingzcheung.xime.transcribe.TranscribeLauncher"
-            android:targetActivity="com.kingzcheung.xime.transcribe.TranscribeActivity"
-            android:enabled="false" android:exported="true" android:label="录音转文字" android:icon="@mipmap/caption_launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="audio/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-        </activity-alias>
-        <!-- 整屏实时字幕：常亮、横竖屏切换不重建（老人页面不能因为转屏丢字幕） -->
-        <activity android:name="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:exported="false" android:launchMode="singleTask"
-            android:taskAffinity="com.kingzcheung.xime.caption" android:label="字幕"
-            android:icon="@mipmap/caption_launcher"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Xime.Caption" />
-        <!-- 桌面上单独的“字幕”图标：默认关闭，在“语音转文本 → 字幕”里打开（CaptionLauncherIcon） -->
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncher"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <!-- 字幕桌面入口的主题色版本：已打开字幕图标时，换主题只启用对应颜色的一个（CaptionLauncherIcon） -->
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherLavender"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_lavender">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherSoftblue"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_softblue">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherSakura"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_sakura">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherSunset"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_sunset">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherAurora"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_aurora">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherMint"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_mint">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherCream"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_cream">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherDesert"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_desert">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias android:name="com.kingzcheung.xime.ui.caption.CaptionLauncherMono"
-            android:targetActivity="com.kingzcheung.xime.ui.caption.CaptionActivity"
-            android:enabled="false" android:exported="true" android:label="字幕" android:icon="@mipmap/caption_launcher_mono">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <!-- 悬浮字幕：弹系统确认框的透明页、拿着确认的前台服务、下拉快捷开关「悬浮字幕」（跟字幕插件一起开关，CaptionPlugin） -->
-        <activity android:name="com.kingzcheung.xime.ui.caption.CaptionCaptureActivity"
-            android:exported="false" android:excludeFromRecents="true"
-            android:taskAffinity="cyime.caption.capture"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <service android:name="com.kingzcheung.xime.ui.caption.CaptionCaptureService"
-            android:exported="false" android:foregroundServiceType="mediaProjection" />
-        <service android:name="com.kingzcheung.xime.ui.caption.FloatCaptionTileService"
-            android:exported="true" android:label="悬浮字幕" android:icon="@drawable/ic_caption_notification"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-        <!-- 下拉快捷开关里的“字幕” -->
-        <service android:name="com.kingzcheung.xime.ui.caption.CaptionTileService"
-            android:exported="true" android:label="字幕" android:icon="@drawable/caption_launcher_foreground"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <!-- 输入法服务。名字直接写字面量：系统设置在应用更新途中读不到资源时会退回显示类名（2026-10-19 平板“默认键盘”显示成 XimeInputMethodService），打包器检查。
              directBootAware=true：重启后首次解锁前（复杂锁屏密码且手机无其他输入法）系统必须能拉起本服务输入密码解锁。 -->
         <service
@@ -480,27 +340,9 @@
             android:process=":inference" />
         
         <!-- 离线语音识别服务（独立进程，模型推理不占用输入法进程内存） -->
-        <!-- 通话字幕：通话中只有无障碍服务能同时使用麦克风并在其他应用上方显示字幕 -->
-        <service
-            android:name="com.kingzcheung.xime.ui.caption.CallCaptionService"
-            android:exported="true"
-            android:label="@string/call_caption_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/call_caption_service" />
-        </service>
-
         <service
             android:name="com.kingzcheung.xime.service.AsrInferenceService"
             android:exported="false"
-            android:process=":asr" />
-
-        <service
-            android:name="com.kingzcheung.xime.transcribe.TranscribeEngineService"
-            android:exported="false"
-            android:foregroundServiceType="microphone|dataSync"
             android:process=":asr" />
         
     </application>

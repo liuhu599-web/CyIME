@@ -65,7 +65,5 @@
     <string name="settings_app_language_note">English 已翻譯設定各頁；繁體中文、日本語目前只翻了設定首頁，其餘頁面先顯示簡體中文。只改介面文字，不影響輸入語言和繁體輸出。</string>
     <string name="action_close">關閉</string>
     <string name="subtype_label_pinyin">拼音</string>
-    <string name="call_caption_service_label">離線輸入法通話字幕</string>
-    <string name="call_caption_service_description">打電話、微信語音或視訊時，在螢幕底部自動顯示對方說的話（字幕），掛斷後自動消失。需要開擴音或外放。聲音只在本機辨識，不錄音、不上傳，也不讀取螢幕內容。</string>
     <string name="shortcut_restore_keyboard">找回鍵盤</string>
 </resources>

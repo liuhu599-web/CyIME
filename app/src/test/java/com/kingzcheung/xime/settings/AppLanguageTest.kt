@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppLanguageTest {
-    @Test fun systemAndOtherTagsMapToTheFourLanguages() {
+    @Test fun systemAndOtherTagsMapToTheThreeLanguages() {
         assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag(null))
         assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag(""))
         assertEquals(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.fromTag("zh-CN"))
@@ -14,7 +14,7 @@ class AppLanguageTest {
         assertEquals(AppLanguage.TRADITIONAL_CHINESE, AppLanguage.fromTag("zh-HK"))
         assertEquals(AppLanguage.TRADITIONAL_CHINESE, AppLanguage.fromTag("zh-Hant"))
         assertEquals(AppLanguage.ENGLISH, AppLanguage.fromTag("en-GB"))
-        assertEquals(AppLanguage.JAPANESE, AppLanguage.fromTag("ja-JP"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag("ja-JP"))
         // 没有翻译的语言当作跟随系统，界面显示简体中文（values 默认）。
         assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag("fr-FR"))
     }

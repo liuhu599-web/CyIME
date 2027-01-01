@@ -1018,6 +1018,27 @@ class EditorCursorTest {
         assertEquals("未能跳到开头", documentBoundaryAnnouncement(false, secret = false, atBoundary = false, edgeChar = null))
     }
 
+    @Test fun `fullscreen cursor explain announces boundary and left char`() {
+        val explain: (String) -> String = { "解释$it" }
+        // 中间位置解释光标左边的字；拖到开头念开头加第一个字，拖到结尾带结尾。
+        assertEquals("解释乙", fullscreenCursorExplainAnnouncement("甲乙", "丙丁", 1, false, explain))
+        assertEquals("解释乙", fullscreenCursorExplainAnnouncement("甲乙", "丙丁", -1, false, explain))
+        assertEquals("开头，解释甲", fullscreenCursorExplainAnnouncement("", "甲乙", -1, false, explain))
+        assertEquals("解释乙，结尾", fullscreenCursorExplainAnnouncement("甲乙", "", 1, false, explain))
+        // 无候选只有编辑框文字、光标已在边界继续拖：开头/结尾照样念，不静默。
+        assertEquals("开头，解释甲", fullscreenCursorExplainAnnouncement("", "甲", 1, false, explain))
+        assertEquals("解释甲，结尾", fullscreenCursorExplainAnnouncement("甲", "", -1, false, explain))
+        // 空文本按拖动方向念开头/结尾；读不到念读不到。
+        assertEquals("开头", fullscreenCursorExplainAnnouncement("", "", -1, false, explain))
+        assertEquals("结尾", fullscreenCursorExplainAnnouncement("", "", 1, false, explain))
+        assertEquals("读不到编辑框内容", fullscreenCursorExplainAnnouncement(null, "甲", 1, false, explain))
+        assertEquals("读不到编辑框内容", fullscreenCursorExplainAnnouncement("甲", null, -1, false, explain))
+        // 密码框只念开头/结尾，中间位置不念内容。
+        assertEquals("开头", fullscreenCursorExplainAnnouncement("", "甲乙", -1, true, explain))
+        assertEquals("结尾", fullscreenCursorExplainAnnouncement("甲乙", "", 1, true, explain))
+        assertEquals(null as String?, fullscreenCursorExplainAnnouncement("甲乙", "丙丁", 1, true, explain))
+    }
+
     // 第三十二版编辑面板上下键：外部框同步逻辑行 setSelection、念落点整行，
     // 不再 DPAD 复探补偿；读不到文字或 setSelection 被拒才一次 DPAD 后备。
     @Test fun `edit panel vertical moves by logical line synchronously and returns whole landing line`() {

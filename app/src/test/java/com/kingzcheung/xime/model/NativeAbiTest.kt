@@ -14,9 +14,9 @@ class NativeAbiTest {
     }
 
     @Test fun ocrEngineIsGoneFromTheCatalog() {
-        // 拍照识字已全删：模型目录里不再有 OCR 模型/引擎条目（常量留着认旧下载）。
+        // 拍照识字已全删：模型目录里不再有 OCR 模型/引擎条目（旧下载靠已停用清单认领删除）。
         assert(BuiltinModelCatalog.models.none {
-            it.id == BuiltinModelCatalog.OCR_ENGINE || it.id == BuiltinModelCatalog.OCR_MODEL
+            it.id == "ocr-engine" || it.id == "ocr-ppocr-v5"
         })
     }
 }

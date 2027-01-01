@@ -55,13 +55,13 @@ class KeyboardPageRestoreTest {
         assertEquals(KeyboardPage.Main(MainType.FULL), vm.page.value)
     }
 
-    /** 准备时用户已打开别的工具页（OCR）：它照旧在上面，数字页放在它背后，关掉回到数字页。 */
+    /** 准备时用户已打开别的工具页（剪贴板）：它照旧在上面，数字页放在它背后，关掉回到数字页。 */
     @Test fun openToolStaysOnTopOfTheRememberedNumberPage() {
-        vm.showOverlay(OverlayRoute.Ocr)
+        vm.showOverlay(OverlayRoute.Clipboard(0))
         vm.applyPreparedEditorKeyboard(false, "rime_ice", handwriting = false, restarting = false,
             forceNumberPanel = false, remembered = RememberedPage.NUMBER)
         val page = vm.page.value as KeyboardPage.Overlay
-        assertEquals(OverlayRoute.Ocr, page.route)
+        assertEquals(OverlayRoute.Clipboard(0), page.route)
         assertEquals(KeyboardPage.Panel(PanelType.NUMBER, MainType.FULL), page.behind)
     }
 

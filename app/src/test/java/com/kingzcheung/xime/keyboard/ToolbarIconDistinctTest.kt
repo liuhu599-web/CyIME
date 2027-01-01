@@ -1,8 +1,6 @@
 package com.kingzcheung.xime.keyboard
 
-import androidx.compose.material.icons.outlined.Gesture
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
@@ -20,10 +18,6 @@ class ToolbarIconDistinctTest {
         setOf(ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE),
     )
 
-    @Test fun handwritingAndGlideLookDifferent() {
-        assertNotEquals(ToolbarButton.HANDWRITING_LOOKUP.icon.name, ToolbarButton.GLIDE.icon.name)
-        assertEquals(androidx.compose.material.icons.Icons.Outlined.Gesture.name, ToolbarButton.GLIDE.icon.name)
-    }
 
     @Test fun noTwoButtonsShareAnIconUnlessListed() {
         val clashes = ToolbarButton.entries.groupBy { it.icon.name }.values

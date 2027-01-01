@@ -83,7 +83,6 @@ fun ClipboardView(
     imagesExpanded: Boolean = false,
     onExpandImages: (() -> Unit)? = null,
     onCollapseImages: (() -> Unit)? = null,
-    onRecognizeDocument: (() -> Unit)? = null,
     phrases: Boolean = false,
     /** 按键音与振动反馈（与主键盘、表情面板一致）。 */
     onFeedback: (() -> Unit)? = null,
@@ -100,88 +99,9 @@ fun ClipboardView(
             onSystemPaste = { onSystemImagePaste?.invoke() },
             onAddPinned = onQuickSendAddClick,
             onEditText = onQuickSendEditItem,
-            onRecognizeDocument = onRecognizeDocument,
             phrases = phrases,
             onFeedback = onFeedback,
             modifier = modifier.padding(bottom = bottomPaddingDp.dp))
-    }
-}
-
-@Composable
-internal fun ClearClipboardConfirmOverlay(
-    itemCount: Int,
-    backgroundColor: Color,
-    cardBgColor: Color,
-    textColor: Color,
-    subTextColor: Color,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    BoxWithConstraints(
-        Modifier.fillMaxSize().testTag("clipboard-clear-overlay")
-            .background(backgroundColor).clickable(onClick = onCancel).padding(4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        val density = LocalDensity.current
-        val measurer = rememberTextMeasurer()
-        val inheritedStyle = LocalTextStyle.current
-        val cardWidth = with(density) { maxWidth.coerceAtMost(360.dp).roundToPx() }
-        val contentWidth = (cardWidth - with(density) { 24.dp.roundToPx() }).coerceAtLeast(1)
-        fun textHeight(text: String, style: TextStyle, width: Int = contentWidth): Int = measurer.measure(
-            text, style = inheritedStyle.merge(style), constraints = Constraints(maxWidth = width)
-        ).size.height
-        val titleHeight = textHeight("清空剪贴板", TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
-        val messageHeight = textHeight("将删除全部 $itemCount 条剪贴板记录", TextStyle(fontSize = 13.sp, lineHeight = 18.sp))
-        val buttonTextHeight = textHeight("清空", TextStyle(fontSize = 13.sp, lineHeight = 16.sp),
-            ((contentWidth - with(density) { 12.dp.roundToPx() }) / 2 - with(density) { 16.dp.roundToPx() }).coerceAtLeast(1))
-        val buttonHeight = maxOf(with(density) { 48.dp.roundToPx() }, buttonTextHeight + with(density) { 16.dp.roundToPx() })
-        // A short panel uses a complete, concise question instead of a half-visible
-        // paragraph. Keep the count available to accessibility services in both forms.
-        val compact = constraints.maxHeight < titleHeight + messageHeight + buttonHeight + with(density) { 40.dp.roundToPx() }
-        val compactTitleHeight = textHeight("清空剪贴板？", TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-            (cardWidth - with(density) { 16.dp.roundToPx() }).coerceAtLeast(1))
-        val scrollWholeCard = constraints.maxHeight < compactTitleHeight + buttonHeight + with(density) { 4.dp.roundToPx() }
-        Surface(
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().testTag("clipboard-clear-card"),
-            shape = RoundedCornerShape(16.dp), color = cardBgColor,
-            onClick = {},
-        ) {
-            Column(Modifier.then(if (scrollWholeCard) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = if (compact) 8.dp else 12.dp,
-                    vertical = if (compact) 2.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(Modifier.then(if (scrollWholeCard) Modifier else
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
-                    .fillMaxWidth().padding(bottom = if (compact) 0.dp else 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (compact) "清空剪贴板？" else "清空剪贴板", color = textColor,
-                        modifier = Modifier.semantics { contentDescription = "将删除全部 $itemCount 条剪贴板记录" },
-                        fontSize = if (compact) 13.sp else 16.sp,
-                        lineHeight = if (compact) 16.sp else 20.sp,
-                        fontWeight = FontWeight.Medium)
-                    if (!compact) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("将删除全部 $itemCount 条剪贴板记录", color = subTextColor,
-                            fontSize = 13.sp, lineHeight = 18.sp)
-                    }
-                }
-                Row(Modifier.fillMaxWidth().testTag("clipboard-clear-actions"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).testTag("clipboard-clear-cancel")
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable(onClick = onCancel).padding(horizontal = 8.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text("取消", color = textColor, fontSize = 13.sp, lineHeight = 16.sp)
-                    }
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).testTag("clipboard-clear-confirm")
-                        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.error)
-                        .clickable(onClick = onConfirm).padding(horizontal = 8.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text("清空", color = MaterialTheme.colorScheme.onError, fontSize = 13.sp, lineHeight = 16.sp)
-                    }
-                }
-            }
-        }
     }
 }
 

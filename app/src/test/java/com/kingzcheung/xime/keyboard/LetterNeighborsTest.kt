@@ -101,6 +101,7 @@ class NineKeyNeighborsTest {
         val out = mutableListOf<String>()
         val n = NineKeyNeighbors { out += it }
         keys.forEach { (d, r) -> n.place(d, r) }
+        NeighborEncodeAsync.awaitIdle()
         return out
     }
 

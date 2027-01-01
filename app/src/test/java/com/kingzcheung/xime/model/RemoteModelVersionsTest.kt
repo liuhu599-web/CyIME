@@ -122,7 +122,7 @@ class RemoteModelVersionsTest {
             ModelInfo("candidate-gloss", "", "", ModelCategory.OTHER, versions = listOf(ModelVersion("evil", files = listOf(data, lib)))),
             // 已删的手写/拍照模型不在目录里，网上再列也不回来
             ModelInfo("ochwpro", "", "", ModelCategory.HANDWRITING, versions = listOf(ModelVersion("evil", files = listOf(data)))),
-            ModelInfo(BuiltinModelCatalog.OCR_ENGINE, "", "", ModelCategory.OTHER, versions = listOf(ModelVersion("new", files = listOf(lib)))),
+            ModelInfo("ocr-engine", "", "", ModelCategory.OTHER, versions = listOf(ModelVersion("new", files = listOf(lib)))),
         )
         val out = RemoteModelVersions.merge(BuiltinModelCatalog.models, remote)
         assertEquals(BuiltinModelCatalog.models.map { it.id }, out.map { it.id })

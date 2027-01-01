@@ -108,15 +108,15 @@ class KeepKeyboardOnHideTest {
         assertEquals(ShiftMode.OFF, vm.shiftMode.value)
     }
 
-    /** 准备时用户已打开 OCR：不动它；大写锁定照放。 */
+    /** 准备时用户已打开工具页：不动它；大写锁定照放。 */
     @Test fun openToolIsLeftAlone() {
         vm.resetKeyboard(true, "rime_ice")
         vm.doubleTapShift()
         vm.enterPanel(PanelType.NUMBER)
         val kept = hide(ascii = true)
-        vm.showOverlay(OverlayRoute.Ocr)
+        vm.showOverlay(OverlayRoute.Clipboard(0))
         vm.restoreHiddenKeyboard(kept)
-        assertEquals(OverlayRoute.Ocr, (vm.page.value as KeyboardPage.Overlay).route)
+        assertEquals(OverlayRoute.Clipboard(0), (vm.page.value as KeyboardPage.Overlay).route)
         assertEquals(ShiftMode.CAPS, vm.shiftMode.value)
     }
 

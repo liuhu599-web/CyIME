@@ -344,12 +344,12 @@ object HandwritingTemplates {
 
     /**
      * 把训练模式里还没算过特征的样本补进模板库（第一次打开日语 / 英文手写时在后台跑）。
-     * 训练样本文件见 TrainingSampleStore（files/handwriting_training/samples.jsonl）。
+     * 旧训练样本文件在 files/handwriting_training/samples.jsonl，导入后模板照常可用。
      */
     fun importTrainingSamples(context: Context, script: Script): Int {
         // 内部样本之外，也读外部私有目录里的 samples.jsonl：清除数据后可用 adb 把电脑上的导出备份推回来。
         val files = listOf(File(File(context.filesDir, "handwriting_training"), "samples.jsonl"),
-            File(com.kingzcheung.xime.handwriting.training.PromptBankFile.dir(context), "samples.jsonl")).filter { it.isFile }
+            File(File(context.getExternalFilesDir(null) ?: context.filesDir, "handwriting_training"), "samples.jsonl")).filter { it.isFile }
         if (files.isEmpty() || !script.available(context)) return 0
         val known = synchronized(this) { entries(context, script).map { it.source }.toHashSet() }
         var added = 0
@@ -394,13 +394,7 @@ object HandwritingTemplates {
     }
 
     /** 训练页保存了一个假名 / 字母样本：顺便加成模板。 */
-    fun addTrainingSample(context: Context, type: String, label: String, sampleId: String, strokes: List<List<Pair<Float, Float>>>) {
-        val script = Script.entries.firstOrNull { type in it.sampleTypes } ?: return
-        if (!script.accepts(label) || !script.available(context)) return
-        val feat = feature(context, script, strokes) ?: return
-        add(context, script, label, feat, "train:$sampleId")
-    }
-
+    
     /**
      * 识别一个字：和模板逐个比，每个字取最像的那个模板的相似度，按相似度排序。
      * 返回 (字, 0~1 的分数)；模板库为空或特征算不出来时为空。

@@ -93,7 +93,6 @@ internal fun ConnectedClipboardBoard(
     onImageSelect: (ClipboardImage) -> Unit, onImageShare: (ClipboardImage, String?) -> Unit,
     onSystemPaste: () -> Unit, modifier: Modifier = Modifier,
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
-    onRecognizeDocument: (() -> Unit)? = null,
     /** False in a short search results area (phone landscape): no category row, records only. */
     showControls: Boolean = true,
     /** True when opened from the toolbar 常用语 button (#874): opens on the first group without polluting ordinary clipboard position. */
@@ -211,7 +210,6 @@ internal fun ConnectedClipboardBoard(
         },
         onSystemPaste = onSystemPaste, onShare = onImageShare, modifier = modifier,
         onAddPinned = onAddPinned, onEditText = onEditText, onDismissFailure = store::clearPasteFailure,
-        onRecognizeDocument = onRecognizeDocument,
         unpinnedTextTotal = unpinnedTotal, onLoadMore = { manager.loadMoreHistory() },
         cardTextPercent = cardTextPercent,
         full = room.full, showControls = showControls,
@@ -445,7 +443,6 @@ internal fun ClipboardBoardView(
     onShare: (ClipboardImage, String?) -> Unit, modifier: Modifier = Modifier,
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
     onDismissFailure: () -> Unit = {},
-    onRecognizeDocument: (() -> Unit)? = null,
     /** Unfixed text records in the whole history; -1 when only [textItems] is known. */
     unpinnedTextTotal: Int = -1,
     onLoadMore: () -> Unit = {},

@@ -80,6 +80,8 @@ class FullscreenSessionTest {
     @Test fun stepThrottleOneCandidatePerInterval() {
         assertTrue(fullscreenStepAllowed(nowMs = 1000, lastStepAtMs = 0))
         assertFalse(fullscreenStepAllowed(nowMs = 1100, lastStepAtMs = 1000))
+        // 审核测试版节流 280→120：间隔 120ms 即放行，不再吞正常快滑
+        assertTrue(fullscreenStepAllowed(nowMs = 1120, lastStepAtMs = 1000))
         assertTrue(fullscreenStepAllowed(nowMs = 1280, lastStepAtMs = 1000))
     }
 
@@ -128,12 +130,24 @@ class FullscreenSessionTest {
     }
 
     @Test fun singleSwipeUpCommitsSelectedOnlyVerticalEnough() {
-        // 单指上滑满 80dp 纵向为主上屏所选字；横向为主/距离不够不触发，滑回抬起位移不够不触发。
-        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -100f, thresholdPx = 80f))
-        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 100f, dyPx = -100f, thresholdPx = 80f))
+        // 单指上滑满阈值（60dp）纵向为主上屏所选字；横向为主/距离不够不触发，滑回不触发。
+        // 斜度放宽到 1.2：拇指斜推 dx=70/dy=-100 算上滑，dx=100/dy=-100 不算。
+        assertEquals(60f, FULLSCREEN_SWIPE_UP_THRESHOLD_DP, 0.01f)
+        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -100f, thresholdPx = 60f))
+        assertTrue(fullscreenSingleSwipeUpCommit(dxPx = 70f, dyPx = -100f, thresholdPx = 60f))
+        assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 100f, dyPx = -100f, thresholdPx = 60f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -50f, thresholdPx = 80f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = 100f, thresholdPx = 80f))
         assertFalse(fullscreenSingleSwipeUpCommit(dxPx = 10f, dyPx = -20f, thresholdPx = 80f))
+    }
+
+    @Test fun horizontalLockNeedsClearHorizontalMove() {
+        // 横锁门槛抬高：斜上滑起步 dx=25/dy=-10 不锁（旧 0.5 步会锁误切字），
+        // 明确横滑 dx=40/dy=5 锁；横移大但纵移也大 dx=40/dy=30 不锁。
+        assertFalse(fullscreenHorizontalLock(dxPx = 25f, dyPx = -10f, stepPx = 40f))
+        assertTrue(fullscreenHorizontalLock(dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertTrue(fullscreenHorizontalLock(dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        assertFalse(fullscreenHorizontalLock(dxPx = 40f, dyPx = 30f, stepPx = 40f))
     }
 
     @Test fun swipeDownThresholdIsHalfOverlayHeight() {
@@ -155,6 +169,42 @@ class FullscreenSessionTest {
         assertEquals(listOf(-1, -1), t.move(270f))         // 再左移 85 删两步
         assertEquals(listOf(1), t.move(325f))              // 右移是移光标，不恢复
         assertEquals(listOf(-1), t.move(270f))             // 再左移重新删一步
+    }
+
+    @Test fun associationSlideAdvancesPastSecondFromLiveIndex() {
+        // 新联想列表共 10 个：归零未落状态时按第 1 个算，落状态后连滑从实时索引
+        // 一步步往后走（1→2→3…），不再反复从第 1 个算、永远只到第 2 个。
+        assertEquals(0, fullscreenEffectiveIndex(currentIndex = 5, size = 10, resetPending = true))
+        var index = fullscreenNextIndex(currentIndex = 0, delta = 1, size = 10, resetPending = true)
+        assertEquals(1, index)
+        index = fullscreenNextIndex(currentIndex = index, delta = 1, size = 10, resetPending = false)
+        assertEquals(2, index)
+        index = fullscreenNextIndex(currentIndex = index, delta = 1, size = 10, resetPending = false)
+        assertEquals(3, index)
+        // 到头停住不绕回；左滑回上一个；空列表不越界。
+        assertEquals(9, fullscreenNextIndex(currentIndex = 9, delta = 1, size = 10, resetPending = false))
+        assertEquals(0, fullscreenNextIndex(currentIndex = 0, delta = -1, size = 10, resetPending = false))
+        assertEquals(0, fullscreenNextIndex(currentIndex = 3, delta = 1, size = 0, resetPending = false))
+    }
+
+    @Test fun noCandidateHorizontalSlideDragsCursorInsteadOfEmptySelect() {
+        // 有候选横移锁定选字（快滑选字照旧，左右都选）。
+        assertEquals(SingleHorizontalAction.SELECT_CANDIDATE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.SELECT_CANDIDATE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        // 无候选（只有编辑框文字）同样横移直接进移光标，不等按住 300ms、不空选字。
+        assertEquals(SingleHorizontalAction.DRAG_CURSOR,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 40f, dyPx = 5f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.DRAG_CURSOR,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = -40f, dyPx = 5f, stepPx = 40f))
+        // 横移没明显为主（斜上滑/小移）不锁定，继续等上滑/下滑/按住判定，有无候选同口径。
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 25f, dyPx = -10f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = false, dxPx = 40f, dyPx = 30f, stepPx = 40f))
+        assertEquals(SingleHorizontalAction.NONE,
+            fullscreenSingleHorizontalAction(hasCandidates = true, dxPx = 10f, dyPx = 5f, stepPx = 40f))
     }
 
     @Test fun clickRightAfterSlideDoesNotCommitButLaterDoubleTapDoes() {

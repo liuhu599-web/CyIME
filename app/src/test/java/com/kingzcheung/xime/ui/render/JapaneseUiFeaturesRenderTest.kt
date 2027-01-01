@@ -25,7 +25,6 @@ import com.kingzcheung.xime.ui.keyboard.HandwritingKeyboardLayout
 import com.kingzcheung.xime.ui.keyboard.JapaneseFiftyTonePanel
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
-import com.kingzcheung.xime.ui.settings.JapaneseInputSettingsContent
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,18 +102,4 @@ class JapaneseUiFeaturesRenderTest {
         rule.onNodeWithTag("handwriting-canvas").assertExists()
     }
 
-    @Test fun japaneseInputSettingsPageTogglesPreferencesCleanly() {
-        SettingsPreferences.setJapaneseDirectKanaEnabled(app, false)
-        SettingsPreferences.setJapaneseHandwritingKeepInkEnabled(app, false)
-        rule.setContent {
-            MaterialTheme {
-                JapaneseInputSettingsContent(onBack = {})
-            }
-        }
-        rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("假名输入直出", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(rule.onAllNodesWithText("日语手写笔顺容错识别", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(rule.onAllNodesWithText("日语手写单字查字模式", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        assertFalse(SettingsPreferences.isJapaneseDirectKanaEnabled(app))
-    }
 }

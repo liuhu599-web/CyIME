@@ -471,14 +471,34 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     private fun editSecret(): Boolean =
         !service.uiState.value.inputTarget.isInternal && runCatching { service.isSecretEditor() }.getOrDefault(false)
 
-    /** 编辑反馈走与候选朗读同一套无障碍播报；只在读屏打字模式下播报。 */
-    private fun announceEditFeedback(text: String) {
-        if (text.isBlank()) return
-        runCatching {
-            if (SettingsPreferences.isScreenReaderTyping(service)) {
-                service.keyboardContainer.announceForAccessibility(text)
+    /**
+     * 编辑反馈走无障碍播报；一般只在读屏打字模式下播报。
+     * [force] 给全屏手势用：全屏穿透生效时天坦触摸探索被临时关掉，
+     * isScreenReaderTyping() 判 false，全屏手势本身就是读屏用户的明确动作，不再过这道门。
+     * force 时播报视图换成 Compose 宿主视图（composeViewRef），与全屏快滑选字
+     * KeyboardView 里 quickView.announceForAccessibility 是同一个视图、同一条通道：
+     * 旧版 force 仍走 keyboardContainer，真机日志 cursor-explain 已发出 17 次、
+     * 光标动有震动却不出声，快滑选字（quickView）照常念、双指删字语音也正常，
+     * 差别只在播报挂的视图。非 force 的编辑面板反馈照旧走 keyboardContainer 不动。
+     * 返回是否真的发出了播报（门控拦下/文本为空/异常都算没发出），供诊断日志核对。
+     */
+    private fun announceEditFeedback(text: String, force: Boolean = false): Boolean {
+        if (text.isBlank()) return false
+        return runCatching {
+            when {
+                force -> {
+                    // quickView 通道：composeViewRef 还没建好时退回容器，宁可走旧路也不能静默。
+                    (service.composeViewRef ?: service.keyboardContainer)
+                        .announceForAccessibility(text)
+                    true
+                }
+                SettingsPreferences.isScreenReaderTyping(service) -> {
+                    service.keyboardContainer.announceForAccessibility(text)
+                    true
+                }
+                else -> false
             }
-        }
+        }.getOrDefault(false)
     }
 
     private fun internalEditorText(): Triple<CharSequence, Int, Int>? {
@@ -637,28 +657,26 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         announceEditFeedback(spokenChar(lastCodePoint(before)))
     }
 
-    /** 全屏单指拖光标朗读：解释光标左边的字；开头解释第一个字，结尾带结尾。 */
+    /**
+     * 全屏单指拖光标朗读：解释光标左边的字；开头解释第一个字，结尾带结尾。
+     * 无候选、只有编辑框文字时横滑移光标也走这里，开头/结尾照样念（用户定）。
+     * 播报走 force 的 quickView 通道（见 announceEditFeedback），与快滑选字一致。
+     */
     private fun announceCursorExplain(ic: InputConnection, direction: Int) {
         val before = probeBefore(ic, 2)
         val after = probeAfter(ic, 2)
-        if (before == null || after == null) return
-        if (before.isEmpty() && after.isEmpty()) {
-            announceEditFeedback(if (direction < 0) "开头" else "结尾")
-            return
+        val secretEditor = editSecret()
+        val text = fullscreenCursorExplainAnnouncement(before, after, direction, secretEditor) { ch ->
+            runCatching {
+                com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
+            }.getOrDefault("").ifEmpty { spokenChar(ch) }
         }
-        if (editSecret()) {
-            if (before.isEmpty()) announceEditFeedback("开头")
-            else if (after.isEmpty()) announceEditFeedback("结尾")
-            return
-        }
-        fun explainOf(ch: String): String =
-            com.kingzcheung.xime.ui.keyboard.CharExplain.explain(service, ch)
-                .ifEmpty { spokenChar(ch) }
-        when {
-            before.isEmpty() -> announceEditFeedback("开头，${explainOf(firstCodePoint(after))}")
-            after.isEmpty() -> announceEditFeedback("${explainOf(lastCodePoint(before))}，结尾")
-            else -> announceEditFeedback(explainOf(lastCodePoint(before)))
-        }
+        val announced = text?.let { announceEditFeedback(it, force = true) } ?: false
+        // 只记方向、两侧长度、解释文本长度与是否发出，不记编辑框文字和解释内容；
+        // 真机核对：announced=true 仍不出声就是读屏侧没念，false 是我们这边没发出。
+        FileLogger.diagnostic("FullscreenSelect",
+            "event=cursor-explain dir=$direction before=${before?.length} after=${after?.length} " +
+                "secretEditor=$secretEditor explainLen=${text?.length ?: 0} announced=$announced channel=quickView")
     }
 
     private data class SelectionProbe(val length: Int?, val text: String?)
@@ -1611,7 +1629,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                     EditorTextWindow(it.text, it.selectionStart, it.selectionEnd,
                         it.headComplete, it.tailComplete, it.windowStartOffset)
                 }
-                announceEditFeedback(fullscreenStatisticsAnnouncement(window, secret = editSecret()))
+                announceEditFeedback(fullscreenStatisticsAnnouncement(window, secret = editSecret()), force = true)
             }
             "read_aloud" -> editAction { announceReadAloud(it) }
             "select_all" -> editAction { ic ->

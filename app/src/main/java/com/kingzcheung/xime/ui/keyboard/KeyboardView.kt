@@ -1302,16 +1302,14 @@ fun KeyboardView(
         var fsDeleteComposingStage by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(Unit) {
             snapshotFlow { candidateState.value.engineRevision to candidateState.value.inputText }
-                .collect { fullscreenIndex = 0 }
+                .collect {
+                    if (fullscreenIndex != 0) FileLogger.diagnostic("FullscreenSelect",
+                        "event=index-reset src=engine-input from=$fullscreenIndex")
+                    fullscreenIndex = 0
+                }
         }
         // 开无痕前先确认：菜单里一碰就开，之后复制的内容不再进剪贴板，用户不知道为什么。关掉不用确认。
         var incognitoConfirm by remember(state.inputSessionId) { mutableStateOf(false) }
-        // 中文全拼、双拼 26 键：菜单里的「滑行输入」开关的是「中文滑行输入」（其他中文键盘不滑行，不出现）。
-        val chineseGlideMenu = !state.isAsciiMode &&
-            com.kingzcheung.xime.glide.chineseGlideSupported(state.inputProfile, state.currentSchemaId,
-                inputPreferences.externalGlideEncodings)
-        // 九键：菜单里的「滑行输入」开关「九键滑行」（用户 11-09：开了以后键盘上找不到地方关）。
-        val nineGlideMenu = state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9
         val traditionalSwitchApplies = !state.isAsciiMode && !state.isHandwritingMode &&
             state.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.CHINESE &&
             state.inputProfile.scheme in setOf(com.kingzcheung.xime.settings.InputScheme.PINYIN,
@@ -1333,10 +1331,6 @@ fun KeyboardView(
                     ToolbarButton.PHRASES -> ({
                         // 打开时落在排在最前的分组（没有分组就是「全部」）；常用语开着时点它收起，剪贴板开着时点它切到常用语（#874）。
                         viewModel.toggleOverlay(OverlayRoute.Clipboard(0, phrases = true))
-                    })
-                    ToolbarButton.OCR -> ({
-                        com.kingzcheung.xime.ocr.OcrGallerySelection.uri.value = null
-                        viewModel.toggleOverlay(OverlayRoute.Ocr)
                     })
                     ToolbarButton.SCHEMA -> ({ viewModel.toggleOverlay(OverlayRoute.SchemaList) })
                     ToolbarButton.SYMBOL -> ({ viewModel.toggleOverlay(OverlayRoute.Symbol) })
@@ -1416,7 +1410,7 @@ fun KeyboardView(
                         } else {
                             // 进全屏先清旧组合展开列表，防上次候选残留；有候选时全屏层会重新拉全量。
                             callbacks.onResetExpandedCandidates?.invoke()
-                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
+                            quickView.announceForAccessibility("全屏，单指快速左右滑选字、按住拖动移光标解释字、上滑所选字上屏、双击上屏、无候选左右滑移光标念字、无候选双击跳开头结尾、下滑回半屏，双指点击念统计，快速右滑收键盘快速左滑删字，上滑开工具栏，左移移动删右移移光标")
                         }
                     })
                     ToolbarButton.SETTINGS -> ({
@@ -1427,22 +1421,14 @@ fun KeyboardView(
                         fullscreenToolbarShown = false
                         callbacks.onSettings?.invoke(); viewModel.closeOverlay()
                     })
-                    // 字幕是独立全屏页面，键盘随之收起，麦克风交给字幕页。没装「字幕」插件就不出现（排列页也不列）。
-                    ToolbarButton.CAPTION -> if (com.kingzcheung.xime.ui.caption.CaptionPlugin.isActive(quickContext))
-                        ({ viewModel.closeOverlay(); com.kingzcheung.xime.ui.caption.CaptionActivity.open(quickContext) }) else return null
-                    ToolbarButton.TRANSCRIBE -> if (com.kingzcheung.xime.transcribe.TranscribePlugin.isActive(quickContext))
-                        ({ viewModel.closeOverlay(); com.kingzcheung.xime.transcribe.TranscribeActivity.open(quickContext) }) else return null
                     ToolbarButton.ARRANGE -> ({ viewModel.showOverlay(OverlayRoute.ToolbarCustomize) })
                     ToolbarButton.TYPO_REPORT -> ({ viewModel.closeOverlay(); callbacks.onTypoReport?.invoke() })
                     ToolbarButton.FEEDBACK_LOG -> ({ viewModel.closeOverlay(); callbacks.onFeedbackLog?.invoke() })
                     // 布局手势开关只在适用的布局出现；排列页用同一规则（[quickAction] 为 null 即不列出）。
-                    ToolbarButton.GLIDE, ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
+                    ToolbarButton.T9_FLICK, ToolbarButton.FOURTEEN_SWIPE,
                     ToolbarButton.KANA_HINTS, ToolbarButton.FLICK_DISC ->
-                        if (item.button.appliesTo(state.inputProfile.layout.kind) &&
-                            // 滑行开关：英文 26 键开关英文滑行，中文全拼、双拼 26 键开关中文滑行，九键开关九键滑行；
-                            // 12-13：点它就是把当前键盘的「键上滑动」换成滑行（关掉退回角标），不再因别的滑动被占而隐藏。
-                            (item.button != ToolbarButton.GLIDE || nineGlideMenu || state.isAsciiMode || chineseGlideMenu))
-                            ({ item.button.flipGesture(quickContext, inputPreferences, chineseGlideMenu, nineGlideMenu) }) else return null
+                        if (item.button.appliesTo(state.inputProfile.layout.kind))
+                            ({ item.button.flipGesture(quickContext, inputPreferences) }) else return null
                     ToolbarButton.SOUND -> ({
                         SettingsPreferences.setSoundAndVibrationEnabled(quickContext, !(quickToggles.sound || quickToggles.vibration))
                     })
@@ -1519,7 +1505,6 @@ fun KeyboardView(
                 ToolbarButton.EMOJI -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Emoji
                 ToolbarButton.CLIPBOARD -> ((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == false
                 ToolbarButton.PHRASES -> ((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == true
-                ToolbarButton.OCR -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Ocr
                 ToolbarButton.SYMBOL -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Symbol
                 ToolbarButton.SCHEMA -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.SchemaList
                 // 表情、剪贴板等面板盖住手写板时只亮面板那个按钮（#185）
@@ -1533,7 +1518,7 @@ fun KeyboardView(
                 ToolbarButton.GLASS -> inputPreferences.frostedGlass.enabled
                 ToolbarButton.DAY_NIGHT -> state.isDarkTheme
                 ToolbarButton.INCOGNITO -> quickToggles.incognito
-                in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences, chineseGlideMenu, nineGlideMenu)
+                in ToolbarButton.LAYOUT_GESTURES -> item.button.gestureOn(inputPreferences)
                 ToolbarButton.FULL_SHAPE -> widthSwitch?.let { it.states.getOrNull(it.currentIndex) == "全角" } == true
                 ToolbarButton.TRADITIONAL -> inputPreferences.traditionalOutput
                 ToolbarButton.FULLSCREEN -> fullscreenMode
@@ -1710,20 +1695,7 @@ fun KeyboardView(
                 }
             }
 
-            if (state.showQuickSendForm && state.ocrDraft) {
-                val ocrContext = LocalContext.current
-                com.kingzcheung.xime.ocr.OcrReviewEditor(
-                    text = state.quickSendEditingItemText, textColor = keyTextColor, background = keyBgColor, accent = accentColor,
-                    onFocus = { callbacks.onQuickSendFormFocusChange?.invoke(it) },
-                    onSave = { text ->
-                        val result = com.kingzcheung.xime.ocr.saveOcrDraft(ocrContext, text)
-                        if (result == ClipboardDraftSaveResult.ACCEPTED) callbacks.onHideQuickSendForm?.invoke()
-                        else QuickSendFormEditTextHolder.editText?.error = result.errorMessage
-                    },
-                    onCancel = { callbacks.onHideQuickSendForm?.invoke(); viewModel.closeOverlay() },
-                    onRetake = { callbacks.onHideQuickSendForm?.invoke(); viewModel.showOverlay(OverlayRoute.Ocr) },
-                )
-            } else if (state.showQuickSendForm && state.kaomojiDraft) {
+            if (state.showQuickSendForm && state.kaomojiDraft) {
                 val kaomojiContext = LocalContext.current
                 QuickSendFormArea(
                     title = "添加颜文字",
@@ -1957,7 +1929,31 @@ fun KeyboardView(
                     else -> cs.associationCandidates.mapIndexed { i, t -> Triple(i, t, null) }
                 }
                 val fsList = fsEntries.map { it.second }
-                val fsIndex = fullscreenIndex.coerceIn(0, (fsList.size - 1).coerceAtLeast(0))
+                // 新音节/新联想同步归零（审核测试版）：已有 LaunchedEffect 按 inputText
+                // 异步归零，但新候选刚重组、effect 还没跑时上滑会用旧索引上屏非首选。
+                // 这里按输入串（联想态按联想列表）同步判定：键变了本帧就按第 1 个算，
+                // SideEffect 再把状态写回 0；同一输入串内滑选不受影响。
+                val fsResetKey = if (fsFromCandidates) "in:" + cs.inputText
+                    else "assoc:" + cs.associationCandidates.joinToString("\u0001")
+                // 用普通 holder 不用 snapshot 状态：写它不触发重组，免得每个候选组合两遍
+                // （CandidatesComposeOnceTest 词首计数）。
+                val fsLastResetKey = remember { arrayOf<String?>(null) }
+                // 索引状态必须无条件读：旧写法只在归零判定不成立时才读，新联想列表
+                // 首帧（holder 还是旧键）没读到状态，滑动把索引写成 1 也不触发重组，
+                // onMove 闭包一直拿第 1 个算下一步，永远只滑到第 2 个（真机实锤）。
+                // 无条件读后写索引必重组，标题/副标题/onMove 一起刷新到新索引。
+                val fsCurrentIndex = fullscreenIndex
+                val fsResetPending = fsLastResetKey[0] != fsResetKey
+                val fsIndex = fullscreenEffectiveIndex(fsCurrentIndex, fsList.size, fsResetPending)
+                SideEffect {
+                    if (fsLastResetKey[0] != fsResetKey) {
+                        fsLastResetKey[0] = fsResetKey
+                        if (fullscreenIndex != 0) FileLogger.diagnostic("FullscreenSelect",
+                            "event=index-reset src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                "size=${fsList.size} from=$fullscreenIndex")
+                        fullscreenIndex = 0
+                    }
+                }
                 val fsText = fsList.getOrNull(fsIndex) ?: ""
                 FullscreenCandidateOverlay(
                     // 本应用页面/进设置会话硬拦：fullscreenMode 转场期残留为真也不盖设置页。
@@ -1966,7 +1962,7 @@ fun KeyboardView(
                     windowShownCount = state.windowShownCount,
                     title = fsText,
                     subtitle = when {
-                        fsList.isEmpty() -> "打拼音后单指快速左右滑选字"
+                        fsList.isEmpty() -> "无候选，单指左右滑移光标念字，打拼音后快滑选字"
                         fsUseExpanded -> "第${fsIndex + 1}个，共${fsList.size}个"
                         fsFromCandidates && cs.hasNextPage ->
                             "第${fsIndex + 1}个，本批共${fsList.size}个，后面还有"
@@ -1974,24 +1970,38 @@ fun KeyboardView(
                     },
                     onMove = { delta ->
                         if (fsList.isNotEmpty()) {
-                            val next = (fsIndex + delta).coerceIn(0, fsList.size - 1)
+                            // 从实时索引出发，不靠闭包捕获的 fsIndex：重组万一滞后，
+                            // 连滑也不会反复从同一个旧索引算下一步。
+                            val from = fullscreenEffectiveIndex(fullscreenIndex, fsList.size,
+                                fsLastResetKey[0] != fsResetKey)
+                            val next = fullscreenNextIndex(fullscreenIndex, delta, fsList.size,
+                                fsLastResetKey[0] != fsResetKey)
                             fullscreenIndex = next
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=index-move src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                    "size=${fsList.size} from=$from next=$next delta=$delta")
                             val text = fsList[next]
                             val explain = CharExplain.explain(quickContext, text,
                                 reading = fsEntries[next].third, input = cs.inputText)
                             quickView.announceForAccessibility(
-                                if (next == fsIndex && delta != 0)
+                                if (next == from && delta != 0)
                                     (if (delta > 0) "已经是最后一个，" else "已经是第一个，") + explain
                                 else explain)
                         }
                     },
                     onCommit = {
-                        if (fsText.isNotEmpty()) {
+                        // 上屏同样认实时索引，防闭包旧索引把滑到的字上错成首选。
+                        val commitIndex = fullscreenEffectiveIndex(fullscreenIndex, fsList.size,
+                            fsLastResetKey[0] != fsResetKey)
+                        if (fsList.getOrNull(commitIndex)?.isNotEmpty() == true) {
+                            FileLogger.diagnostic("FullscreenSelect",
+                                "event=index-commit src=${if (fsFromCandidates) "candidate" else "assoc"} " +
+                                    "size=${fsList.size} index=$commitIndex")
                             when {
                                 fsUseExpanded -> callbacks.onGlobalCandidateSelect
-                                    ?.invoke(fsEntries[fsIndex].first)
-                                fsFromCandidates -> callbacks.onCandidateSelect(fsIndex)
-                                else -> callbacks.onAssociationSelect?.invoke(fsIndex)
+                                    ?.invoke(fsEntries[commitIndex].first)
+                                fsFromCandidates -> callbacks.onCandidateSelect(commitIndex)
+                                else -> callbacks.onAssociationSelect?.invoke(commitIndex)
                             }
                             fullscreenIndex = 0
                             // 不要在这里同步清展开列表：选词是异步入队的，清掉 expandedCandidates
@@ -3595,13 +3605,6 @@ fun KeyboardView(
                         hiddenActions = unusedQuickActions,
                         modifier = panelMaterial.fillMaxWidth().fillMaxHeight(),
                     )
-                    is OverlayRoute.Ocr -> com.kingzcheung.xime.ocr.OcrCameraPanel(
-                        active = (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Ocr,
-                        background = keyboardBgColor, textColor = keyTextColor, accent = accentColor,
-                        onClose = { viewModel.closeOverlay(); com.kingzcheung.xime.ocr.DocumentOcrActivity.finishHost() },
-                        onConfirmed = { callbacks.onReviewOcrText?.invoke(it) },
-                        modifier = Modifier.fillMaxSize().padding(bottom = renderedBottomPaddingDp.dp),
-                    )
                     is OverlayRoute.SchemaList -> SchemaListView(
                         availableSchemas = state.schemas,
                         schemas = com.kingzcheung.xime.settings.InputModes.inCurrentLanguage(state.schemas,
@@ -3659,7 +3662,6 @@ fun KeyboardView(
                         imagesExpanded = state.clipboardImagesExpanded,
                         onExpandImages = callbacks.onExpandClipboardImages,
                         onCollapseImages = callbacks.onCollapseClipboardImages,
-                        onRecognizeDocument = { viewModel.showOverlay(OverlayRoute.Ocr) },
                         phrases = p.route.phrases,
                         onFeedback = toolbarFeedback,
                     )
